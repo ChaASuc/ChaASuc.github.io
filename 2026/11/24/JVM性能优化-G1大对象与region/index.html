@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms堆看起来还有空余，Full GC 却每隔几秒就来一次，P99 冲到 126 ms。我最初怀疑是内存碎片，GC 日志显示每次 Full GC 时堆已到 2036～2040M &#x2F; 2048M，堆是被填满的。根因在分配路径：一个 600 KB 的数组在 G1 默认 1 M">
+<meta property="og:type" content="article">
+<meta property="og:title" content="一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-G1%E5%A4%A7%E5%AF%B9%E8%B1%A1%E4%B8%8Eregion/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms堆看起来还有空余，Full GC 却每隔几秒就来一次，P99 冲到 126 ms。我最初怀疑是内存碎片，GC 日志显示每次 Full GC 时堆已到 2036～2040M &#x2F; 2048M，堆是被填满的。根因在分配路径：一个 600 KB 的数组在 G1 默认 1 M">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="G1">
+<meta property="article:tag" content="GC调优">
+<meta property="article:tag" content="大对象">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-G1%E5%A4%A7%E5%AF%B9%E8%B1%A1%E4%B8%8Eregion/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-G1%E5%A4%A7%E5%AF%B9%E8%B1%A1%E4%B8%8Eregion/","path":"2026/11/24/JVM性能优化-G1大对象与region/","title":"一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%B8%80%E4%B8%AA-600KB-%E6%95%B0%E7%BB%84%E5%BC%95%E5%8F%91-31-%E6%AC%A1-Full-GC%EF%BC%9AG1-region-%E6%94%B9-4MB%EF%BC%8CP99-%E4%BB%8E-126ms-%E6%8E%89%E5%88%B0-14ms"><span class="nav-number">1.</span> <span class="nav-text">一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9AFull-GC-%E5%92%8C%E3%80%8C-Humongous-Allocation%E3%80%8D%E6%80%BB%E6%98%AF%E7%BB%93%E4%BC%B4%E5%87%BA%E7%8E%B0"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：Full GC 和「 Humongous Allocation」总是结伴出现</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%A4%8D%E7%8E%B0%E5%AE%9E%E6%B5%8B%EF%BC%9A%E6%AF%8F-10-%E4%B8%AA%E8%AF%B7%E6%B1%82%E5%88%86%E9%85%8D%E4%B8%80%E4%B8%AA-600-KB-%E6%95%B0%E7%BB%84"><span class="nav-number">1.2.</span> <span class="nav-text">二、复现实测：每 10 个请求分配一个 600 KB 数组</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E5%88%86%E6%9E%90%EF%BC%9A600-KB-%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%98%E6%88%90%E3%80%8C%E5%B7%A8%E5%9E%8B%E5%AF%B9%E8%B1%A1%E3%80%8D"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因分析：600 KB 为什么变成「巨型对象」</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%BC%98%E5%8C%96%E6%96%B9%E6%A1%88%EF%BC%9A%E4%BB%A3%E7%A0%81%E5%85%88%E8%A1%8C%EF%BC%8C%E5%8F%82%E6%95%B0%E5%85%9C%E5%BA%95"><span class="nav-number">1.4.</span> <span class="nav-text">四、优化方案：代码先行，参数兜底</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E4%BB%8E%E4%BB%A3%E7%A0%81%E5%B1%82%E6%B6%88%E9%99%A4%E5%A4%A7%E5%AF%B9%E8%B1%A1"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 从代码层消除大对象</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E8%B0%83%E5%A4%A7-region"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 调大 region</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E6%8E%92%E6%9F%A5%E5%86%B3%E7%AD%96%E6%B5%81%E7%A8%8B"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 排查决策流程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-4-%E5%88%86%E4%BB%A3-ZGC-%E4%B8%8E%E7%89%88%E6%9C%AC%E5%B7%AE%E5%BC%82"><span class="nav-number">1.4.4.</span> <span class="nav-text">4.4 分代 ZGC 与版本差异</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E6%95%B0%E6%8D%AE%E6%80%8E%E4%B9%88%E8%AF%BB"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：数据怎么读</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发与适用边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="nav-number">1.9.</span> <span class="nav-text">参考资料</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-G1%E5%A4%A7%E5%AF%B9%E8%B1%A1%E4%B8%8Eregion/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="一个-600KB-数组引发-31-次-Full-GC：G1-region-改-4MB，P99-从-126ms-掉到-14ms"><a href="#一个-600KB-数组引发-31-次-Full-GC：G1-region-改-4MB，P99-从-126ms-掉到-14ms" class="headerlink" title="一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms"></a>一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms</h1><p>堆看起来还有空余，Full GC 却每隔几秒就来一次，P99 冲到 126 ms。我最初怀疑是内存碎片，GC 日志显示每次 Full GC 时堆已到 2036～2040M &#x2F; 2048M，堆是被填满的。根因在分配路径：一个 600 KB 的数组在 G1 默认 1 MB region 下被判定为 humongous object（巨型对象），绕开新生代、独占老年代的连续 region。把 region 调到 4 MB 后，同样的代码 Full GC 归零，P99 掉到 14 ms。本文拆开这条因果链，并说明为什么「改代码」必须排在「调参数」前面。</p>
+<span id="more"></span>
+
+<h2 id="一、问题现象：Full-GC-和「-Humongous-Allocation」总是结伴出现"><a href="#一、问题现象：Full-GC-和「-Humongous-Allocation」总是结伴出现" class="headerlink" title="一、问题现象：Full GC 和「 Humongous Allocation」总是结伴出现"></a>一、问题现象：Full GC 和「 Humongous Allocation」总是结伴出现</h2><p>典型场景是导出大文件、构造大响应、批量处理：接口平时很快，偶发出现上百毫秒的长暂停。开启 GC 日志后能看到两类关键字：</p>
+<ul>
+<li><code>Pause Full</code>：一次完整的 stop-the-world 回收，暂停远超普通 Young GC；</li>
+<li><code>G1 Humongous Allocation</code>：G1 在为大对象申请连续 region 时触发的暂停原因。</li>
+</ul>
+<p>本实测里，只有 G1 默认 region 配置出现了 <code>G1 Humongous Allocation</code>（每个运行窗口 338～389 行），把 region 改成 4 MB 后该行降为 0。数据如下。</p>
+<h2 id="二、复现实测：每-10-个请求分配一个-600-KB-数组"><a href="#二、复现实测：每-10-个请求分配一个-600-KB-数组" class="headerlink" title="二、复现实测：每 10 个请求分配一个 600 KB 数组"></a>二、复现实测：每 10 个请求分配一个 600 KB 数组</h2><p>【实测条件】G1 收集器，堆 2g，10,000 请求&#x2F;秒，每 10 个请求分配一个 600 KB 数组，每组跑 3 次。这是<strong>本机特定负载下的值</strong>，用于观察趋势，不可外推为生产 SLA。</p>
+<table>
+<thead>
+<tr>
+<th>配置</th>
+<th>P99</th>
+<th>P99.9</th>
+<th>最大延迟</th>
+<th>Full GC</th>
+<th>暂停总时间</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>G1 默认 region（2g 堆下为 1 MB）</td>
+<td><strong>125～127 ms</strong></td>
+<td>141～143 ms</td>
+<td>150 ms</td>
+<td><strong>31 次</strong></td>
+<td>5.56～5.62 s</td>
+</tr>
+<tr>
+<td>G1 <code>-XX:G1HeapRegionSize=4m</code></td>
+<td><strong>13.7～13.9 ms</strong></td>
+<td>27.3～27.4 ms</td>
+<td>32.5～34.5 ms</td>
+<td>0</td>
+<td>2.04～2.06 s</td>
+</tr>
+<tr>
+<td>Parallel（对照组）</td>
+<td>29.1～36.0 ms</td>
+<td>150～151 ms</td>
+<td>167～168 ms</td>
+<td>4 次</td>
+<td>3.03～3.05 s</td>
+</tr>
+</tbody></table>
+<p>日志里还有两个关键事实【实测】：默认配置窗口内 30～31 次 Full GC 中，约 3&#x2F;4（21～23 次）紧跟在含 <code>Humongous Allocation</code> 的行之后；发生 Full GC 时堆占用为 2036～2040M &#x2F; 2048M。</p>
+<h2 id="三、根因分析：600-KB-为什么变成「巨型对象」"><a href="#三、根因分析：600-KB-为什么变成「巨型对象」" class="headerlink" title="三、根因分析：600 KB 为什么变成「巨型对象」"></a>三、根因分析：600 KB 为什么变成「巨型对象」</h2><p>先把三个官方事实摆清楚（截至 2026-11 查证）：</p>
+<ol>
+<li>G1 把堆切成大小相等的 region，region 是分配与回收的基本单位。合法取值为 <strong>1、2、4、8、16、32 MB</strong>（2 的幂），通过 <code>-XX:G1HeapRegionSize</code> 指定；不指定时由 JVM 根据堆大小推算，目标是约 2048 个 region，所以 <strong>2g 堆的默认 region 是 1 MB，region 最小值也是 1 MB</strong>。</li>
+<li><strong>超过 region 一半（&gt;50%）</strong> 的对象被定义为 humongous object（巨型对象）。600 KB &gt; 512 KB（1 MB 的一半），因此落在默认配置下必然是巨型对象。</li>
+<li>普通对象总是先分配在 Eden，但<strong>巨型对象直接作为老年代的一部分分配</strong>，并且要占用连续的整块 region（跨多个 region 时也必须连续）。它们通常只在并发标记的 Cleanup 阶段或 Full GC 中回收；由 primitive 类型（char &#x2F; int &#x2F; long &#x2F; double 等）构成、且引用很少或没有引用的巨型对象自 JDK 8u60 起可在 Young GC 时被提前回收（<code>G1EagerReclaimHumongousObjects</code>，默认开启）。</li>
+</ol>
+<p>因果链如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;应用分配 600KB 数组&quot;] --&gt; B&#123;&quot;对象大于 region 一半?&quot;&#125;
+    B --&gt;|&quot;否&quot;| C[&quot;Eden 常规分配&lt;br/&gt;Young GC 即可回收&quot;]
+    B --&gt;|&quot;是&quot;| D[&quot;humongous 巨型对象&quot;]
+    D --&gt; E[&quot;绕开新生代&lt;br/&gt;直接在老年代申请连续 region&quot;]
+    E --&gt; F[&quot;独占整块 region&lt;br/&gt;尾部空间无法复用&quot;]
+    F --&gt; G[&quot;约 1000 个/秒&lt;br/&gt;每秒消耗约 1GB region&quot;]
+    G --&gt; H[&quot;堆逼近上限&lt;br/&gt;2036～2040M / 2048M&quot;]
+    H --&gt; I[&quot;Pause Full&lt;br/&gt;窗口内 30～31 次&quot;]
+    I -.-&gt;|&quot;-XX:G1HeapRegionSize=4m 后消失&quot;| J[&quot;P99 回到约 14ms&quot;]</code></pre>
+
+<p>本负载的算术解释【推算】：10,000 请求&#x2F;秒 × 1&#x2F;10 &#x3D; 约 1000 个 600 KB 数组&#x2F;秒；每个独占一个 1 MB region，相当于每秒消耗约 1 GB 的 region，2g 堆很快被推到 Full GC 边缘。把 region 设成 4 MB 后，600 KB 只占 region 的约 15%，不再是巨型对象，走回正常的 Eden → Survivor → Old 生命周期，Full GC 随之消失。</p>
+<p>需要标注证据边界：「是 humongous 分配引起 Full GC」这个因果，依据是日志中的先后关系加上「改了 region 就消失」，<strong>没有做更细的归因实验</strong>【推测】；而且本例是堆被占满，与常见的「巨型对象导致碎片化」叙事并不相同。Parallel 收集器没有 humongous 概念，但它的 Full GC 每次仍需 150～170 ms（P99.9 为 150 ms）。</p>
+<h2 id="四、优化方案：代码先行，参数兜底"><a href="#四、优化方案：代码先行，参数兜底" class="headerlink" title="四、优化方案：代码先行，参数兜底"></a>四、优化方案：代码先行，参数兜底</h2><h3 id="4-1-从代码层消除大对象"><a href="#4-1-从代码层消除大对象" class="headerlink" title="4.1 从代码层消除大对象"></a>4.1 从代码层消除大对象</h3><p>优先级最高的做法是从分配源头消除几百 KB 级的临时对象：</p>
+<ul>
+<li>大文件读取改为<strong>流式处理</strong>，不要一次性读入 <code>byte[]</code>；</li>
+<li>批量导出改为<strong>分页 &#x2F; 分块</strong>，控制单批对象大小；</li>
+<li>JSON 大报文改用<strong>流式解析</strong>（如 Jackson 的流式 API），避免整体反序列化成巨型集合；</li>
+<li>生命周期长、大小稳定的缓冲区考虑<strong>对象池复用</strong>（堆外缓存是另一条路，但不受 GC 管理、泄漏排查成本更高，不要默认选它）。</li>
+</ul>
+<h3 id="4-2-调大-region"><a href="#4-2-调大-region" class="headerlink" title="4.2 调大 region"></a>4.2 调大 region</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 让 600KB~2MB 级对象跌破 50% 阈值，不再是 humongous</span></span><br><span class="line">java -XX:+UseG1GC -XX:G1HeapRegionSize=4m -jar app.jar</span><br><span class="line"></span><br><span class="line"><span class="comment"># JDK 9+ 统一日志：确认 humongous 与 Full GC 是否消失</span></span><br><span class="line">java -Xlog:gc* -jar app.jar</span><br><span class="line"></span><br><span class="line"><span class="comment"># 运行时查看堆与 region 信息</span></span><br><span class="line">jcmd &lt;pid&gt; GC.heap_info</span><br></pre></td></tr></table></figure>
+
+<p><code>-XX:G1HeapRegionSize</code> 只能取 1&#x2F;2&#x2F;4&#x2F;8&#x2F;16&#x2F;32 MB 中的值。经验法则是让业务里最常见的大对象落在 region 一半以下，同时别把 region 设得过大：region 越大，回收粒度越粗、小对象浪费的空间越多，必须压测验证。注意 <strong>region 上限是 32 MB</strong>，所以超过 16 MB 的对象无论怎么调都仍是巨型对象，只能回到代码层解决。</p>
+<p>素材里写的「上限随 JDK 版本不同」与本批核查到的官方文档（1～32 MB）不完全一致【待核实：更可能是「默认 region 的推算方式」随版本&#x2F;堆大小变化，而非合法上限变化】。</p>
+<h3 id="4-3-排查决策流程"><a href="#4-3-排查决策流程" class="headerlink" title="4.3 排查决策流程"></a>4.3 排查决策流程</h3><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;P99 毛刺 + Full GC 频繁&quot;] --&gt; B[&quot;开 GC 日志定位&lt;br/&gt;JDK 9+: -Xlog:gc*&lt;br/&gt;JDK 8: -XX:+PrintGCDetails&quot;]
+    B --&gt; C&#123;&quot;日志里有 G1 Humongous Allocation?&quot;&#125;
+    C --&gt;|&quot;是&quot;| D[&quot;优先改代码&lt;br/&gt;分块/流式/对象池&quot;]
+    D --&gt; E&#123;&quot;仍无法避免?&quot;&#125;
+    E --&gt;|&quot;否&quot;| F[&quot;收工，持续监控&quot;]
+    E --&gt;|&quot;是&quot;| G[&quot;-XX:G1HeapRegionSize=4m&lt;br/&gt;让对象跌破 50% 阈值&quot;]
+    G --&gt; H[&quot;压测对比 P99 / Full GC 次数&quot;]
+    H -.-&gt;|&quot;未达标则继续改代码&quot;| D
+    C --&gt;|&quot;否&quot;| I[&quot;转查 Evacuation Failure / IHOP / 堆大小&quot;]</code></pre>
+
+<h3 id="4-4-分代-ZGC-与版本差异"><a href="#4-4-分代-ZGC-与版本差异" class="headerlink" title="4.4 分代 ZGC 与版本差异"></a>4.4 分代 ZGC 与版本差异</h3><p>当分配速率不高、堆有充足余量、P99 要求进入个位数毫秒，可以考虑分代 ZGC。但<strong>版本差异很大</strong>（截至 2026-11，以 OpenJDK JEP 为准）：</p>
+<ul>
+<li>JDK 21：分代 ZGC 由 JEP 439 引入，需要显式 <code>-XX:+UseZGC -XX:+ZGenerational</code>；</li>
+<li>JDK 23：<code>ZGenerational</code> 默认值改为 true 并弃用该开关（JEP 474），<code>-XX:+UseZGC</code> 即分代 ZGC；</li>
+<li>JDK 24：非分代模式被移除（JEP 490），<code>-XX:-ZGenerational</code> 被标记为 obsolete——仍可写，但只打印 obsolete-option 告警、且不再能启用非分代模式；真正”不被识别、拒绝启动”要等后续版本 expire；</li>
+<li>JDK 25 是当前最新 LTS（2025-09 发布），直接用 <code>-XX:+UseZGC</code> 即可。</li>
+</ul>
+<p>网上常见的 <code>-XX:+UseZGC -XX:+ZGenerational</code> 写法是 JDK 21 时期的产物，照搬到 23+ 会遇到弃用&#x2F;过期告警。分代 ZGC 能把巨型对象分配在新生代、短命即回收，适合这类巨型对象回收场景——但前提是<strong>在你的峰值分配速率下压测</strong>，别只看平均值。</p>
+<h2 id="五、前后对比：数据怎么读"><a href="#五、前后对比：数据怎么读" class="headerlink" title="五、前后对比：数据怎么读"></a>五、前后对比：数据怎么读</h2><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>默认 region</th>
+<th>region &#x3D; 4 MB</th>
+<th>变化</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>P99</td>
+<td>125～127 ms</td>
+<td>13.7～13.9 ms</td>
+<td><strong>约降 89%</strong></td>
+</tr>
+<tr>
+<td>P99.9</td>
+<td>141～143 ms</td>
+<td>27.3～27.4 ms</td>
+<td>约降 80%</td>
+</tr>
+<tr>
+<td>最大延迟</td>
+<td>150 ms</td>
+<td>32.5～34.5 ms</td>
+<td>约降 77%</td>
+</tr>
+<tr>
+<td>Full GC</td>
+<td>31 次</td>
+<td>0 次</td>
+<td>归零</td>
+</tr>
+<tr>
+<td>暂停总时间</td>
+<td>5.56～5.62 s</td>
+<td>2.04～2.06 s</td>
+<td>约降 63%</td>
+</tr>
+</tbody></table>
+<p>以上全部来自<strong>同一台机器、同一种负载、每组 3 次</strong>的实测窗口，数值范围是多次运行的波动，不是平均值承诺，更不是容量规划公式。换成你的分配速率、对象大小分布、堆大小和 JDK 版本，结论需要重新压测确认。</p>
+<h2 id="六、防复发与适用边界"><a href="#六、防复发与适用边界" class="headerlink" title="六、防复发与适用边界"></a>六、防复发与适用边界</h2><ul>
+<li><strong>保留现场</strong>：GC 日志常开（<code>java -Xlog:gc*</code> 或 JDK 8 的 <code>-XX:+PrintGCDetails -XX:+PrintGCTimeStamps</code>），出现毛刺先看暂停原因，不要直接改参数。</li>
+<li><strong>监控两项</strong>：<code>G1 Humongous Allocation</code> 的出现频率与 <code>Pause Full</code> 次数；重启后对比 <code>-Xlog:safepoint</code> 里的最长暂停。</li>
+<li><strong>适用边界一</strong>：region 大小只能缓解、不能消除「大于 16 MB」的对象；导出&#x2F;序列化场景的代码改造才是根治。</li>
+<li><strong>适用边界二</strong>：本例 2g 堆下默认 region 为 1 MB；堆越大默认 region 越大，巨型对象的判定门槛也随之变化，不能把「600 KB 一定巨型」当成普遍规律。</li>
+<li><strong>适用边界三</strong>：换 Parallel 躲开了 humongous 机制，但 Full GC 仍有 150～170 ms，对延迟敏感的服务不是等价替换。</li>
+<li><strong>未测到的</strong>：没有做更细的归因实验，没有测试 Shenandoah、非分代 ZGC，也没有测试 10 ms 以下的极端暂停目标。</li>
+</ul>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li><strong>「堆没满就不会 Full GC」</strong>：巨型对象要求连续 region，且直接进老年代，会提前把堆占用推到 Full GC 边缘；本例确实是堆被填满，但触发节奏由大对象分配决定。</li>
+<li><strong>「region 越大越好」</strong>：region 变大会让小对象浪费更多空间、回收粒度变粗；只在确认有 humongous 分配且代码暂时改不动时才调，调完必须压测。</li>
+<li><strong>「换 Parallel 就没有 Full GC 问题」</strong>：Parallel 没有 humongous 概念，但它的 Full GC 单次仍是 150～170 ms，P99.9 一样难看。</li>
+<li><strong>「<code>-XX:+ZGenerational</code> 现在还得显式写」</strong>：只在 JDK 21 需要；JDK 23 起已弃用，JDK 24 起 <code>-XX:-ZGenerational</code> 被标记为 obsolete——仍可写但只打印告警、且不再能启用非分代模式，真正”不被识别、拒绝启动”要等后续版本 expire。</li>
+<li><strong>「实测 126→14 ms 可以作为生产 SLA」</strong>：这是单机、单负载、固定分配节奏下的观察值，只能证明方向，不能外推成你的线上指标。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>G1 把<strong>超过 region 一半</strong>的对象视为 humongous，绕过 Eden 直接分配在老年代连续 region 中；2g 堆默认 region 为 1 MB，600 KB 数组正好越过 512 KB 的门槛。</li>
+<li>本实测中，巨型对象每秒消耗约 1 GB 的 region，把堆推到 2048M 上限，窗口内出现 31 次 Full GC、P99 达 126 ms。</li>
+<li><code>-XX:G1HeapRegionSize=4m</code> 让 600 KB 跌破阈值，Full GC 归零、P99 降到 14 ms；但应优先从代码层做分块&#x2F;流式&#x2F;复用，从分配源头消除大对象。</li>
+<li>region 只能取 1&#x2F;2&#x2F;4&#x2F;8&#x2F;16&#x2F;32 MB，上限 32 MB；调大 region 的代价是回收粒度变粗，必须压测。</li>
+<li>分代 ZGC 在 JDK 21&#x2F;23&#x2F;24 之间经历了引入、默认化、非分代移除三个阶段，旧参数不要照搬；所有实测数字均限于本机特定负载，不可外推。</li>
+</ol>
+<h2 id="参考资料"><a href="#参考资料" class="headerlink" title="参考资料"></a>参考资料</h2><ul>
+<li>Oracle：Garbage-First (G1) Garbage Collector（堆布局与 humongous 分配）<a target="_blank" rel="noopener" href="https://www.oracle.com/technetwork/articles/java/g1gc-1984535.html">https://www.oracle.com/technetwork/articles/java/g1gc-1984535.html</a></li>
+<li>Oracle：JDK 8u60 Release Notes（<code>G1EagerReclaimHumongousObjects</code>）<a target="_blank" rel="noopener" href="https://www.oracle.com/java/technologies/javase/8u60-relnotes.html">https://www.oracle.com/java/technologies/javase/8u60-relnotes.html</a></li>
+<li>OpenJDK JEP 439 &#x2F; 474 &#x2F; 490（分代 ZGC 的引入、默认化、非分代移除）<a target="_blank" rel="noopener" href="https://openjdk.org/jeps/439">https://openjdk.org/jeps/439</a></li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/G1/" rel="tag"># G1</a>
+              <a href="/tags/GC%E8%B0%83%E4%BC%98/" rel="tag"># GC调优</a>
+              <a href="/tags/%E5%A4%A7%E5%AF%B9%E8%B1%A1/" rel="tag"># 大对象</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A0%86OOM%E4%B8%8EMAT/" rel="prev" title="9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链">
+                  <i class="fa fa-angle-left"></i> 9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/ClickHouse%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%8E%92%E5%BA%8F%E9%94%AE%E4%B8%8D%E5%8C%B9%E9%85%8D/" rel="next" title="排序键不匹配，2000 万行读了 1836 万行：ClickHouse 命中 8192 行的 2242 倍">
+                  排序键不匹配，2000 万行读了 1836 万行：ClickHouse 命中 8192 行的 2242 倍 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

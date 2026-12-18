@@ -1,0 +1,724 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透[toc] 为什么执行 mvn test 之前，Maven 会「自动」先帮你 compile？为什么同样一条 mvn package，jar 项目和 war 项目调用的插件却不一样？答案都藏在「生命周期的级联执行」和「阶段与插件的绑定」这两个机制里。  全文总纲：生命周期的各个阶段都是抽象概念，真正干活的是一个个插">
+<meta property="og:type" content="article">
+<meta property="og:title" content="mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透">
+<meta property="og:url" content="https://chaasuc.github.io/2019/03/28/Maven%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透[toc] 为什么执行 mvn test 之前，Maven 会「自动」先帮你 compile？为什么同样一条 mvn package，jar 项目和 war 项目调用的插件却不一样？答案都藏在「生命周期的级联执行」和「阶段与插件的绑定」这两个机制里。  全文总纲：生命周期的各个阶段都是抽象概念，真正干活的是一个个插">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20181107212356793.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzI1ODI3ODQ1,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20181107212422710.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzI1ODI3ODQ1,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210309163835172.png">
+<meta property="article:published_time" content="2019-03-28T06:25:33.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="构建工具">
+<meta property="article:tag" content="Maven">
+<meta property="article:tag" content="生命周期">
+<meta property="article:tag" content="插件">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://img-blog.csdnimg.cn/20181107212356793.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzI1ODI3ODQ1,size_16,color_FFFFFF,t_70">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/03/28/Maven%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/03/28/Maven%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F/","path":"2019/03/28/Maven生命周期/","title":"mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#mvn-clean-package-%E5%88%B0%E5%BA%95%E5%81%9A%E4%BA%86%E4%BB%80%E4%B9%88%EF%BC%9FMaven-%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F%E4%B8%8E%E6%8F%92%E4%BB%B6%E7%BB%91%E5%AE%9A%E8%AE%B2%E9%80%8F"><span class="nav-number">1.</span> <span class="nav-text">mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81Maven-%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F%E7%9A%84%E5%AE%9A%E4%B9%89"><span class="nav-number">1.1.</span> <span class="nav-text">一、Maven 生命周期的定义</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81Maven-%E4%B8%89%E5%A5%97%E7%8B%AC%E7%AB%8B%E7%9A%84%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F"><span class="nav-number">1.2.</span> <span class="nav-text">二、Maven 三套独立的生命周期</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-clean-%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F%EF%BC%9A%E6%B8%85%E7%90%86%E9%A1%B9%E7%9B%AE"><span class="nav-number">1.2.1.</span> <span class="nav-text">1. clean 生命周期：清理项目</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-default-%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F%EF%BC%9A%E7%9C%9F%E6%AD%A3%E6%9E%84%E5%BB%BA%E9%A1%B9%E7%9B%AE"><span class="nav-number">1.2.2.</span> <span class="nav-text">2. default 生命周期：真正构建项目</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-site-%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F%EF%BC%9A%E5%BB%BA%E7%AB%8B%E5%92%8C%E5%8F%91%E5%B8%83%E9%A1%B9%E7%9B%AE%E7%AB%99%E7%82%B9"><span class="nav-number">1.2.3.</span> <span class="nav-text">3. site 生命周期：建立和发布项目站点</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81Maven-%E7%9A%84%E6%8F%92%E4%BB%B6"><span class="nav-number">1.3.</span> <span class="nav-text">三、Maven 的插件</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81packaging-%E7%B1%BB%E5%9E%8B%E4%B8%8E%E9%BB%98%E8%AE%A4%E7%BB%91%E5%AE%9A%E7%9A%84%E5%B7%AE%E5%BC%82"><span class="nav-number">1.4.</span> <span class="nav-text">四、packaging 类型与默认绑定的差异</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">五、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">六、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/03/28/Maven%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-03-28 14:25:33" itemprop="dateCreated datePublished" datetime="2019-03-28T14:25:33+08:00">2019-03-28</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Maven/" itemprop="url" rel="index"><span itemprop="name">Maven</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="mvn-clean-package-到底做了什么？Maven-生命周期与插件绑定讲透"><a href="#mvn-clean-package-到底做了什么？Maven-生命周期与插件绑定讲透" class="headerlink" title="mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透"></a>mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透</h1><p>[toc]</p>
+<p>为什么执行 <code>mvn test</code> 之前，Maven 会「自动」先帮你 <code>compile</code>？为什么同样一条 <code>mvn package</code>，jar 项目和 war 项目调用的插件却不一样？答案都藏在「生命周期的级联执行」和「阶段与插件的绑定」这两个机制里。</p>
+<blockquote>
+<p><strong>全文总纲</strong>：生命周期的各个阶段都是抽象概念，真正干活的是一个个插件。插件以独立的构件形式存在；我们把 Maven 生命周期的阶段与插件目标绑定，执行 <code>mvn</code> 命令其实就是在指挥一个个插件干活。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="一、Maven-生命周期的定义"><a href="#一、Maven-生命周期的定义" class="headerlink" title="一、Maven 生命周期的定义"></a>一、Maven 生命周期的定义</h2><p>Maven 的生命周期是为了对所有的构建过程进行抽象和统一，包括项目的<strong>清理、初始化、编译、测试、打包、集成测试、验证、部署和生成站点</strong>等构建步骤。</p>
+<blockquote>
+<p><strong>版本说明</strong>：本文阶段划分基于 Maven 3.x &#x2F; 4.x 的通用模型（截至 2026-11）。Maven 4.x 的 GA 时间与生命周期行为变化<strong>待核实</strong>，请勿把旧版本结论直接当成新版本事实。</p>
+</blockquote>
+<h2 id="二、Maven-三套独立的生命周期"><a href="#二、Maven-三套独立的生命周期" class="headerlink" title="二、Maven 三套独立的生命周期"></a>二、Maven 三套独立的生命周期</h2><p>Maven 提供了三套<strong>相互独立</strong>的生命周期：<code>clean</code>、<code>default</code> 和 <code>site</code>。「独立」意味着执行其中一套的任何阶段，都不会自动触发另外一套的阶段——除非你在一条命令里显式写出多个目标。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    subgraph CL[clean 生命周期]
+        C1[pre-clean] --&gt; C2[clean] --&gt; C3[post-clean]
+    end
+    subgraph DF[default 生命周期 常用阶段]
+        D1[validate] --&gt; D2[compile] --&gt; D3[test] --&gt; D4[package] --&gt; D5[verify] --&gt; D6[install] --&gt; D7[deploy]
+    end
+    subgraph ST[site 生命周期]
+        S1[pre-site] --&gt; S2[site] --&gt; S3[post-site] --&gt; S4[site-deploy]
+    end</code></pre>
+
+<p>这里有一条必须显式归纳的核心原则：</p>
+<blockquote>
+<p><strong>同一生命周期内，执行某个阶段会自动执行它之前的所有阶段；命令中书写的顺序只影响跨生命周期之间的先后。</strong></p>
+</blockquote>
+<h3 id="1-clean-生命周期：清理项目"><a href="#1-clean-生命周期：清理项目" class="headerlink" title="1. clean 生命周期：清理项目"></a>1. clean 生命周期：清理项目</h3><p>清理上次构建在 <code>target</code> 目录下生成的 jar 包等产物，共三个阶段：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>pre-clean</code></td>
+<td>执行清理前需要完成的工作</td>
+</tr>
+<tr>
+<td><code>clean</code></td>
+<td>清理上一次构建生成的文件</td>
+</tr>
+<tr>
+<td><code>post-clean</code></td>
+<td>执行清理后需要完成的工作</td>
+</tr>
+</tbody></table>
+<ul>
+<li>举例：<code>mvn clean</code> 调用 clean 生命周期的 <code>clean</code> 阶段，实际执行 <code>pre-clean</code> 和 <code>clean</code> 两个阶段。</li>
+</ul>
+<h3 id="2-default-生命周期：真正构建项目"><a href="#2-default-生命周期：真正构建项目" class="headerlink" title="2. default 生命周期：真正构建项目"></a>2. default 生命周期：真正构建项目</h3><p>它定义了构建项目需要执行的所有步骤。完整的 default 生命周期包含 <strong>23 个阶段</strong>（从 <code>validate</code> 到 <code>deploy</code>），下面列出<strong>最常用的八个</strong>（原文以偏概全写成「八个步骤」）：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>validate</code></td>
+<td>验证工程是否正确、所需资源是否可用</td>
+</tr>
+<tr>
+<td><code>compile</code></td>
+<td>编译项目的源代码</td>
+</tr>
+<tr>
+<td><code>test</code></td>
+<td>使用合适的单元测试框架测试已编译的源代码，这些测试不需要已打包和部署</td>
+</tr>
+<tr>
+<td><code>package</code></td>
+<td>把已编译的代码打包成可发布的格式，比如 jar</td>
+</tr>
+<tr>
+<td><code>integration-test</code></td>
+<td>如有需要，将包处理和发布到可进行集成测试的环境</td>
+</tr>
+<tr>
+<td><code>verify</code></td>
+<td>运行所有检查，验证包是否有效且达到质量标准</td>
+</tr>
+<tr>
+<td><code>install</code></td>
+<td>把包安装到 Maven 本地仓库，可被其他工程作为依赖使用</td>
+</tr>
+<tr>
+<td><code>deploy</code></td>
+<td>在集成或发布环境下执行，将最终版本的包拷贝到远程仓库，供其他开发者或工程共享</td>
+</tr>
+</tbody></table>
+<ul>
+<li><p>举例：</p>
+<ul>
+<li><code>mvn test</code> 调用 default 生命周期的 <code>test</code> 阶段，实际执行从 <code>validate</code> 到 <code>test</code> 之间的所有阶段——这正是「为什么 test 之前会先 compile」。</li>
+<li><code>mvn clean package</code> 同时调用 clean 生命周期的 <code>clean</code> 阶段与 default 生命周期的 <code>package</code> 阶段，实际执行 clean 生命周期的 <code>pre-clean</code>、<code>clean</code>，以及 default 生命周期中从 <code>validate</code> 到 <code>package</code> 的所有阶段。</li>
+</ul>
+</li>
+</ul>
+<h3 id="3-site-生命周期：建立和发布项目站点"><a href="#3-site-生命周期：建立和发布项目站点" class="headerlink" title="3. site 生命周期：建立和发布项目站点"></a>3. site 生命周期：建立和发布项目站点</h3><p>Maven 可以<strong>基于</strong> pom 中的信息生成项目站点，方便团队交流和发布项目信息。共四个阶段：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>pre-site</code></td>
+<td>生成站点前需要完成的工作</td>
+</tr>
+<tr>
+<td><code>site</code></td>
+<td>生成项目站点文档</td>
+</tr>
+<tr>
+<td><code>post-site</code></td>
+<td>生成站点后需要完成的工作</td>
+</tr>
+<tr>
+<td><code>site-deploy</code></td>
+<td>将生成的项目站点发布到服务器上</td>
+</tr>
+</tbody></table>
+<ul>
+<li>举例：<code>mvn clean deploy site-deploy</code> 调用 clean 生命周期的 <code>clean</code> 阶段、<strong>default 生命周期的 <code>deploy</code> 阶段</strong>（原文误写为 <code>package</code> 阶段）和 site 生命周期的 <code>site-deploy</code> 阶段；实际执行 clean 生命周期 <code>pre-clean</code> 到 <code>clean</code>、default 生命周期 <code>validate</code> 到 <code>deploy</code>、site 生命周期 <code>pre-site</code> 到 <code>site-deploy</code> 之间的所有阶段。</li>
+</ul>
+<h2 id="三、Maven-的插件"><a href="#三、Maven-的插件" class="headerlink" title="三、Maven 的插件"></a>三、Maven 的插件</h2><p>把上面三套生命周期串起来的，是插件绑定机制。下图以 <code>mvn clean package</code> 为例，展示「命令 → 阶段 → 插件目标」的映射：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[mvn clean package] --&gt; B[clean 阶段]
+    A --&gt; C[default: validate 到 package]
+    B --&gt; D[maven-clean-plugin:clean]
+    C --&gt; E[compiler / surefire / jar 等插件目标]</code></pre>
+
+<p>Maven 生命周期与插件的绑定关系，可以直观看成「阶段 ↔ 插件目标」的一张映射表：</p>
+<p><img src="https://img-blog.csdnimg.cn/20181107212356793.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzI1ODI3ODQ1,size_16,color_FFFFFF,t_70" alt="Maven 生命周期与插件绑定关系一"></p>
+<p><img src="https://img-blog.csdnimg.cn/20181107212422710.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3FxXzI1ODI3ODQ1,size_16,color_FFFFFF,t_70" alt="Maven 生命周期与插件绑定关系二"></p>
+<p>常用命令对应的阶段与默认插件目标如下：</p>
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>触发的关键阶段</th>
+<th>默认插件目标（jar 项目）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>mvn clean</code></td>
+<td>clean</td>
+<td><code>maven-clean-plugin:clean</code></td>
+</tr>
+<tr>
+<td><code>mvn compile</code></td>
+<td>validate → compile</td>
+<td><code>maven-resources-plugin:resources</code>、<code>maven-compiler-plugin:compile</code></td>
+</tr>
+<tr>
+<td><code>mvn test</code></td>
+<td>validate → test</td>
+<td><code>maven-surefire-plugin:test</code></td>
+</tr>
+<tr>
+<td><code>mvn package</code></td>
+<td>validate → package</td>
+<td><code>maven-jar-plugin:jar</code></td>
+</tr>
+<tr>
+<td><code>mvn install</code></td>
+<td>validate → install</td>
+<td><code>maven-install-plugin:install</code></td>
+</tr>
+<tr>
+<td><code>mvn deploy</code></td>
+<td>validate → deploy</td>
+<td><code>maven-deploy-plugin:deploy</code></td>
+</tr>
+</tbody></table>
+<ul>
+<li><p>举例：<code>mvn clean package</code> 会执行 clean 生命周期的 <code>pre-clean</code>、<code>clean</code> 阶段，以及 default 生命周期中从 <code>validate</code> 到 <code>package</code> 的所有阶段。对应的插件执行过程如下图红框：</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210309163835172.png" alt="mvn clean package 插件执行过程"></p>
+</li>
+</ul>
+<h2 id="四、packaging-类型与默认绑定的差异"><a href="#四、packaging-类型与默认绑定的差异" class="headerlink" title="四、packaging 类型与默认绑定的差异"></a>四、packaging 类型与默认绑定的差异</h2><p>同样执行 <code>package</code> 阶段，jar 项目和 war 项目调用的插件目标不同——差别来自 <code>pom.xml</code> 中的 <code>&lt;packaging&gt;</code> 声明。它决定了 default 生命周期各阶段<strong>默认绑定</strong>哪些插件目标：</p>
+<table>
+<thead>
+<tr>
+<th><code>packaging</code> 类型</th>
+<th><code>package</code> 阶段默认插件目标</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>jar</code>（默认）</td>
+<td><code>maven-jar-plugin:jar</code></td>
+<td>生成 <code>.jar</code>，最常见的 Java 项目</td>
+</tr>
+<tr>
+<td><code>war</code></td>
+<td><code>maven-war-plugin:war</code></td>
+<td>生成 <code>.war</code>，需配置 Web 资源（如 <code>web.xml</code>）</td>
+</tr>
+<tr>
+<td><code>pom</code></td>
+<td><code>package</code> 阶段默认无插件目标绑定</td>
+<td>聚合工程 &#x2F; 父工程，通常只做 <code>install</code> &#x2F; <code>deploy</code> 或站点</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>版本提示：不同 Maven 版本、不同插件版本下，默认绑定的插件目标与默认版本号会有差异，<strong>待核实</strong>；排查时可在 IDEA 的 Maven 工具窗口或执行 <code>mvn help:effective-pom</code> 查看实际生效的绑定。</p>
+</blockquote>
+<p>顺带区分三个最容易混的命令：</p>
+<table>
+<thead>
+<tr>
+<th>命令</th>
+<th>产物去向</th>
+<th>典型场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>package</code></td>
+<td>只在本机 <code>target</code> 目录生成包</td>
+<td>本地验证打包结果</td>
+</tr>
+<tr>
+<td><code>install</code></td>
+<td>安装到<strong>本地仓库</strong>（<code>~/.m2/repository</code>）</td>
+<td>供本机其他工程作为依赖引用</td>
+</tr>
+<tr>
+<td><code>deploy</code></td>
+<td>发布到<strong>远程仓库</strong></td>
+<td>供团队其他成员或工程共享</td>
+</tr>
+</tbody></table>
+<h2 id="五、常见误区澄清"><a href="#五、常见误区澄清" class="headerlink" title="五、常见误区澄清"></a>五、常见误区澄清</h2><ol>
+<li><strong>误区：<code>mvn package</code> 会自动 install。</strong> 澄清：<code>package</code> 只在本机生成包，安装到本地仓库必须显式执行 <code>mvn install</code>，发布到远程仓库必须 <code>mvn deploy</code>。</li>
+<li><strong>误区：阶段之间互不关联，执行 <code>test</code> 就只跑 <code>test</code>。</strong> 澄清：同一生命周期内执行某阶段会自动执行其之前所有阶段；三套生命周期之间才相互独立。</li>
+<li><strong>误区：所有 <code>packaging</code> 在 <code>package</code> 阶段都绑定同一个插件。</strong> 澄清：<code>jar</code> 用 <code>maven-jar-plugin:jar</code>，<code>war</code> 用 <code>maven-war-plugin:war</code>，<code>pom</code> 在该阶段默认无绑定。</li>
+<li><strong>误区：阶段本身在干活。</strong> 澄清：阶段只是抽象概念，真正执行的是绑定到阶段的插件目标；自定义插件可用 <code>&lt;executions&gt;</code> 绑定到某个 phase。</li>
+<li><strong>误区：把 <code>mvn clean deploy site-deploy</code> 记成 <code>package</code> 阶段。</strong> 澄清：这条命令调用的是 default 生命周期的 <code>deploy</code> 阶段，会把包发布到远程仓库；<code>package</code> 只在本地生成包。</li>
+</ol>
+<h2 id="六、小结"><a href="#六、小结" class="headerlink" title="六、小结"></a>六、小结</h2><ol>
+<li><strong>三套生命周期相互独立</strong>：<code>clean</code> 清理、<code>default</code> 构建、<code>site</code> 生成站点；完整 default 有 23 个阶段，常用 8 个。</li>
+<li><strong>级联执行是核心机制</strong>：执行某阶段会自动执行它之前的所有阶段，所以 <code>mvn test</code> 会先 <code>compile</code>、<code>mvn package</code> 会先 <code>test</code>。</li>
+<li><strong>阶段抽象、插件干活</strong>：<code>mvn</code> 命令本质是按绑定关系指挥插件目标，可用 <code>mvn help:effective-pom</code> 查看实际绑定。</li>
+<li><strong><code>packaging</code> 决定默认绑定</strong>：<code>jar</code> &#x2F; <code>war</code> &#x2F; <code>pom</code> 在 <code>package</code> 阶段绑定的插件目标不同，具体版本差异<strong>待核实</strong>。</li>
+<li><strong>分清 <code>package</code> &#x2F; <code>install</code> &#x2F; <code>deploy</code><strong>：分别对应「本机生成包」「安装到本地仓库供本机依赖」「发布到远程仓库供团队共享」；截至 2026-11，Maven 处于 3.9 &#x2F; 4.x 阶段，4.x 变更</strong>待核实</strong>。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E6%9E%84%E5%BB%BA%E5%B7%A5%E5%85%B7/" rel="tag"># 构建工具</a>
+              <a href="/tags/Maven/" rel="tag"># Maven</a>
+              <a href="/tags/%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F/" rel="tag"># 生命周期</a>
+              <a href="/tags/%E6%8F%92%E4%BB%B6/" rel="tag"># 插件</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/03/17/springboot%E8%87%AA%E5%8A%A8%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8E%9F%E7%90%86/" rel="prev" title="Spring Boot 自动配置原理：从 2.x 的 spring.factories 到 4.x 的 imports 演进">
+                  <i class="fa fa-angle-left"></i> Spring Boot 自动配置原理：从 2.x 的 spring.factories 到 4.x 的 imports 演进
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/05/12/Restful%E9%A3%8E%E6%A0%BC%E8%AE%BE%E8%AE%A1/" rel="next" title="RESTful 接口设计的 5 条硬约束：别再把动词写进 URL">
+                  RESTful 接口设计的 5 条硬约束：别再把动词写进 URL <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

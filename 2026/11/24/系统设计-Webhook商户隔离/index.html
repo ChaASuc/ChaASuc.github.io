@@ -1,0 +1,587 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离“5000 个商户的服务，有的 100 毫秒返回，有的要 5 秒，有的直接挂掉——怎么设计才能尽量不丢、不重复打扰、慢商户不拖累别人？”这道题的答案是五个字：按商户隔离。但隔离什么、怎么隔离、隔离之后积压往哪里去，才是区分”背过八股”和”真做过”的地方。本文用 Little 定律算清慢商户的破坏力，给出一套”并发 + 速率">
+<meta property="og:type" content="article">
+<meta property="og:title" content="给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-Webhook%E5%95%86%E6%88%B7%E9%9A%94%E7%A6%BB/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离“5000 个商户的服务，有的 100 毫秒返回，有的要 5 秒，有的直接挂掉——怎么设计才能尽量不丢、不重复打扰、慢商户不拖累别人？”这道题的答案是五个字：按商户隔离。但隔离什么、怎么隔离、隔离之后积压往哪里去，才是区分”背过八股”和”真做过”的地方。本文用 Little 定律算清慢商户的破坏力，给出一套”并发 + 速率">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Webhook">
+<meta property="article:tag" content="商户隔离">
+<meta property="article:tag" content="重试退避">
+<meta property="article:tag" content="死信队列">
+<meta property="article:tag" content="HMAC 签名">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-Webhook%E5%95%86%E6%88%B7%E9%9A%94%E7%A6%BB/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-Webhook%E5%95%86%E6%88%B7%E9%9A%94%E7%A6%BB/","path":"2026/11/24/系统设计-Webhook商户隔离/","title":"给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E7%BB%99-5000-%E4%B8%AA%E5%95%86%E6%88%B7%E6%8E%A8-Webhook%EF%BC%9A%E6%85%A2%E5%95%86%E6%88%B7%E4%B8%8D%E6%8B%96%E7%B4%AF%E5%88%AB%E4%BA%BA%EF%BC%8C%E9%9D%A0%E7%9A%84%E6%98%AF%E6%8C%89%E5%95%86%E6%88%B7%E9%9A%94%E7%A6%BB"><span class="nav-number">1.</span> <span class="nav-text">给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E9%97%AE%E6%B8%85%E5%9B%9B%E4%BB%B6%E4%BA%8B"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先问清四件事</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E7%94%A8-Little-%E5%AE%9A%E5%BE%8B%E7%AE%97%E6%B8%85%E6%85%A2%E5%95%86%E6%88%B7%E7%9A%84%E7%A0%B4%E5%9D%8F%E5%8A%9B"><span class="nav-number">1.2.</span> <span class="nav-text">二、用 Little 定律算清慢商户的破坏力</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%BA%8B%E4%BB%B6%E6%94%BE%E5%93%AA%E9%87%8C%E3%80%81%E6%8C%89%E4%BB%80%E4%B9%88%E7%B2%92%E5%BA%A6%E9%9A%94%E7%A6%BB"><span class="nav-number">1.3.</span> <span class="nav-text">三、方案对比：事件放哪里、按什么粒度隔离</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0%EF%BC%9A%E5%8F%AA%E5%9C%A8%E6%9C%89%E8%AE%B8%E5%8F%AF%E6%97%B6%E6%89%8D%E6%8B%89%EF%BC%8C%E7%9C%9F%E5%A4%B1%E8%B4%A5%E6%89%8D%E8%AE%A1%E6%95%B0"><span class="nav-number">1.4.</span> <span class="nav-text">四、关键实现：只在有许可时才拉，真失败才计数</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%AF%8F%E6%AC%A1%E9%87%8D%E8%AF%95%E9%83%BD%E8%A6%81%E9%87%8D%E6%96%B0%E7%AD%BE%E5%90%8D"><span class="nav-number">1.4.1.</span> <span class="nav-text">每次重试都要重新签名</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%8A%95%E9%80%92%E8%AE%B0%E5%BD%95%E8%A1%A8"><span class="nav-number">1.4.2.</span> <span class="nav-text">投递记录表</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E9%87%8D%E8%AF%95%E9%98%B6%E6%A2%AF%EF%BC%9A24-%E5%B0%8F%E6%97%B6%E4%B8%8A%E9%99%90%E6%98%AF%E7%AE%97%E5%87%BA%E6%9D%A5%E7%9A%84"><span class="nav-number">1.5.</span> <span class="nav-text">五、重试阶梯：24 小时上限是算出来的</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、没测到的与边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-Webhook%E5%95%86%E6%88%B7%E9%9A%94%E7%A6%BB/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="给-5000-个商户推-Webhook：慢商户不拖累别人，靠的是按商户隔离"><a href="#给-5000-个商户推-Webhook：慢商户不拖累别人，靠的是按商户隔离" class="headerlink" title="给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离"></a>给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离</h1><p>“5000 个商户的服务，有的 100 毫秒返回，有的要 5 秒，有的直接挂掉——怎么设计才能尽量不丢、不重复打扰、慢商户不拖累别人？”这道题的答案是五个字：<strong>按商户隔离</strong>。但隔离什么、怎么隔离、隔离之后积压往哪里去，才是区分”背过八股”和”真做过”的地方。本文用 Little 定律算清慢商户的破坏力，给出一套”并发 + 速率 + 熔断 + 线程池 + 每路由连接”的五件套，并说明为什么重试必须每次重新签名、为什么 24 小时上限是算出来的而不是拍出来的。</p>
+<span id="more"></span>
+
+<h2 id="一、场景与约束：先问清四件事"><a href="#一、场景与约束：先问清四件事" class="headerlink" title="一、场景与约束：先问清四件事"></a>一、场景与约束：先问清四件事</h2><p>Webhook 投递语义先定死：<strong>至少一次</strong>，商户按 <code>event_id</code> 去重。严格的”恰好一次”做不到——对方收到了但响应丢了，我方只能重发。另外三件事：</p>
+<ol>
+<li><strong>顺序</strong>：同一条短信的”已受理 → 送达”是否必须按顺序到？通常不保证全局顺序，事件带状态时间或版本号，商户取最新即可。</li>
+<li><strong>重试窗口</strong>：24 小时还是 72 小时？商户长时间不可用后，要提供<strong>拉取接口</strong>让它自己补数据。</li>
+<li><strong>量级</strong>【假设】：每天 5 亿次回调（平均约 5,800 次 &#x2F; 秒），峰值 <strong>2 万次 &#x2F; 秒</strong>；正常商户响应 100 ms，慢商户 5 s，不可用商户直接超时。</li>
+<li><strong>不可控性</strong>：商户地址是用户配置的，可能指向内网——这是个安全问题，后面专门讲 SSRF。</li>
+</ol>
+<h2 id="二、用-Little-定律算清慢商户的破坏力"><a href="#二、用-Little-定律算清慢商户的破坏力" class="headerlink" title="二、用 Little 定律算清慢商户的破坏力"></a>二、用 Little 定律算清慢商户的破坏力</h2><p>Little 定律很简单：<strong>并发数 &#x3D; 到达率 × 处理时长</strong>。正常情况下，2 万次 &#x2F; 秒 × 0.1 秒 &#x3D; <strong>2,000 个并发连接</strong>就够【推算，参数来自上面的假设】。</p>
+<p>但假设某个占 10% 流量的大商户变慢到 5 秒，它的 2,000 次 &#x2F; 秒就要占 <code>2,000 × 5 = 10,000</code> 个并发。如果所有商户共享同一个线程池和连接池，这 1 万个并发会把快商户的投递一起拖慢——<strong>慢商户吃掉的不是自己的配额，而是全局的资源</strong>。这和数据库连接池过载是同一类现象：只隔离连接池反而最差，因为排队等待的请求占满了共用的应用线程；连接池和线程池都隔离，快请求才不受影响【类比已有实测结论：那是数据库连接池场景，不是 HTTP 回调，本篇未复测】。</p>
+<p>所以设计目标不是”让慢商户快起来”，而是<strong>把它的慢锁定在它自己的资源边界里</strong>。</p>
+<h2 id="三、方案对比：事件放哪里、按什么粒度隔离"><a href="#三、方案对比：事件放哪里、按什么粒度隔离" class="headerlink" title="三、方案对比：事件放哪里、按什么粒度隔离"></a>三、方案对比：事件放哪里、按什么粒度隔离</h2><table>
+<thead>
+<tr>
+<th>设计点</th>
+<th>做法</th>
+<th>放弃了什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>事件缓冲与持久化</td>
+<td>回执事件先入 Kafka，按 <code>merchant_id</code> 哈希分区；消费者<strong>先写 <code>webhook_delivery</code>（status &#x3D; 0），再提交 offset</strong>；投递由独立的分发器按库里的状态驱动</td>
+<td>多一次写入，换来进程崩溃不丢事件</td>
+</tr>
+<tr>
+<td><strong>按商户隔离</strong></td>
+<td>每个商户有自己的<strong>并发上限</strong>（信号量）、<strong>速率上限</strong>（令牌桶）、<strong>熔断器</strong>、<strong>HTTP 客户端每路由连接上限</strong>（不小于该商户的并发许可，借连接超时要短，否则线程会阻塞在等连接上）；大商户独立线程池</td>
+<td>慢商户的投递延迟变大，但不影响别人</td>
+</tr>
+<tr>
+<td>投递判定</td>
+<td>HTTP <strong>2xx 成功</strong>；超时、5xx、连接失败、429、408 → 重试（429 &#x2F; 503 遵守 <code>Retry-After</code>）；其他 4xx（400 &#x2F; 404）判为配置错误，降速告警；<strong>410 停用该回调地址</strong>；<strong>不跟随 3xx</strong></td>
+<td>—</td>
+</tr>
+<tr>
+<td>签名与防重放</td>
+<td><strong>每次投递（含重试）都用新的时间戳和随机串重新签名</strong>，<code>event_id</code> 保持不变用于去重；HMAC-SHA256</td>
+<td>商户需实现幂等与时间窗校验</td>
+</tr>
+<tr>
+<td>商户去重</td>
+<td>每个事件唯一 <code>event_id</code>，商户按它去重</td>
+<td>至少一次投递的固有要求</td>
+</tr>
+<tr>
+<td>兜底</td>
+<td>事件查询 &#x2F; 拉取接口 + 控制台手动重推；死信事件可批量重推</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>一个关键取舍：<strong>投递状态放在数据库里，不另建重试表</strong>。<code>next_try_at</code> 就写在 <code>webhook_delivery</code> 一行里，避免”事件表 + 重试表”双写不一致。分发器靠库里的状态驱动，所以首投之前事件必须已经落库。</p>
+<p>整条链路如下，注意每个商户的分发器是独立的调度单元，商户到分发器实例的归属按 Kafka 分区分配固定下来，避免多实例抢同一个商户：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;回执事件&quot;] --&gt;|&quot;按 merchant_id 哈希分区&quot;| B[&quot;Kafka&quot;]
+    B --&gt; C[&quot;消费者 先落库再提交 offset&quot;]
+    C --&gt; D[&quot;webhook_delivery 表 状态与 next_try_at&quot;]
+    D --&gt; E1[&quot;商户甲分发器 信号量 令牌桶 熔断器&quot;]
+    D --&gt; E2[&quot;商户乙分发器 独立资源&quot;]
+    E1 --&gt;|&quot;有许可才拉取&quot;| F1[&quot;商户甲服务 慢不影响别人&quot;]
+    E2 --&gt;|&quot;有许可才拉取&quot;| F2[&quot;商户乙服务&quot;]
+    E1 --&gt;|&quot;失败按阶梯退避&quot;| D
+    E1 --&gt;|&quot;超过 24 小时&quot;| G[&quot;死信 与拉取接口兜底&quot;]</code></pre>
+
+<h2 id="四、关键实现：只在有许可时才拉，真失败才计数"><a href="#四、关键实现：只在有许可时才拉，真失败才计数" class="headerlink" title="四、关键实现：只在有许可时才拉，真失败才计数"></a>四、关键实现：只在有许可时才拉，真失败才计数</h2><p>分发器的核心逻辑可以浓缩成一句话：<strong>拿不到并发许可、熔断名额或令牌，就不从库里拉事件</strong>——事件留在库里，不逐条回写重试表。只有真正投递失败，才增加 attempt 并写 <code>next_try_at</code>。</p>
+<p>取许可的顺序有讲究：先取<strong>可以释放</strong>的（并发许可、熔断名额），最后取令牌——令牌桶 <code>tryAcquire</code> 成功后不会退还，顺序反了会白白浪费令牌。投递中的事件由租约保护：<code>claimDue</code> 把事件改成 <code>status=4</code>（投递中）并写 <code>owner</code> &#x2F; <code>lease_until</code>，同一个事件不会被下一轮或另一个实例再取到；分发器崩溃后，租约到期的 <code>status=4</code> 事件由回收任务改回待投。线程池也要隔离：大商户独立池、小商户共享池，每个池队列有界，绝不用一个无界队列——过载时无界队列会让成功请求的 P50 从毫秒级涨到 12 秒，而且<strong>这是队列持续增长时的非稳态数字，跑得越久越大</strong>【已有实测：数据库连接池场景，本篇未复测】。</p>
+<p>为什么不让”并发满 &#x2F; 熔断打开”也走回写重试表？算一笔账【推算】：慢商户 2,000 次 &#x2F; 秒，并发上限按 200【假设】、5 秒响应，实际只能处理 40 次 &#x2F; 秒，其余约 1,960 次 &#x2F; 秒如果每 5 秒回写一次，积压每秒涨 1,960 条，10 分钟约 118 万条，重试表会被反复重写且事件永远到不了死信（attempt 没增加）。按”有许可才拉”的方式，积压在库里只存一次。</p>
+<p><strong>读超时</strong>要和慢商户的 P99 配合：商户慢到 5 秒时，读超时如果也是 5 秒，约一半请求会在商户已处理成功后被判超时而重发【推测：假设响应时间中位数正好是 5 秒】。读超时取 8 秒（大于 P99），占用由并发上限控制；同时要求商户先落库再快速返回 200。</p>
+<h3 id="每次重试都要重新签名"><a href="#每次重试都要重新签名" class="headerlink" title="每次重试都要重新签名"></a>每次重试都要重新签名</h3><p>签名不是发一次就算了。每次投递（含重试）都生成<strong>新的时间戳和随机串</strong>，<code>event_id</code> 保持不变：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">ts = 当前 Unix 秒</span><br><span class="line">nonce = UUID.randomUUID()</span><br><span class="line">sig = hex( HMAC-SHA256(secret, ts + &quot;\n&quot; + nonce + &quot;\n&quot; + sha256Hex(body)) )</span><br><span class="line">请求头：X-Timestamp、X-Nonce、X-Signature、X-Event-Id</span><br></pre></td></tr></table></figure>
+
+<p>商户校验时要求 <code>|now - ts| ≤ 300 秒</code>、签名一致（<strong>常量时间比较</strong>防时序攻击）、nonce 在窗口内未出现过。事件体大小要限上限（如 16 KB【假设】）。</p>
+<p><strong>SSRF 防护</strong>必须做在两处：商户地址入库时、每次投递前。禁止内网 &#x2F; 回环 &#x2F; 链路本地地址；<strong>把解析出的 IP 固定下来再用它连接</strong>，防 DNS 重绑定；连接 HTTPS 时仍要用原主机名做 SNI 和证书校验，否则要么握手失败，要么证书校验被关掉；不跟随重定向（3xx 按配置错误处理）。</p>
+<h3 id="投递记录表"><a href="#投递记录表" class="headerlink" title="投递记录表"></a>投递记录表</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> webhook_delivery (</span><br><span class="line">  event_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>, created_at DATETIME <span class="keyword">NOT NULL</span>, merchant_id <span class="type">INT</span> <span class="keyword">NOT NULL</span>, payload JSON <span class="keyword">NOT NULL</span>,</span><br><span class="line">  status TINYINT <span class="keyword">NOT NULL</span>,                <span class="comment">-- 0 待投 1 已送达 2 重试中 3 死信 4 投递中 5 配置错误终止</span></span><br><span class="line">  attempt <span class="type">INT</span> <span class="keyword">NOT NULL</span> <span class="keyword">DEFAULT</span> <span class="number">0</span>, next_try_at DATETIME <span class="keyword">NOT NULL</span>,</span><br><span class="line">  owner <span class="type">VARCHAR</span>(<span class="number">64</span>) <span class="keyword">NULL</span>, lease_until DATETIME <span class="keyword">NULL</span>,</span><br><span class="line">  last_status_code <span class="type">SMALLINT</span> <span class="keyword">NULL</span>, last_error <span class="type">VARCHAR</span>(<span class="number">200</span>) <span class="keyword">NULL</span>,</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (event_id, created_at),     <span class="comment">-- 按天分区时分区键必须在主键里；created_at 取事件自带发生时间，不能取入库时间</span></span><br><span class="line">  KEY idx_merchant_due (merchant_id, status, next_try_at)</span><br><span class="line">) <span class="keyword">PARTITION</span> <span class="keyword">BY</span> <span class="keyword">RANGE</span> COLUMNS(created_at) (...);</span><br></pre></td></tr></table></figure>
+
+<p><code>created_at</code> 必须取<strong>事件自带的发生时间</strong>：如果取入库时间，重复消费时它是新值，主键不冲突，事件会被插两次。</p>
+<p>体量【推算】：5 亿 &#x2F; 天 × 约 500 字节【假设】≈ <strong>250 GB &#x2F; 天</strong>（只算行数据，实际约 1.5～2 倍再乘副本）。成功路径”插入 + 更新状态”峰值 2 万次 &#x2F; 秒 × 2 &#x3D; <strong>4 万次写 &#x2F; 秒</strong>，单库扛不住，按 <code>merchant_id</code> 分库（按每库 3,200 次写 &#x2F; 秒【假设】约 13 个库）。<strong>更省的替代</strong>：首投直接由 Kafka 消费者完成——成功就不落库，失败才写库并提交 offset，之后的重试由库驱动；写入量小一个数量级，代价是首投路径的并发控制要放在消费者里。</p>
+<h2 id="五、重试阶梯：24-小时上限是算出来的"><a href="#五、重试阶梯：24-小时上限是算出来的" class="headerlink" title="五、重试阶梯：24 小时上限是算出来的"></a>五、重试阶梯：24 小时上限是算出来的</h2><p>重试策略是指数退避 + 抖动，8 档阶梯为：<strong>10 秒、30 秒、2 分钟、10 分钟、30 分钟、1 小时、2 小时、6 小时</strong>（抖动 ±20%）。这 8 档累计约 9.7 小时，即第 9 次尝试；之后每 6 小时一次，第 10、11 次约在 15.7、21.7 小时；第 11 次失败后，下一次计划约在 27.7 小时，已超过 24 小时，<strong>直接进死信</strong>——第 12 次尝试不会发生【推算，按上述阶梯累计】。所以”24 小时上限”不是拍脑袋，而是这套阶梯自然算出来的结果。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant P as 分发器
+    participant DB as webhook_delivery
+    participant M as 商户服务
+    participant DLQ as 死信与拉取接口
+    P-&gt;&gt;DB: claimDue 有许可才领 置 status=4
+    P-&gt;&gt;M: 带新时间戳与 nonce 的签名请求
+    alt 2xx 成功
+        M--&gt;&gt;P: 200
+        P-&gt;&gt;DB: status=1 已送达
+    else 5xx 或超时或 429
+        M--&gt;&gt;P: 可重试失败
+        P-&gt;&gt;DB: attempt 加一 按阶梯写 next_try_at
+        P-&gt;&gt;P: 下次投递重新签名 event_id 不变
+    else 410 或 400 或 404
+        M--&gt;&gt;P: 配置错误
+        P-&gt;&gt;DB: status=5 终止 告警
+    end
+    Note over P,DB: 租约到期仍未完成则由回收任务改回待投
+    P-&gt;&gt;DLQ: 超过 24 小时或积压超上限</code></pre>
+
+<h2 id="六、没测到的与边界"><a href="#六、没测到的与边界" class="headerlink" title="六、没测到的与边界"></a>六、没测到的与边界</h2><p>本篇是设计推导，没有运行代码或 SQL，所有并发数和体量都是标注性质的推算或假设，不外推生产 SLA。以下边界尤其容易被忽略：</p>
+<ul>
+<li>**慢商户的真实代价不是”延迟变大”**：2,000 次 &#x2F; 秒的流量只能处理 40 次 &#x2F; 秒，约 98% 的事件最终会被 24 小时上限转进死信【推算】。平台能保证的只是它不拖累别人，救不了商户自己——出路是让商户改用拉取或批量接口，或扩容后重推死信。</li>
+<li>**商户恢复后的”恢复风暴”**：积压不能全速重放，要用令牌桶逐步放，否则刚恢复的商户立刻再被打垮。</li>
+<li><strong>积压必须设上限</strong>：每商户最大积压条数 &#x2F; 最长保留 24 小时，超过转死信，否则无限增长。</li>
+<li><strong>观测</strong>：每个商户的熔断状态、重试积压、最近成功时间都要有监控告警，并在商户控制台可见——黑盒熔断会让商户完全不知道自己被降速了。</li>
+<li><strong>顺序</strong>：同一条短信的状态事件可能乱序，事件里带 <code>state_ts</code> 和递增版本号，商户取最新的那个。</li>
+</ul>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li>**”用线程池隔离就够了”**——不够。慢商户占满的是 HTTP 连接和线程两处资源，只隔离其中一个，等待的请求仍会占住共用资源。连接池和线程池都要隔离。</li>
+<li>**”重试直接用同一个签名”**——错。重试必须用新时间戳和 nonce 重新签名，否则商户 nonce 去重窗口会把合法重试挡掉；<code>event_id</code> 才保持不变。</li>
+<li>**”并发满了就回写重试表，等有空再发”**——这正是最危险的做法，会把积压表反复重写且事件永远进不了死信。正确做法是事件留在库里，有许可才拉。</li>
+<li>**”读超时设成商户平均响应时间的两倍就行”**——平均没用，要看 P99；平均 5 秒时超时设 5 秒会制造大量”商户已成功却判超时”的重复。</li>
+<li>**”只要不跟随 3xx 就防住 SSRF 了”**——远远不够。必须校验目标 IP、固定解析结果防 DNS 重绑定、保留原主机名做证书校验，三件事缺一不可。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>Webhook 只能是<strong>至少一次</strong>，商户按 <code>event_id</code> 去重；先落库再提交 offset，保证进程崩溃不丢事件。</li>
+<li>慢商户的破坏力可用 Little 定律算清：2,000 次 &#x2F; 秒 × 5 秒 &#x3D; 1 万个并发，共享池会被它吃满；解法是<strong>并发、速率、熔断、线程池、每路由连接五件套全隔离</strong>。</li>
+<li>分发器<strong>有许可才拉、真失败才计数</strong>，事件留在库里而非反复回写；投递中的事件用租约保护，崩溃后由回收任务复位。</li>
+<li>重试采用 8 档指数退避加抖动，24 小时上限是按阶梯累计算出来的；<strong>每次投递重新签名</strong>，<code>event_id</code> 不变，商户做时间窗与 nonce 校验。</li>
+<li>平台能保证的只是”慢商户不拖累别人”——长期慢的商户，大部分事件终究会进死信；必须配拉取接口、积压上限、死信告警和观测，否则隔离只是把问题藏起来。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Webhook/" rel="tag"># Webhook</a>
+              <a href="/tags/%E5%95%86%E6%88%B7%E9%9A%94%E7%A6%BB/" rel="tag"># 商户隔离</a>
+              <a href="/tags/%E9%87%8D%E8%AF%95%E9%80%80%E9%81%BF/" rel="tag"># 重试退避</a>
+              <a href="/tags/%E6%AD%BB%E4%BF%A1%E9%98%9F%E5%88%97/" rel="tag"># 死信队列</a>
+              <a href="/tags/HMAC-%E7%AD%BE%E5%90%8D/" rel="tag"># HMAC 签名</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-ClickHouse%E9%AB%98%E5%90%9E%E5%90%90%E5%86%99%E5%85%A5/" rel="prev" title="每秒 7 万条写 ClickHouse 不报 too many parts：Kafka 攒批与 part 数精算">
+                  <i class="fa fa-angle-left"></i> 每秒 7 万条写 ClickHouse 不报 too many parts：Kafka 攒批与 part 数精算
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-MySQL%E5%9C%A8%E7%BA%BF%E5%8F%98%E6%9B%B4/" rel="next" title="2 亿行加字段加索引：MySQL 在线变更如何不停服">
+                  2 亿行加字段加索引：MySQL 在线变更如何不停服 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

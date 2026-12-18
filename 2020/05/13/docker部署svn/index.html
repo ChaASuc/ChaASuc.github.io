@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障）把 SVN 仓库挂在宿主机，改权限不用进容器——但建仓命令写错、用 curl http 测 3690 端口，是这类教程最常见的两个坑。本文给出经过校正的完整链路：拉镜像 → 数据卷挂载 → 建仓配权 → svn info svn:&#x2F;&#x2F; 验证，附权限属主与 iptables 排障。  容器方案 v">
+<meta property="og:type" content="article">
+<meta property="og:title" content="5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障）">
+<meta property="og:url" content="https://chaasuc.github.io/2020/05/13/docker%E9%83%A8%E7%BD%B2svn/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障）把 SVN 仓库挂在宿主机，改权限不用进容器——但建仓命令写错、用 curl http 测 3690 端口，是这类教程最常见的两个坑。本文给出经过校正的完整链路：拉镜像 → 数据卷挂载 → 建仓配权 → svn info svn:&#x2F;&#x2F; 验证，附权限属主与 iptables 排障。  容器方案 v">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210326171514270.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210326172855979.png">
+<meta property="article:published_time" content="2020-05-13T10:21:45.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Docker">
+<meta property="article:tag" content="SVN">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210326171514270.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2020/05/13/docker%E9%83%A8%E7%BD%B2svn/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2020/05/13/docker%E9%83%A8%E7%BD%B2svn/","path":"2020/05/13/docker部署svn/","title":"5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障）"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障） | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#5-%E5%88%86%E9%92%9F%E7%94%A8-Docker-%E6%90%AD%E5%A5%BD-SVN%EF%BC%9A%E6%95%B0%E6%8D%AE%E5%8D%B7%E6%8C%82%E8%BD%BD-%E5%BB%BA%E4%BB%93-%E6%9D%83%E9%99%90%E9%85%8D%E7%BD%AE%EF%BC%88%E9%99%84-iptables-%E6%8E%92%E9%9A%9C%EF%BC%89"><span class="nav-number">1.</span> <span class="nav-text">5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障）</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E4%B8%8B%E8%BD%BD-SVN-%E9%95%9C%E5%83%8F"><span class="nav-number">1.1.</span> <span class="nav-text">一、下载 SVN 镜像</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E8%BF%90%E8%A1%8C-SVN-%E5%AE%B9%E5%99%A8"><span class="nav-number">1.2.</span> <span class="nav-text">二、运行 SVN 容器</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%88%9B%E5%BB%BA%E4%BB%93%E5%BA%93%E4%B8%8E%E9%85%8D%E7%BD%AE%E6%9D%83%E9%99%90"><span class="nav-number">1.3.</span> <span class="nav-text">三、创建仓库与配置权限</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%B5%8B%E8%AF%95-SVN-%E6%98%AF%E5%90%A6%E5%8F%AF%E8%AE%BF%E9%97%AE"><span class="nav-number">1.4.</span> <span class="nav-text">四、测试 SVN 是否可访问</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%BC%82%E5%B8%B8%E5%A4%84%E7%90%86"><span class="nav-number">1.5.</span> <span class="nav-text">五、异常处理</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2020/05/13/docker%E9%83%A8%E7%BD%B2svn/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障） | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障）
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2020-05-13 18:21:45" itemprop="dateCreated datePublished" datetime="2020-05-13T18:21:45+08:00">2020-05-13</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/docker/" itemprop="url" rel="index"><span itemprop="name">docker</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>3 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="5-分钟用-Docker-搭好-SVN：数据卷挂载-建仓-权限配置（附-iptables-排障）"><a href="#5-分钟用-Docker-搭好-SVN：数据卷挂载-建仓-权限配置（附-iptables-排障）" class="headerlink" title="5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障）"></a>5 分钟用 Docker 搭好 SVN：数据卷挂载 + 建仓 + 权限配置（附 iptables 排障）</h1><p>把 SVN 仓库挂在宿主机，改权限不用进容器——但<strong>建仓命令写错</strong>、<strong>用 <code>curl http</code> 测 3690 端口</strong>，是这类教程最常见的两个坑。本文给出经过校正的完整链路：拉镜像 → 数据卷挂载 → 建仓配权 → <code>svn info svn://</code> 验证，附权限属主与 iptables 排障。</p>
+<blockquote>
+<p>容器方案 vs 原生安装：一条 <code>docker run</code> 加数据卷即可完成部署，仓库与配置都在宿主机，迁移时只需拷贝 <code>/opt/svn</code> 目录，比原生装 <code>svnserve</code> 更易备份和迁移。截至 2026-11，SVN 主线版本为 <strong>1.14</strong>。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="一、下载-SVN-镜像"><a href="#一、下载-SVN-镜像" class="headerlink" title="一、下载 SVN 镜像"></a>一、下载 SVN 镜像</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"># 搜索镜像</span><br><span class="line">docker search svn</span><br><span class="line"></span><br><span class="line"># 拉取镜像（生产建议固定版本标签，见下文说明）</span><br><span class="line">docker pull garethflowers/svn-server</span><br></pre></td></tr></table></figure>
+
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210326171514270.png" alt="搜索 svn 镜像"></p>
+<blockquote>
+<p><strong>版本提示（截至 2026-11）</strong>：<code>garethflowers/svn-server</code> 是社区镜像，建议固定标签以避免 latest 漂移，例如 <code>garethflowers/svn-server:1.14.x</code>（现有 tag <strong>待核实</strong>）。生产选型请评估该镜像的维护活跃度（<strong>待核实</strong>）。</p>
+</blockquote>
+<h2 id="二、运行-SVN-容器"><a href="#二、运行-SVN-容器" class="headerlink" title="二、运行 SVN 容器"></a>二、运行 SVN 容器</h2><p>把容器的 <code>/var/opt/svn</code> 挂载到宿主机 <code>/opt/svn</code>，这样在宿主机就能直接修改配置，无需进入容器：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">docker run -v /opt/svn:/var/opt/svn --name svn -p 3690:3690 -d garethflowers/svn-server</span><br></pre></td></tr></table></figure>
+
+<p><strong>3690 端口说明</strong>：3690 是 svnserve 的默认监听端口，走的是 SVN 自定义的 <code>svn://</code> 协议，<strong>不是 HTTP</strong>。所以后面验证必须用 <code>svn info svn://...</code>，不能用 <code>curl http://...</code>。宿主机防火墙或云安全组也需放行 3690，否则外部客户端连不上。</p>
+<p>数据卷挂载与访问链路如下：</p>
+<pre><code class="highlight mermaid">flowchart LR
+  H[&quot;宿主机 /opt/svn&lt;br/&gt;仓库 test + conf 三件套&quot;] --&gt;|&quot;数据卷挂载 -v /opt/svn:/var/opt/svn&quot;| C[&quot;容器 /var/opt/svn&quot;]
+  C --&gt; S[&quot;svnserve 监听 3690&quot;]
+  S --&gt; A[&quot;认证 passwd + 授权 authz&quot;]
+  A --&gt; CLI[&quot;客户端 svn://IP:3690/test&quot;]
+  EDIT[&quot;改宿主机配置后 docker restart svn&quot;] --&gt; H</code></pre>
+
+<h2 id="三、创建仓库与配置权限"><a href="#三、创建仓库与配置权限" class="headerlink" title="三、创建仓库与配置权限"></a>三、创建仓库与配置权限</h2><p>进入宿主机挂载目录：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">cd /opt/svn</span><br></pre></td></tr></table></figure>
+
+<p>创建仓库（仓库名 test）。注意：<strong>建仓必须带 <code>create</code> 子命令</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">svnadmin create test</span><br></pre></td></tr></table></figure>
+
+<p>进入仓库配置目录：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">cd /opt/svn/test/conf</span><br></pre></td></tr></table></figure>
+
+<p>三个配置文件的关系：<code>svnserve.conf</code> 是总开关，通过 <code>password-db</code> &#x2F; <code>authz-db</code> 引用另外两个文件；<code>passwd</code> 负责认证（用户名 + 密码），<code>authz</code> 负责授权（谁能访问哪些路径）。</p>
+<pre><code class="highlight mermaid">flowchart TD
+  MAIN[&quot;svnserve.conf&lt;br/&gt;总开关：anon-access / auth-access&quot;] --&gt; PW[&quot;password-db = passwd&lt;br/&gt;认证：用户名 + 密码&quot;]
+  MAIN --&gt; AZ[&quot;authz-db = authz&lt;br/&gt;授权：路径 + 用户/组&quot;]
+  AZ --&gt; G[&quot;[groups] 定义组&quot;]
+  AZ --&gt; P[&quot;[test:/] 定义仓库根目录权限&quot;]
+  G --&gt; R[&quot;@test = rw 表示组可读写&quot;]
+  P --&gt; O[&quot;* = r 表示其他人只读&quot;]</code></pre>
+
+<p>**1. 修改 <code>svnserve.conf</code>**，去掉以下配置前的注释：</p>
+<figure class="highlight ini"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">anon-access</span> = none       <span class="comment"># 非鉴权用户无权限</span></span><br><span class="line"><span class="attr">auth-access</span> = write      <span class="comment"># 鉴权用户可写</span></span><br><span class="line"><span class="attr">password-db</span> = passwd     <span class="comment"># 用户名口令文件</span></span><br><span class="line"><span class="attr">authz-db</span> = authz         <span class="comment"># 权限配置文件</span></span><br></pre></td></tr></table></figure>
+
+<p>**2. 修改 <code>passwd</code>**，在 <code>[users]</code> 段下添加用户和密码：</p>
+<figure class="highlight ini"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="section">[users]</span></span><br><span class="line"><span class="attr">test</span> = &lt;自定义强密码&gt;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>不要照抄弱口令（如 <code>test123</code>）。SVN 的 <code>passwd</code> 文件<strong>明文存储口令</strong>，请使用强密码，且不要把含真实口令的配置提交到 Git。</p>
+</blockquote>
+<p>**3. 修改 <code>authz</code>**，设置仓库权限：</p>
+<figure class="highlight ini"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="section">[groups]</span></span><br><span class="line"><span class="attr">test</span> = test              <span class="comment"># 组名 test，成员用户 test</span></span><br><span class="line"></span><br><span class="line"><span class="section">[test:/]</span>                 <span class="comment"># test 仓库根目录（路径写错则权限不生效）</span></span><br><span class="line">@<span class="attr">test</span> = rw               <span class="comment"># test 组可读写，@ 表示引用组</span></span><br><span class="line">* = r                    <span class="comment"># * 表示其他人，这里设为只读</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>4. 处理仓库目录属主（易踩坑）</strong>：若仓库由宿主机 root 执行 <code>svnadmin create</code> 创建，而容器内 svnserve 以非 root 用户运行，可能出现”能 checkout、不能 commit”（无写权限）。建仓后显式授权：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">chown -R 1000:1000 /opt/svn    # uid/gid 待核实：以该镜像文档声明的实际运行用户为准</span><br></pre></td></tr></table></figure>
+
+<p>若 UID 不确定，可在 <code>docker run</code> 时用 <code>--user</code> 显式指定与宿主机目录属主一致的 UID。验证方式：容器内 <code>svn info</code> 与宿主机 <code>svn commit</code> 均成功。</p>
+<p>重启容器使配置生效（改完三件套必须重启）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">docker restart svn</span><br></pre></td></tr></table></figure>
+
+<h2 id="四、测试-SVN-是否可访问"><a href="#四、测试-SVN-是否可访问" class="headerlink" title="四、测试 SVN 是否可访问"></a>四、测试 SVN 是否可访问</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"># 用 svn 协议客户端测试（3690 是 svnserve 默认端口，不是 HTTP）</span><br><span class="line">svn info svn://127.0.0.1:3690/test</span><br></pre></td></tr></table></figure>
+
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210326172855979.png" alt="测试结果"></p>
+<p>SVN 常见访问协议对比：</p>
+<table>
+<thead>
+<tr>
+<th>协议</th>
+<th>端口</th>
+<th>认证方式</th>
+<th>客户端</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>svn://</code></td>
+<td>3690</td>
+<td>svnserve（<code>passwd</code> + <code>authz</code>）</td>
+<td><code>svn</code> 命令行 &#x2F; TortoiseSVN</td>
+<td>本文方案，轻量、易配</td>
+</tr>
+<tr>
+<td><code>http(s)://</code></td>
+<td>80 &#x2F; 443</td>
+<td>Apache + mod_dav_svn</td>
+<td>浏览器 &#x2F; 各类客户端</td>
+<td>需走 Web、HTTPS、与现有 Web 集成</td>
+</tr>
+<tr>
+<td><code>file://</code></td>
+<td>无</td>
+<td>本地文件系统权限</td>
+<td>本地 <code>svn</code> 命令</td>
+<td>单机本地仓库，无网络服务</td>
+</tr>
+</tbody></table>
+<p>这也解释了为什么不能用 <code>curl http://127.0.0.1:3690/test</code>——3690 上跑的是 <code>svn://</code> 协议而非 HTTP，用 curl 的 http 方式无法正确验证。</p>
+<h2 id="五、异常处理"><a href="#五、异常处理" class="headerlink" title="五、异常处理"></a>五、异常处理</h2><p>启动容器时若遇到 iptables 错误：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">docker: Error response from daemon: driver failed programming external connectivity</span><br><span class="line">on endpoint svn: (iptables failed: iptables --wait -t nat -A DOCKER ...:</span><br><span class="line">iptables: No chain/target/match by that name.</span><br></pre></td></tr></table></figure>
+
+<p>原因通常是 Docker 服务重启后 iptables 规则丢失，解决方法：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">systemctl restart docker</span><br></pre></td></tr></table></figure>
+
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ul>
+<li><strong>误区 1：建仓命令是 <code>svnadmin test</code>。</strong> 缺少 <code>create</code> 子命令会报错，正确写法是 <code>svnadmin create &lt;仓库名&gt;</code>。</li>
+<li><strong>误区 2：用 <code>curl http://IP:3690/...</code> 验证 SVN。</strong> 3690 是 <code>svn://</code> 协议端口，不是 HTTP；应使用 <code>svn info svn://IP:3690/test</code> 或 <code>svn checkout svn://...</code>。</li>
+<li><strong>误区 3：能 checkout 就说明权限没问题。</strong> 若仓库目录属主与容器内 svnserve 用户不一致，会出现”能读不能写、commit 失败”，需 <code>chown</code> 授权（UID 待核实）。</li>
+<li><strong>误区 4：改完配置立即生效。</strong> <code>svnserve.conf</code> &#x2F; <code>passwd</code> &#x2F; <code>authz</code> 改完必须 <code>docker restart svn</code> 才会重新加载。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>用数据卷挂载把仓库数据放宿主机，改配置即改本地文件，便于备份迁移。</li>
+<li>建仓命令是 <code>svnadmin create &lt;仓库名&gt;</code>，别漏掉 <code>create</code> 子命令。</li>
+<li>权限三件套：<code>svnserve.conf</code> 开启认证并引用 <code>passwd</code>（认证）与 <code>authz</code>（授权）；<code>authz</code> 中 <code>[groups]</code> 定义组、<code>[test:/]</code> 定义仓库路径、<code>@</code> 引用组、<code>*</code> 表示其他人。</li>
+<li>3690 是 <code>svn://</code> 协议端口，用 <code>svn info svn://...</code> 验证，别用 <code>curl http</code>；外部访问需放行防火墙&#x2F;安全组。</li>
+<li>仓库目录属主需与容器内 svnserve 运行用户一致（UID 待核实）；改配置后 <code>docker restart svn</code> 才生效；iptables 报错重启 Docker 服务即可恢复。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Docker/" rel="tag"># Docker</a>
+              <a href="/tags/SVN/" rel="tag"># SVN</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2020/03/28/%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BD%BF%E7%94%A8ThreadPoolExecutor%E5%88%9B%E5%BB%BA%E7%BA%BF%E7%A8%8B%E6%B1%A0/" rel="prev" title="从 OOM 反推线程池配置：7 个参数、3 种队列、4 种拒绝策略怎么选">
+                  <i class="fa fa-angle-left"></i> 从 OOM 反推线程池配置：7 个参数、3 种队列、4 种拒绝策略怎么选
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2020/06/10/%E9%9D%A2%E8%AF%95/" rel="next" title="Java 后端面试复习手册：7 大专题 · 15 个高频易错答案速查">
+                  Java 后端面试复习手册：7 大专题 · 15 个高频易错答案速查 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

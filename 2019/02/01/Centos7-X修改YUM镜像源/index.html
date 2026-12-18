@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）CentOS 7 停止维护后，默认官方源已经下线，yum install 第一步就报错。先把源切到仍可用的镜像，后面的 JDK、Docker 安装才做得下去——全程先备份，出错能回滚。更关键的是：**EOL 后不要再”先装 wget 再换源”**，那会掉进死循环，本文用系统自带的 curl 一步到位。  说明：Cent">
+<meta property="og:type" content="article">
+<meta property="og:title" content="CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）">
+<meta property="og:url" content="https://chaasuc.github.io/2019/02/01/Centos7-X%E4%BF%AE%E6%94%B9YUM%E9%95%9C%E5%83%8F%E6%BA%90/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）CentOS 7 停止维护后，默认官方源已经下线，yum install 第一步就报错。先把源切到仍可用的镜像，后面的 JDK、Docker 安装才做得下去——全程先备份，出错能回滚。更关键的是：**EOL 后不要再”先装 wget 再换源”**，那会掉进死循环，本文用系统自带的 curl 一步到位。  说明：Cent">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2019-02-01T02:16:16.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Linux">
+<meta property="article:tag" content="CentOS">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/02/01/Centos7-X%E4%BF%AE%E6%94%B9YUM%E9%95%9C%E5%83%8F%E6%BA%90/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/02/01/Centos7-X%E4%BF%AE%E6%94%B9YUM%E9%95%9C%E5%83%8F%E6%BA%90/","path":"2019/02/01/Centos7-X修改YUM镜像源/","title":"CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚） | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#CentOS-7-%E5%B7%B2-EOL%EF%BC%9A%E4%B8%80%E6%9D%A1%E5%91%BD%E4%BB%A4%E6%8A%8A-yum-%E6%BA%90%E5%88%87%E5%88%B0%E5%8F%AF%E7%94%A8%E9%95%9C%E5%83%8F%EF%BC%88%E5%90%AB%E9%AA%8C%E8%AF%81%E4%B8%8E%E5%9B%9E%E6%BB%9A%EF%BC%89"><span class="nav-number">1.</span> <span class="nav-text">CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E6%8D%A2%E6%BA%90%EF%BC%9A%E5%8E%9F%E7%90%86%E4%B8%8E-EOL-%E5%90%8E%E7%9A%84%E6%AD%BB%E5%BE%AA%E7%8E%AF"><span class="nav-number">1.1.</span> <span class="nav-text">一、为什么换源：原理与 EOL 后的死循环</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%93%8D%E4%BD%9C%E6%AD%A5%E9%AA%A4%E6%80%BB%E8%A7%88"><span class="nav-number">1.2.</span> <span class="nav-text">二、操作步骤总览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%93%8D%E4%BD%9C%E6%AD%A5%E9%AA%A4%EF%BC%88%E5%A4%87%E4%BB%BD-%E2%86%92-%E6%9B%BF%E6%8D%A2-%E2%86%92-%E6%B8%85%E7%BC%93%E5%AD%98%E5%BB%BA%E7%BC%93%E5%AD%98-%E2%86%92-%E9%AA%8C%E8%AF%81%EF%BC%89"><span class="nav-number">1.3.</span> <span class="nav-text">三、操作步骤（备份 → 替换 → 清缓存建缓存 → 验证）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E9%AA%8C%E8%AF%81%E4%B8%8E%E5%9B%9E%E6%BB%9A"><span class="nav-number">1.4.</span> <span class="nav-text">四、验证与回滚</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%8F%AF%E9%80%89%EF%BC%9A%E5%85%A8%E9%87%8F%E6%9B%B4%E6%96%B0%E7%B3%BB%E7%BB%9F%E8%BD%AF%E4%BB%B6%E5%8C%85"><span class="nav-number">1.5.</span> <span class="nav-text">五、可选：全量更新系统软件包</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81CentOS-7-8-Stream-9-%E6%8D%A2%E6%BA%90%E5%AF%B9%E7%85%A7%E8%A1%A8%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.6.</span> <span class="nav-text">六、CentOS 7 &#x2F; 8 &#x2F; Stream 9 换源对照表（截至 2026-11）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/02/01/Centos7-X%E4%BF%AE%E6%94%B9YUM%E9%95%9C%E5%83%8F%E6%BA%90/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚） | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-02-01 10:16:16" itemprop="dateCreated datePublished" datetime="2019-02-01T10:16:16+08:00">2019-02-01</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Linux/" itemprop="url" rel="index"><span itemprop="name">Linux</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="CentOS-7-已-EOL：一条命令把-yum-源切到可用镜像（含验证与回滚）"><a href="#CentOS-7-已-EOL：一条命令把-yum-源切到可用镜像（含验证与回滚）" class="headerlink" title="CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）"></a>CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）</h1><p>CentOS 7 停止维护后，默认官方源已经下线，<code>yum install</code> 第一步就报错。先把源切到仍可用的镜像，后面的 JDK、Docker 安装才做得下去——全程先备份，出错能回滚。更关键的是：**EOL 后不要再”先装 wget 再换源”**，那会掉进死循环，本文用系统自带的 <code>curl</code> 一步到位。</p>
+<blockquote>
+<p>说明：<strong>CentOS 7 已于 2024-06-30 停止维护（EOL）</strong>，官方源已归档。如果用于生产，建议规划迁移到 CentOS Stream 9 &#x2F; Rocky Linux 9 &#x2F; AlmaLinux 9 &#x2F; Anolis OS 8 等发行版。本文命令对 CentOS 7 存档环境仍适用（截至 2026-11）。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="一、为什么换源：原理与-EOL-后的死循环"><a href="#一、为什么换源：原理与-EOL-后的死循环" class="headerlink" title="一、为什么换源：原理与 EOL 后的死循环"></a>一、为什么换源：原理与 EOL 后的死循环</h2><p>yum 通过 <code>/etc/yum.repos.d/*.repo</code> 中的 <code>baseurl</code> &#x2F; <code>mirrorlist</code> 定位软件包仓库。官方源服务器在境外、链路长，导致下载慢或连接失败；<strong>换源的本质就是把仓库地址指向国内镜像</strong>。</p>
+<p>但 CentOS 7 EOL 后多了一个坑：官方 <code>mirrorlist.centos.org</code> &#x2F; <code>mirror.centos.org</code> 已停止服务。如果按老教程第一步执行 <code>yum install -y wget</code>，它会依赖”当前旧源仍可用”——未换源的全新 CentOS 7 会报 <code>Could not resolve host: mirrorlist.centos.org</code> 或 404，导致<strong>换源流程第一步就卡死</strong>：要换源得先装 wget，装 wget 又依赖旧源。系统自带的 <code>curl</code> 不依赖 yum，用它下载 repo 即可打破死循环。</p>
+<pre><code class="highlight mermaid">flowchart LR
+  YUM[&quot;yum 命令&quot;] --&gt; CONF[&quot;读取 /etc/yum.repos.d/*.repo&quot;]
+  CONF --&gt; FIELD[&quot;baseurl / mirrorlist 指向仓库&quot;]
+  FIELD --&gt; OFFICIAL[&quot;境外官方源&lt;br/&gt;CentOS 7 EOL 后已下线&quot;]
+  FIELD --&gt; MIRROR[&quot;国内镜像源&lt;br/&gt;阿里云 / 清华等&quot;]
+  OFFICIAL --&gt; SLOW[&quot;慢 / 连接失败 / 404&quot;]
+  MIRROR --&gt; FAST[&quot;快 / 可用&quot;]</code></pre>
+
+<h2 id="二、操作步骤总览"><a href="#二、操作步骤总览" class="headerlink" title="二、操作步骤总览"></a>二、操作步骤总览</h2><pre><code class="highlight mermaid">flowchart TD
+  A[&quot;开始换源&quot;] --&gt; B[&quot;备份默认源&lt;br/&gt;mkdir -p backup &amp;&amp; mv -f *.repo backup/&quot;]
+  B --&gt; C[&quot;下载阿里云 repo&lt;br/&gt;curl -fsSL -o CentOS-Base.repo ...&quot;]
+  C --&gt; D[&quot;清缓存&lt;br/&gt;yum clean all&quot;]
+  D --&gt; E[&quot;建缓存&lt;br/&gt;yum makecache&quot;]
+  E --&gt; F[&quot;验证&lt;br/&gt;yum repolist&quot;]
+  F --&gt; G&#123;&quot;验证是否通过?&quot;&#125;
+  G --&gt;|&quot;是&quot;| H[&quot;完成&lt;br/&gt;可选：yum install -y wget&quot;]
+  G --&gt;|&quot;否&quot;| I[&quot;回滚&lt;br/&gt;mv backup/*.repo ./&quot;]
+  I --&gt; J[&quot;重新 clean all &amp;&amp; makecache&quot;]
+  J --&gt; K[&quot;检查 repo 的 baseurl 是否指向归档库&lt;br/&gt;必要时改用 vault 地址（待核实）&quot;]</code></pre>
+
+<h2 id="三、操作步骤（备份-→-替换-→-清缓存建缓存-→-验证）"><a href="#三、操作步骤（备份-→-替换-→-清缓存建缓存-→-验证）" class="headerlink" title="三、操作步骤（备份 → 替换 → 清缓存建缓存 → 验证）"></a>三、操作步骤（备份 → 替换 → 清缓存建缓存 → 验证）</h2><p>以下命令按顺序执行，每行都带上了作用注释：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1. 进入 yum 源配置目录</span></span><br><span class="line"><span class="built_in">cd</span> /etc/yum.repos.d/</span><br><span class="line"></span><br><span class="line"><span class="comment"># 2. 创建备份目录（-p 保证重复执行不报错），把所有默认 .repo 移入备份</span></span><br><span class="line"><span class="built_in">mkdir</span> -p backup &amp;&amp; <span class="built_in">mv</span> -f *.repo backup/</span><br><span class="line"></span><br><span class="line"><span class="comment"># 3. 用系统自带 curl 下载阿里云 repo 到指定文件名（-o 指定输出文件名）</span></span><br><span class="line"><span class="comment">#    注意：这里不用 wget，因为 EOL 后旧源不可用，装 wget 会失败</span></span><br><span class="line">curl -fsSL -o CentOS-Base.repo https://mirrors.aliyun.com/repo/Centos-7.repo</span><br><span class="line"></span><br><span class="line"><span class="comment"># 4. 清空本地旧元数据缓存（避免旧源信息残留）</span></span><br><span class="line">yum clean all</span><br><span class="line"></span><br><span class="line"><span class="comment"># 5. 拉取新源元数据并建立本地索引</span></span><br><span class="line">yum makecache</span><br><span class="line"></span><br><span class="line"><span class="comment"># 6. 查看当前生效的仓库列表，确认换源成功</span></span><br><span class="line">yum repolist</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>待核实（截至 2026-11）</strong>：CentOS 7 EOL 后，阿里云镜像站对 <code>https://mirrors.aliyun.com/repo/Centos-7.repo</code> 的内容通常改为指向归档库（如 <code>mirrors.aliyun.com/centos-vault/...</code>）。该 URL 可能仍返回 200，但其 <code>baseurl</code> 是否仍可访问需用 <code>grep -E &#39;baseurl|mirrorlist&#39; /etc/yum.repos.d/CentOS-Base.repo</code> 实际确认。若验证失败，请改用归档地址，例如 <code>https://mirrors.aliyun.com/centos-vault/7.9.2009/os/x86_64/</code>（对应 repo 写法<strong>待核实</strong>），或直接使用 <code>vault.centos.org</code>。无法联网核实时请保留上述命令并留意此处提示。</p>
+</blockquote>
+<p><strong>换源成功后</strong>再按需安装下载工具（此时 yum 已可用）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">yum install -y wget      <span class="comment"># 换源成功后可选安装，不再是第一步</span></span><br><span class="line">yum install -y epel-release   <span class="comment"># 可选：EPEL 扩展源，nginx 等软件依赖它</span></span><br></pre></td></tr></table></figure>
+
+<h2 id="四、验证与回滚"><a href="#四、验证与回滚" class="headerlink" title="四、验证与回滚"></a>四、验证与回滚</h2><p>验证源是否生效：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">yum repolist        <span class="comment"># 列出生效仓库，能看到阿里云源即成功</span></span><br><span class="line">yum check-update    <span class="comment"># 可选：预览有哪些包可更新，不实际安装</span></span><br></pre></td></tr></table></figure>
+
+<p>若更新失败需要回滚，把备份的默认源还原即可。<strong>回滚后必须再次清缓存、建缓存才会生效</strong>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> /etc/yum.repos.d/</span><br><span class="line"><span class="built_in">mv</span> backup/*.repo ./</span><br><span class="line">yum clean all &amp;&amp; yum makecache</span><br></pre></td></tr></table></figure>
+
+<h2 id="五、可选：全量更新系统软件包"><a href="#五、可选：全量更新系统软件包" class="headerlink" title="五、可选：全量更新系统软件包"></a>五、可选：全量更新系统软件包</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">yum check-update    <span class="comment"># 先预览待更新列表</span></span><br><span class="line">yum update -y       <span class="comment"># 全量更新（高风险，按需执行）</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>生产环境通常<strong>只执行 <code>yum makecache</code></strong> 即可，不必全量更新。<code>yum update</code> 会升级所有可更新包，可能触发内核&#x2F;依赖大版本变更甚至业务不兼容；请在变更窗口评估后，先用 <code>yum check-update</code> 预览再决定是否执行。</p>
+</blockquote>
+<h2 id="六、CentOS-7-8-Stream-9-换源对照表（截至-2026-11）"><a href="#六、CentOS-7-8-Stream-9-换源对照表（截至-2026-11）" class="headerlink" title="六、CentOS 7 &#x2F; 8 &#x2F; Stream 9 换源对照表（截至 2026-11）"></a>六、CentOS 7 &#x2F; 8 &#x2F; Stream 9 换源对照表（截至 2026-11）</h2><table>
+<thead>
+<tr>
+<th>发行版</th>
+<th>状态</th>
+<th>推荐 repo 文件 &#x2F; 地址</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>CentOS 7</td>
+<td>已 EOL（2024-06-30）</td>
+<td><code>Centos-7.repo</code>（可能指向归档库，待核实）或 <code>centos-vault/7.9.2009/...</code></td>
+<td>本文主角，官方源已下线</td>
+</tr>
+<tr>
+<td>CentOS 8</td>
+<td>已 EOL（2021-12-31）</td>
+<td>需改用 vault 归档地址</td>
+<td>切勿套用 CentOS 7 的 repo 文件</td>
+</tr>
+<tr>
+<td>CentOS Stream 9</td>
+<td>维护中</td>
+<td>各镜像站 <code>centos-stream-9</code> 对应 repo</td>
+<td>新部署推荐，地址与 7 不同</td>
+</tr>
+<tr>
+<td>Rocky &#x2F; AlmaLinux 9</td>
+<td>维护中</td>
+<td>对应发行版官方&#x2F;镜像 repo</td>
+<td>CentOS 7 的主流迁移目标</td>
+</tr>
+</tbody></table>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ul>
+<li><strong>误区 1：换源第一步先 <code>yum install -y wget</code>。</strong> EOL 后的 CentOS 7 上这会因旧源失效而失败，形成死循环。正确做法是用系统自带的 <code>curl</code> 下载 repo。</li>
+<li><strong>误区 2：<code>mkdir backup</code> 反复执行会报错。</strong> 目录已存在时 <code>mkdir</code> 不幂等，用 <code>mkdir -p backup</code> 更稳妥。</li>
+<li><strong>误区 3：换完源就必须 <code>yum update -y</code> 全量升级。</strong> 换源只需 <code>yum clean all &amp;&amp; yum makecache</code> 即可；全量升级是高风险操作，生产环境应避免。</li>
+<li><strong>误区 4：回滚只需把文件移回来就生效。</strong> 还需要重新 <code>yum clean all &amp;&amp; yum makecache</code> 重建元数据缓存，否则仍会读到新源的缓存。</li>
+</ul>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>先备份：<code>mkdir -p backup &amp;&amp; mv -f *.repo backup/</code>，出错可随时回滚。</li>
+<li>再替换：用系统自带 <code>curl</code> 下载 <code>Centos-7.repo</code>，<strong>不要用 <code>yum install -y wget</code> 开头</strong>，避开 EOL 死循环。</li>
+<li>清缓存建缓存：<code>yum clean all &amp;&amp; yum makecache</code>，再用 <code>yum repolist</code> 验证（仓库列表显示新源即成功）。</li>
+<li>回滚：<code>mv backup/*.repo ./</code> 后务必重新 <code>yum clean all &amp;&amp; yum makecache</code> 才生效。</li>
+<li>截至 2026-11，CentOS 7 已 EOL；阿里云 repo 现状与归档地址标为<strong>待核实</strong>，生产环境请规划迁移到 CentOS Stream 9 &#x2F; Rocky &#x2F; AlmaLinux 9。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Linux/" rel="tag"># Linux</a>
+              <a href="/tags/CentOS/" rel="tag"># CentOS</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/01/14/Exception%E4%B8%8EError%E7%9A%84%E5%8C%BA%E5%88%AB/" rel="prev" title="为什么 Error 不该被 catch？从 Throwable 体系到两个&quot;ClassNotFound&quot;辨析">
+                  <i class="fa fa-angle-left"></i> 为什么 Error 不该被 catch？从 Throwable 体系到两个"ClassNotFound"辨析
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/02/03/rabbitmq%E2%80%94%E2%80%94CentOS7.x%E9%83%A8%E7%BD%B2/" rel="next" title="从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南">
+                  从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

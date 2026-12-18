@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异大盘提交量和通道账单对不上、差 0.3%，先看清差的是哪两个数：如果差的是监控大盘和通道账单，0.3% 落在监控自己声明的 ±1%～2% 误差范围内，本身不算异常；要追的是我方流水和通道账单之间的差，那才是钱的问题。本文给出一套分两层的设计：管道完整性自检负责发现自己有没有丢，业务对账按段逐条对，两者各管各的指标，监控数不参与结算。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%B8%A4%E5%B1%82%E5%AF%B9%E8%B4%A6%E5%8F%A3%E5%BE%84/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异大盘提交量和通道账单对不上、差 0.3%，先看清差的是哪两个数：如果差的是监控大盘和通道账单，0.3% 落在监控自己声明的 ±1%～2% 误差范围内，本身不算异常；要追的是我方流水和通道账单之间的差，那才是钱的问题。本文给出一套分两层的设计：管道完整性自检负责发现自己有没有丢，业务对账按段逐条对，两者各管各的指标，监控数不参与结算。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="可观测性">
+<meta property="article:tag" content="ClickHouse">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="对账">
+<meta property="article:tag" content="数据口径">
+<meta property="article:tag" content="结算">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%B8%A4%E5%B1%82%E5%AF%B9%E8%B4%A6%E5%8F%A3%E5%BE%84/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%B8%A4%E5%B1%82%E5%AF%B9%E8%B4%A6%E5%8F%A3%E5%BE%84/","path":"2026/11/24/系统设计-两层对账口径/","title":"大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%A4%A7%E7%9B%98%E5%92%8C%E9%80%9A%E9%81%93%E8%B4%A6%E5%8D%95%E5%B7%AE%E4%BA%86-0-3-%EF%BC%9A%E4%B8%A4%E5%B1%82%E5%AF%B9%E8%B4%A6%E5%88%86%E5%BC%80%E7%9B%91%E6%8E%A7%E8%AF%AF%E5%B7%AE%E4%B8%8E%E7%BB%93%E7%AE%97%E5%B7%AE%E5%BC%82"><span class="nav-number">1.</span> <span class="nav-text">大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94%EF%BC%9A%E5%88%86%E4%B8%A4%E5%B1%82%E7%9A%84%E7%90%86%E7%94%B1"><span class="nav-number">1.2.</span> <span class="nav-text">二、方案对比：分两层的理由</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%AC%AC%E4%B8%80%E5%B1%82%EF%BC%9A%E7%AE%A1%E9%81%93%E5%AE%8C%E6%95%B4%E6%80%A7%E8%87%AA%E6%A3%80%EF%BC%88seq-%E8%BF%9E%E7%BB%AD%E6%80%A7%E4%B8%8E%E5%8F%91%E5%87%BA-%E5%85%A5%E5%BA%93%E5%AF%B9%E8%B4%A6%EF%BC%89"><span class="nav-number">1.3.</span> <span class="nav-text">三、第一层：管道完整性自检（seq 连续性与发出 &#x2F; 入库对账）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E7%AC%AC%E4%BA%8C%E5%B1%82%EF%BC%9AT-1-%E4%B8%9A%E5%8A%A1%E5%AF%B9%E8%B4%A6%EF%BC%88%E6%8C%89%E6%AE%B5%E5%AF%B9%EF%BC%8C%E4%B8%8D%E6%98%AF%E6%8C%89%E6%9D%A1%E5%AF%B9%EF%BC%89"><span class="nav-number">1.4.</span> <span class="nav-text">四、第二层：T+1 业务对账（按段对，不是按条对）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%B8%B8%E8%A7%81%E5%B7%AE%E5%BC%82%E5%8E%9F%E5%9B%A0%E6%B8%85%E5%8D%95%EF%BC%88%E6%8C%89%E8%BF%99%E4%B8%AA%E9%A1%BA%E5%BA%8F%E6%8E%92%E6%9F%A5%EF%BC%89"><span class="nav-number">1.5.</span> <span class="nav-text">五、常见差异原因清单（按这个顺序排查）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E8%BF%BD%E9%97%AE%E9%93%BE%EF%BC%9A%E5%AE%B9%E5%BF%8D%E5%BA%A6%E3%80%81%E5%B9%82%E7%AD%89%E4%B8%8E%E5%8F%A3%E5%BE%84%E5%BD%92%E5%B1%9E"><span class="nav-number">1.6.</span> <span class="nav-text">六、追问链：容忍度、幂等与口径归属</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%8C%E4%BB%A5%E5%8F%8A%E8%BE%B9%E7%95%8C"><span class="nav-number">1.7.</span> <span class="nav-text">七、没测到的，以及边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">八、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%B8%A4%E5%B1%82%E5%AF%B9%E8%B4%A6%E5%8F%A3%E5%BE%84/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="大盘和通道账单差了-0-3-：两层对账分开监控误差与结算差异"><a href="#大盘和通道账单差了-0-3-：两层对账分开监控误差与结算差异" class="headerlink" title="大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异"></a>大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异</h1><p>大盘提交量和通道账单对不上、差 0.3%，先看清差的是哪两个数：如果差的是<strong>监控大盘</strong>和<strong>通道账单</strong>，0.3% 落在监控自己声明的 ±1%～2% 误差范围内，本身不算异常；要追的是<strong>我方流水</strong>和<strong>通道账单</strong>之间的差，那才是钱的问题。本文给出一套分两层的设计：<strong>管道完整性自检</strong>负责发现自己有没有丢，业务对账按段逐条对，两者各管各的指标，监控数不参与结算。</p>
+<span id="more"></span>
+
+<h2 id="一、场景与约束"><a href="#一、场景与约束" class="headerlink" title="一、场景与约束"></a>一、场景与约束</h2><p>对账前先分清三个数字：</p>
+<table>
+<thead>
+<tr>
+<th>数字</th>
+<th>来源</th>
+<th>地位</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>监控数</strong></td>
+<td>指标管道（聚合包 → Kafka → ClickHouse）</td>
+<td>自己声明允许 ±1%～2% 误差，<strong>不参与结算</strong></td>
+</tr>
+<tr>
+<td><strong>平台流水</strong></td>
+<td>我方明细库（<code>sms_seg</code> 分段流水）</td>
+<td>我方权威</td>
+</tr>
+<tr>
+<td><strong>通道商账单</strong></td>
+<td>对方账单文件</td>
+<td>对方计费依据</td>
+</tr>
+</tbody></table>
+<p>差的是哪两个？<strong>如果只是”大盘 vs 账单”差 0.3%，它落在监控自己声明的误差范围内，不算异常</strong>；先确认是不是流水和账单之间的差，那才是钱的问题。</p>
+<p>接着要问清三件事：差异方向（监控数少于流水是丢事件，多于流水是重复，流水与账单差则查口径）、对账周期与容忍度（日对账，容忍度 0.01% 以内必须能解释，超过要处理【假设】）、以及数据是否冻结（回执晚到会让对账窗口内的数据一直变）。</p>
+<p>量级不能只看百分比。日均 86.4 亿条【假设】的 0.3% 是 <strong>2,592 万条</strong>【推算】，绝对量很大；容忍度要按金额算：假设每条 3 分钱【假设】，一天约 <strong>78 万元</strong>，计费按段且平均段数大于 1 时金额更高。</p>
+<p>三个数字与两层对账的关系如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+  S[&quot;一次短信提交&lt;br/&gt;产生流水与埋点&quot;] --&gt; P[&quot;平台流水&lt;br/&gt;sms_seg 分段明细&lt;br/&gt;我方权威&quot;]
+  S --&gt; M[&quot;指标管道&lt;br/&gt;窗口增量包&quot;]
+  M --&gt; D[&quot;监控大盘&lt;br/&gt;允许正负 1 到 2 百分比误差&lt;br/&gt;不参与结算&quot;]
+  P --&gt; L1[&quot;第一层 管道完整性自检&lt;br/&gt;instanceId bootId seq&lt;br/&gt;发现丢包与重复&quot;]
+  M -.-&gt;|&quot;自检对象&quot;| L1
+  B[&quot;通道商账单&lt;br/&gt;对方计费依据&quot;] --&gt; L2[&quot;第二层 业务对账&lt;br/&gt;按段对 按 channel 加 msgId 关联&quot;]
+  P --&gt; L2
+  L1 --&gt; E1[&quot;输出 监控误差量化&lt;br/&gt;不是钱的问题&quot;]
+  L2 --&gt; E2[&quot;输出 计费差异&lt;br/&gt;少账 多账 状态不一致&quot;]
+  E2 --&gt; Q[&quot;差异处理队列&lt;br/&gt;流水重算或向通道申诉&quot;]
+  classDef auth fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef mon fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  classDef rec fill:#e3f2fd,stroke:#1565c0,color:#0d47a1;
+  class P,B auth;
+  class M,D mon;
+  class L1,L2,Q rec;</code></pre>
+
+<h2 id="二、方案对比：分两层的理由"><a href="#二、方案对比：分两层的理由" class="headerlink" title="二、方案对比：分两层的理由"></a>二、方案对比：分两层的理由</h2><p><strong>核心结论：对账分两层</strong>——① 监控管道的”完整性自检”（发现自己丢没丢）；② 业务对账（流水 ↔ 通道账单，按段对），以流水和账单为准，<strong>监控数不参与结算</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>做法</th>
+<th>目的</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>管道自检</td>
+<td>每个实例每个窗口的聚合包带 <code>(instanceId, bootId, seq)</code>；下游检查序号连续性；对比”实例上报的累计发出数”和”下游入库的累计数”</td>
+<td>发现丢包 &#x2F; 重复，量化监控误差</td>
+</tr>
+<tr>
+<td>业务对账</td>
+<td>T+1 把<strong>段流水</strong>和通道商账单按 <code>channel_msg_id</code> 逐条（或按小时汇总）对</td>
+<td>结算依据；发现分段、状态、时区口径差</td>
+</tr>
+<tr>
+<td>差异处理</td>
+<td>少账 &#x2F; 多账 &#x2F; 状态不一致分别进入处理队列，用流水重算或向通道商申诉</td>
+<td>闭环</td>
+</tr>
+</tbody></table>
+<p>两层的产出完全不同：第一层产出<strong>误差指标</strong>（监控数偏了多少、大致为什么偏），仅用于观测；第二层产出<strong>结算凭证</strong>（这笔钱该不该付），可对外举证。把两层混在一起，常见的后果就是拿监控数去跟账单对，在 ±1% 的噪声里找 0.3% 的”差异”，越查越乱。</p>
+<h2 id="三、第一层：管道完整性自检（seq-连续性与发出-入库对账）"><a href="#三、第一层：管道完整性自检（seq-连续性与发出-入库对账）" class="headerlink" title="三、第一层：管道完整性自检（seq 连续性与发出 &#x2F; 入库对账）"></a>三、第一层：管道完整性自检（seq 连续性与发出 &#x2F; 入库对账）</h2><p>下游为每个 <code>(instanceId, bootId)</code> 维护上一个 <code>seq</code>，判定逻辑如下：</p>
+<ul>
+<li><code>seq == last + 1</code> → 正常；</li>
+<li><code>seq &gt; last + 1</code> → 记<strong>丢包</strong>（<code>missing += seq - last - 1</code>）并告警。窗口增量包丢了就永久丢了那个窗口的增量，要量化：丢包数 × 平均每包事件数 ≈ 监控数的偏差；</li>
+<li>同一个 <code>bootId</code> 内 <code>seq &lt;= last</code> → <strong>重复或乱序到达的旧包</strong>，一律丢弃；</li>
+<li><code>bootId</code> 变了 → 实例重启，<code>seq</code> 从 0 重新开始，<strong>不能</strong>当作重复丢弃，否则重启后所有包都被丢掉。</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;收到窗口增量包&lt;br/&gt;instanceId bootId seq&quot;] --&gt; B&#123;&quot;bootId 与上次相同?&quot;&#125;
+  B --&gt;|&quot;不同，实例重启&quot;| C[&quot;重置 last 为 seq&lt;br/&gt;正常接收&quot;]
+  B --&gt;|&quot;相同&quot;| D&#123;&quot;seq 与 last 的关系&quot;&#125;
+  D --&gt;|&quot;等于 last 加 1&quot;| E[&quot;正常接收&lt;br/&gt;更新 last&quot;]
+  D --&gt;|&quot;大于 last 加 1&quot;| F[&quot;记丢包 missing&lt;br/&gt;missing 累加差值&lt;br/&gt;并告警&quot;]
+  D --&gt;|&quot;小于等于 last&quot;| G[&quot;重复或乱序旧包&lt;br/&gt;直接丢弃&quot;]
+  F --&gt; H[&quot;量化偏差&lt;br/&gt;丢包数乘每包平均事件数&quot;]
+  C --&gt; I[&quot;更新指标&lt;br/&gt;missing duplicate watermark&quot;]
+  E --&gt; I
+  classDef ok fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef bad fill:#ffebee,stroke:#c62828,color:#b71c1c;
+  class C,E,I ok;
+  class F,G,H bad;</code></pre>
+
+<p>再用三个指标监控管道本身：<code>pipeline_missing_packets_total</code>、<code>pipeline_duplicate_packets_total</code>、<code>pipeline_watermark_lag_seconds</code>。实例端另外暴露”累计发出的事件总数”（低基数 Prometheus 计数器），对比 ClickHouse 里各分钟增量之和，差值就是监控误差。</p>
+<p><strong>监控缺口不靠重放补</strong>：聚合包不是明细，缓冲满时丢的包也没进过 Kafka；需要精确数字时，以流水重算为准。这一条要在设计评审时说清楚，否则运维会问”为什么不从 Kafka 补回来”——补不回来。</p>
+<h2 id="四、第二层：T-1-业务对账（按段对，不是按条对）"><a href="#四、第二层：T-1-业务对账（按段对，不是按条对）" class="headerlink" title="四、第二层：T+1 业务对账（按段对，不是按条对）"></a>四、第二层：T+1 业务对账（按段对，不是按条对）</h2><p>把通道商账单文件导入 <code>channel_bill</code>，与 <code>sms_seg</code> 对。<strong>关键时点</strong>：T+1 时（D+1 03:00）仍有大量段处于”处理中”，状态比对会出大量误差异。所以 T+1 对账只对<strong>计费字段 &#x2F; 段数 &#x2F; 通道消息 ID 是否存在</strong>；状态一致性用 D+3 或 D+7 的成熟度版本再比。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 先明确口径：本 SQL 仅做 T+1 存在性 + 段数对账，不比较状态字段；</span></span><br><span class="line"><span class="comment">-- 状态差异由 D+3 / D+7 成熟度版本的另一条 SQL 负责（见后文时序图），不要以为这一条已覆盖状态。</span></span><br><span class="line"><span class="comment">-- 以 ClickHouse 写法为例：join_use_nulls = 1，否则 FULL JOIN 没匹配上的一侧填的是类型默认值（String 是 &#x27;&#x27;）</span></span><br><span class="line"><span class="comment">-- 下面的 IS NULL 永远为假，差异一条都出不来【已核查：ClickHouse 官方 JOIN 文档说明 0 填类型默认值、1 填 NULL 并转 Nullable，源码 Settings.cpp 中 join_use_nulls 默认 false(=0)；建议显式写 SETTINGS join_use_nulls=1，不依赖默认】</span></span><br><span class="line"><span class="keyword">SELECT</span> <span class="built_in">coalesce</span>(a.channel_msg_id, b.channel_msg_id) <span class="keyword">AS</span> k,</span><br><span class="line">       multiIf(b.channel_msg_id <span class="keyword">IS</span> <span class="keyword">NULL</span>, <span class="string">&#x27;我方有、对方无&#x27;</span>,</span><br><span class="line">               a.channel_msg_id <span class="keyword">IS</span> <span class="keyword">NULL</span>, <span class="string">&#x27;对方有、我方无&#x27;</span>,</span><br><span class="line">               a.segs_billed <span class="operator">!=</span> b.segs_billed, <span class="string">&#x27;计费段数不一致&#x27;</span>, <span class="string">&#x27;&#x27;</span>) <span class="keyword">AS</span> diff_type</span><br><span class="line"><span class="keyword">FROM</span> sms_seg_day a</span><br><span class="line"><span class="keyword">FULL</span> <span class="keyword">OUTER</span> <span class="keyword">JOIN</span> channel_bill_day b</span><br><span class="line">  <span class="keyword">ON</span> a.channel <span class="operator">=</span> b.channel <span class="keyword">AND</span> a.channel_msg_id <span class="operator">=</span> b.channel_msg_id   <span class="comment">-- 键必须带 channel</span></span><br><span class="line"><span class="keyword">WHERE</span> b.channel_msg_id <span class="keyword">IS</span> <span class="keyword">NULL</span></span><br><span class="line">   <span class="keyword">OR</span> a.channel_msg_id <span class="keyword">IS</span> <span class="keyword">NULL</span></span><br><span class="line">   <span class="keyword">OR</span> a.segs_billed <span class="operator">!=</span> b.segs_billed</span><br><span class="line">SETTINGS join_use_nulls <span class="operator">=</span> <span class="number">1</span>;</span><br></pre></td></tr></table></figure>
+
+<p>几个必须踩过坑才知道的点（前两条适用于上面这条 T+1 SQL，状态相关那条属于 D+3 &#x2F; D+7 的另一条 SQL，不要混为一谈）：</p>
+<ul>
+<li><strong>按段对，不是按条对</strong>：长短信每段有自己的通道消息 ID，按条 join 时多段短信全会被标成差异；</li>
+<li><strong><code>coalesce</code> 不是万能兜底</strong>：两侧 <code>channel_msg_id</code> 都为 NULL 时关联键仍是 NULL，这类行无法按 key 关联，需在导入阶段单独处理；</li>
+<li><strong>状态口径属于另一条 SQL</strong>：状态码双方定义不同，比较前要先映射，还要处理 NULL（还在处理中）；这不是上面这条 T+1 SQL 的职责；</li>
+<li>**MySQL 没有 <code>FULL OUTER JOIN</code>**：用 <code>LEFT JOIN</code> 加 <code>UNION ALL</code>，第二段写成反连接；不要用 <code>UNION</code>（去重会把合法的重复差异行合并掉）。亿级数据在数仓里做，不在 OLTP 库上跑。</li>
+</ul>
+<p>对账的时间线要把”冻结”和”成熟度版本”绑在一起：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+  participant S as sms_seg 流水
+  participant F as 冻结任务
+  participant C as 通道账单文件
+  participant R as T加1 对账任务
+  participant D as D加3 或 D加7 状态核对
+  participant Q as 差异处理队列
+  S-&gt;&gt;F: 前一自然日数据就绪
+  F-&gt;&gt;F: 冻结 D 日 提交时间与计费字段
+  C-&gt;&gt;R: 导入 D 日账单
+  F-&gt;&gt;R: 提供已冻结的 D 日流水
+  R-&gt;&gt;R: 按 channel 加 msgId 对段数与存在性
+  R-&gt;&gt;Q: 少账 多账 段数不一致
+  Note over D: 成熟度版本 等回执收敛后再比状态
+  R-&gt;&gt;D: 投递待核对记录
+  D-&gt;&gt;Q: 状态口径差异
+  Q-&gt;&gt;S: 流水重算或申诉 结果带批次号</code></pre>
+
+<h2 id="五、常见差异原因清单（按这个顺序排查）"><a href="#五、常见差异原因清单（按这个顺序排查）" class="headerlink" title="五、常见差异原因清单（按这个顺序排查）"></a>五、常见差异原因清单（按这个顺序排查）</h2><ol>
+<li><strong>截止时间 &#x2F; 时区</strong>：我方按提交时间切日，通道商按受理时间或其本地时区切日——临界的几分钟落在不同天；</li>
+<li><strong>分段口径</strong>：长短信拆段数不同（编码判断不同，例如含一个特殊字符就从 GSM 变成 UCS-2，字数上限从 160 变成 70）；</li>
+<li><strong>重试 &#x2F; 重复提交</strong>：我方重试时通道商已收下第一次，对方计费两次、我方只记一次——<code>sms_seg</code> 按 <code>attempt_no</code> 保留每次尝试的通道消息 ID，才能把”对方有、我方无”解释为重试；</li>
+<li><strong>状态口径</strong>：通道商把”运营商未知”算成功计费，我方算未知；</li>
+<li><strong>监控自身丢事件</strong>：序号检查发现的缺口；</li>
+<li><strong>回执先于提交响应</strong>：回执没匹配上被丢弃（待匹配缓冲没做好）。</li>
+</ol>
+<h2 id="六、追问链：容忍度、幂等与口径归属"><a href="#六、追问链：容忍度、幂等与口径归属" class="headerlink" title="六、追问链：容忍度、幂等与口径归属"></a>六、追问链：容忍度、幂等与口径归属</h2><p><strong>“差 0.3% 算大吗？”</strong> 按条数看 2,592 万条【推算】很吓人，按金额看才接地气：每条 3 分钱【假设】约 78 万元 &#x2F; 天，按段计费更高。容忍度要事先写进合同，不是对账时临时商量。</p>
+<p><strong>“怎么保证对账本身不重不漏？”</strong> 对账任务幂等：按日期 + 通道重跑结果相同；结果写入带批次号，重跑覆盖同一批次；<strong>不读正在写入的当日数据</strong>，只读已冻结的前一日。</p>
+<p><strong>“谁说了算？”</strong> 事先在合同里约定口径与申诉期限（比如 T+5 内提出异议）；技术上留好证据：我方提交日志、通道商返回的原始报文、回执原始报文。</p>
+<h2 id="七、没测到的，以及边界"><a href="#七、没测到的，以及边界" class="headerlink" title="七、没测到的，以及边界"></a>七、没测到的，以及边界</h2><ul>
+<li><strong>本篇没有运行任何代码 &#x2F; SQL</strong>，没有实测数字；所有百分比、金额、条数都是【假设】&#x2F;【推算】，口径与实现需在目标版本核对。</li>
+<li><strong>账单文件延迟或格式变更</strong>：对账任务要校验文件行数 &#x2F; 汇总值与账单头一致；格式变更要告警，不能静默解析错误。</li>
+<li><strong>大批量重算造成重复计数</strong>：重算用专用批次号，聚合侧按批次幂等；重算前先暂停对应日期的日报生成。</li>
+<li><strong>对账窗口内的数据还在变</strong>（回执晚到）：对账只对”已冻结日期”，冻结规则与送达率口径一致。</li>
+<li>没有覆盖短信模板审核、黑名单与退订、签名合规、运营商协议（SMPP &#x2F; CMPP）细节与计费法务条款。</li>
+</ul>
+<h2 id="八、常见误区澄清"><a href="#八、常见误区澄清" class="headerlink" title="八、常见误区澄清"></a>八、常见误区澄清</h2><ol>
+<li>**”大盘和账单差 0.3% 就是线上丢数据”**——大盘自己声明 ±1%～2% 误差【假设，见题 1 口径】，0.3% 落在噪声里；要查的是流水和账单的差。</li>
+<li>**”拿监控数去对账最方便”**——监控数不参与结算，它是聚合包不是明细，丢了也补不回来；结算只认流水与账单。</li>
+<li>**”同一个 <code>bootId</code> 内 <code>seq &lt;= last</code> 都是重复，丢掉就行”**——<code>bootId</code> 变了是实例重启，<code>seq</code> 从 0 开始，按重复丢掉会把重启后的包全丢光。</li>
+<li><strong>“流水和账单按条 join”<strong>——长短信每段有自己的通道消息 ID，必须</strong>按段对</strong>，按条 join 会全标成差异。</li>
+<li>**”T+1 把状态一起对完”**——T+1 仍有大量段”处理中”，状态比对全是误差异；T+1 只对计费字段和存在性，状态留到 D+3 &#x2F; D+7 成熟度版本。</li>
+<li>**”ClickHouse <code>FULL JOIN</code> 没匹配上就是 NULL”**——默认 <code>join_use_nulls=0</code> 填类型默认值（String 是 <code>&#39;&#39;</code>），<code>IS NULL</code> 永远为假；依据为官方 JOIN 文档加源码 <code>Settings.cpp</code> 默认 false（&#x3D;0），应显式写 <code>SETTINGS join_use_nulls = 1</code> 而不依赖默认【已核查】。</li>
+<li>**”关联键只用 <code>channel_msg_id</code> 就够了”**——不同通道的消息 ID 可能重复，键必须带 <code>channel</code>。</li>
+<li>**”用 <code>UNION</code> 比 <code>UNION ALL</code> 干净”**——<code>UNION</code> 会去重，把合法的重复差异行合并掉；MySQL 模拟 <code>FULL JOIN</code> 要用 <code>UNION ALL</code> 的反连接写法。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>先分清三个数字：监控数（允许 ±1%～2% 误差，不参与结算）、平台流水（我方权威）、通道账单（对方计费依据）；”大盘 vs 账单差 0.3%”落在监控误差内，不算异常，流水 vs 账单才是钱的问题。</li>
+<li>对账分两层：<strong>管道完整性自检</strong>用 <code>(instanceId, bootId, seq)</code> 量化丢包 &#x2F; 重复，对比”累计发出数 vs 下游入库数”；<strong>业务对账</strong>按段把流水与账单逐条对。两者产出分开，监控数永远不进结算。</li>
+<li><code>seq</code> 判定要区分四种情况，尤其 <code>bootId</code> 变化代表实例重启，<code>seq</code> 归零不能当重复丢弃；监控缺口<strong>不靠重放补</strong>，精确数字以流水重算为准。</li>
+<li>T+1 对账只对计费字段 &#x2F; 段数 &#x2F; 存在性，状态一致性留到 D+3 &#x2F; D+7 成熟度版本；ClickHouse 的 <code>FULL JOIN</code> 必须设 <code>join_use_nulls = 1</code>【已核查】，键要带 <code>channel</code>，按段对不按条对。</li>
+<li>差异排查按”时区截止 → 分段口径 → 重试重复 → 状态口径 → 监控丢事件 → 回执匹配”顺序；对账任务按日期 + 通道幂等、只读冻结数据，合同里约定口径与申诉期限。所有数字均为【假设】&#x2F;【推算】，未外推为生产 SLA。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E5%8F%AF%E8%A7%82%E6%B5%8B%E6%80%A7/" rel="tag"># 可观测性</a>
+              <a href="/tags/ClickHouse/" rel="tag"># ClickHouse</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%AF%B9%E8%B4%A6/" rel="tag"># 对账</a>
+              <a href="/tags/%E6%95%B0%E6%8D%AE%E5%8F%A3%E5%BE%84/" rel="tag"># 数据口径</a>
+              <a href="/tags/%E7%BB%93%E7%AE%97/" rel="tag"># 结算</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%86%B7%E7%83%AD%E5%88%86%E5%B1%82%E4%B8%8E%E5%90%88%E8%A7%84%E5%88%A0%E9%99%A4/" rel="prev" title="冷热分层把存储成本砍到 1&#x2F;4，但&quot;注销即删除&quot;没那么简单">
+                  <i class="fa fa-angle-left"></i> 冷热分层把存储成本砍到 1/4，但"注销即删除"没那么简单
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-Embedding%E6%A8%A1%E5%9E%8B%E5%B9%B3%E6%BB%91%E5%88%87%E6%8D%A2/" rel="next" title="换 Embedding 模型不停服：单写丢 10.7%、双写归零、切换只要 31ms">
+                  换 Embedding 模型不停服：单写丢 10.7%、双写归零、切换只要 31ms <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

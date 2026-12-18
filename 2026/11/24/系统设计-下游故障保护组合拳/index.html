@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳下游直接挂掉时，请求快速失败、线程很快释放；更麻烦的是”慢”：延迟从 50 ms 涨到 5 秒，每个请求都占着线程和连接不放，队列迅速堆积，最后整个应用对所有下游都失去响应。超时、重试、熔断、舱壁、降级这五件事如果各配各的，还会相互干扰，比如熔断被本地限流拒绝”自己把自己熔断”，降级写在内层让重试永远看不到失败。 和已写的《重试放大">
+<meta property="og:type" content="article">
+<meta property="og:title" content="下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%B8%8B%E6%B8%B8%E6%95%85%E9%9A%9C%E4%BF%9D%E6%8A%A4%E7%BB%84%E5%90%88%E6%8B%B3/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳下游直接挂掉时，请求快速失败、线程很快释放；更麻烦的是”慢”：延迟从 50 ms 涨到 5 秒，每个请求都占着线程和连接不放，队列迅速堆积，最后整个应用对所有下游都失去响应。超时、重试、熔断、舱壁、降级这五件事如果各配各的，还会相互干扰，比如熔断被本地限流拒绝”自己把自己熔断”，降级写在内层让重试永远看不到失败。 和已写的《重试放大">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="稳定性">
+<meta property="article:tag" content="Resilience4j">
+<meta property="article:tag" content="舱壁隔离">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="熔断">
+<meta property="article:tag" content="降级">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%B8%8B%E6%B8%B8%E6%95%85%E9%9A%9C%E4%BF%9D%E6%8A%A4%E7%BB%84%E5%90%88%E6%8B%B3/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%B8%8B%E6%B8%B8%E6%95%85%E9%9A%9C%E4%BF%9D%E6%8A%A4%E7%BB%84%E5%90%88%E6%8B%B3/","path":"2026/11/24/系统设计-下游故障保护组合拳/","title":"下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%B8%8B%E6%B8%B8%E6%8C%82%E4%BA%86%E6%80%8E%E4%B9%88%E4%B8%8D%E6%8A%8A%E8%87%AA%E5%B7%B1%E6%8B%96%E6%AD%BB%EF%BC%9A%E8%B6%85%E6%97%B6%E3%80%81%E9%87%8D%E8%AF%95%E9%A2%84%E7%AE%97%E3%80%81%E7%86%94%E6%96%AD%E3%80%81%E8%88%B1%E5%A3%81%E3%80%81%E9%99%8D%E7%BA%A7%E7%9A%84%E7%BB%84%E5%90%88%E6%8B%B3"><span class="nav-number">1.</span> <span class="nav-text">下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E6%8A%8A%E4%B8%89%E4%B8%AA%E9%97%AE%E9%A2%98%E9%97%AE%E6%B8%85%E6%A5%9A"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先把三个问题问清楚</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E9%87%8F%E7%BA%A7%E6%8E%A8%E7%AE%97%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E9%87%8D%E8%AF%95%E5%BF%85%E9%A1%BB%E6%9C%89%E9%A2%84%E7%AE%97"><span class="nav-number">1.2.</span> <span class="nav-text">二、量级推算：为什么重试必须有预算</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94%EF%BC%9A%E5%85%AD%E7%A7%8D%E6%89%8B%E6%AE%B5%EF%BC%8C%E5%90%84%E7%AE%A1%E4%B8%80%E6%AE%B5"><span class="nav-number">1.3.</span> <span class="nav-text">三、方案对比：六种手段，各管一段</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%8E%A8%E8%8D%90%E6%9E%B6%E6%9E%84%E4%B8%8E%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0"><span class="nav-number">1.4.</span> <span class="nav-text">四、推荐架构与关键实现</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E7%86%94%E6%96%AD-%E8%88%B1%E5%A3%81-%E8%B6%85%E6%97%B6%EF%BC%88Resilience4j%EF%BC%8C%E6%80%9D%E8%B7%AF%E4%BB%A3%E7%A0%81%EF%BC%8C%E6%9C%AA%E8%BF%90%E8%A1%8C%EF%BC%89"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 熔断 + 舱壁 + 超时（Resilience4j，思路代码，未运行）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E9%99%8D%E7%BA%A7%EF%BC%9A%E6%94%AF%E4%BB%98%E9%80%9A%E9%81%93%E6%8C%82%E4%BA%86%EF%BC%8C%E4%B8%8B%E5%8D%95%E8%BF%98%E7%BB%A7%E7%BB%AD%E5%90%97"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 降级：支付通道挂了，下单还继续吗</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E9%87%8D%E8%AF%95%E8%A7%84%E5%88%99%EF%BC%9A%E5%8F%AA%E5%AF%B9%E5%8F%AF%E9%87%8D%E8%AF%95%E7%9A%84%E9%94%99%E8%AF%AF%E3%80%81%E4%B8%94%E5%B9%82%E7%AD%89"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 重试规则：只对可重试的错误、且幂等</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%AE%9E%E6%B5%8B%E6%95%B0%E6%8D%AE%EF%BC%9A66-%E5%8F%B7%E6%9C%AC%E6%9C%BA%E5%8E%8B%E6%B5%8B%E8%AF%B4%E6%98%8E%E4%BA%86%E4%BB%80%E4%B9%88"><span class="nav-number">1.5.</span> <span class="nav-text">五、实测数据：66 号本机压测说明了什么</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">六、没测到的与防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%B8%8B%E6%B8%B8%E6%95%85%E9%9A%9C%E4%BF%9D%E6%8A%A4%E7%BB%84%E5%90%88%E6%8B%B3/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳"><a href="#下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳" class="headerlink" title="下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳"></a>下游挂了怎么不把自己拖死：超时、重试预算、熔断、舱壁、降级的组合拳</h1><p>下游直接挂掉时，请求快速失败、线程很快释放；更麻烦的是”慢”：延迟从 50 ms 涨到 5 秒，每个请求都占着线程和连接不放，队列迅速堆积，最后整个应用对所有下游都失去响应。超时、重试、熔断、舱壁、降级这五件事如果各配各的，还会相互干扰，比如熔断被本地限流拒绝”自己把自己熔断”，降级写在内层让重试永远看不到失败。</p>
+<p><strong>和已写的《重试放大与超时预算》分工</strong>：那篇讲的是”重试为什么会把流量放大、超时预算怎么逐层递减”这一机制；本篇只讲五种手段叠加时的顺序、参数与互相干扰。放大倍数在这里只作为”为什么必须有重试预算”的背景，不重复展开。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字性质声明</strong>：题干场景（支付、风控、短信网关变慢或挂掉）为【假设】；放大倍数 <code>4×4=16</code>、<code>4³=64</code> 为【推算】，与已写 S3 中的 27×&#x2F;3.38× 是不同素材、不同条件，不可混用；重试预算不超过 10%、风控超时 300 ms、线程池队列 20～50 为【假设 &#x2F; 经验值】。过载与慢请求的延迟数字来自 66 号<strong>本机小规模压测</strong>【实测，66 号】，其中标注”非稳态”的数值是队列持续增长时的值，跑得越久越大，<strong>只说明现象，不能外推生产 SLA</strong>。Resilience4j 的配置项语义与切面顺序已联网核查（截至 2026-11）：<strong>默认切面顺序以官方文档为准，跨大版本需复核</strong>（旧资料的 order 数值不同），以你锁定的版本文档与实测为准。</p>
+</blockquote>
+<h2 id="一、场景与约束：先把三个问题问清楚"><a href="#一、场景与约束：先把三个问题问清楚" class="headerlink" title="一、场景与约束：先把三个问题问清楚"></a>一、场景与约束：先把三个问题问清楚</h2><ol>
+<li><strong>下游的故障形态是什么？</strong> 慢（延迟升高）还是挂（直接报错）。慢更危险，因为它占住线程和连接，把故障从下游传导到自己。</li>
+<li><strong>这个调用是核心路径还是可降级？</strong> 不通则整个流程失败，还是可以返回默认值&#x2F;缓存&#x2F;稍后补偿。这决定降级路径怎么写，也决定熔断打开后用户看到什么。</li>
+<li><strong>调用链有几层？每层的超时和重试是多少？</strong> 重试会按层数<strong>相乘</strong>。具体放大机制见已写 S3，这里只提醒一句：只在最外层重试，或者全链路共享一个预算。</li>
+</ol>
+<p>五种保护各自挡住不同的东西，必须一起设计：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    REQ[&quot;上游请求&quot;] --&gt; Q&#123;&quot;有界队列 / 背压&quot;&#125;
+    Q --&gt;|&quot;队列满：快速拒绝&quot;| FB[&quot;降级：缓存 / 默认值 / 稍后补偿&quot;]
+    Q --&gt;|&quot;进入调用&quot;| CB&#123;&quot;熔断器&quot;&#125;
+    CB --&gt;|&quot;OPEN：快速失败&quot;| FB
+    CB --&gt;|&quot;HALF_OPEN：少量探测&quot;| RL[&quot;限流器&quot;]
+    CB --&gt;|&quot;CLOSED&quot;| RL
+    RL --&gt; TO[&quot;超时 TimeLimiter&lt;br/&gt;含 deadline 传递&quot;]
+    TO --&gt; BK[&quot;舱壁 Bulkhead&lt;br/&gt;连接池 + 线程池一起隔离&quot;]
+    BK --&gt; DS[(&quot;下游服务&quot;)]
+
+    DS -.-&gt;|&quot;慢调用率 / 失败率超阈值&quot;| CB
+    BK -.-&gt;|&quot;舱壁满、队列满&quot;| FB
+    TO -.-&gt;|&quot;剩余截止时间传给下游&quot;| DS</code></pre>
+
+<p>注意图里的两条虚线：<strong>熔断器的信号来自下游的慢调用率和失败率，但本地的舱壁满、限流拒绝不能算下游的错</strong>。这一条如果搞反，下游一慢，你的本地保护就会”自己把自己熔断”，故障恢复后半开探测还会被本地限流拦掉，永远关不上。</p>
+<h2 id="二、量级推算：为什么重试必须有预算"><a href="#二、量级推算：为什么重试必须有预算" class="headerlink" title="二、量级推算：为什么重试必须有预算"></a>二、量级推算：为什么重试必须有预算</h2><p>调用链 A → B → C → D，每一跳最多重试 3 次（共 4 次尝试）【推算】：</p>
+<ul>
+<li>只有 A→B、B→C 两跳重试时，C 看到的请求量是 <code>4 × 4 = 16</code> 倍；</li>
+<li>A→B、B→C、C→D 三跳都重试时，D 看到 <code>4³ = 64</code> 倍。</li>
+</ul>
+<p>即使失败彼此独立、重试不改变单次失败率，熔断窗口也会被更快填满：以 <code>maxAttempts=2</code>、单次失败率 30% 为例，每个请求平均 1.3 次尝试、0.39 次失败，失败率仍是 30%，但窗口计数按”每次尝试都计”会快得多；如果失败与请求相关（毒请求必然失败），重试还会把失败率放大到约 <code>0.6 ÷ 1.3 ≈ 46%</code>【推算】。所以**重试预算要限制重试占总请求的比例（如不超过 10%【假设】），而不是给每个请求都配”重试 3 次”**。</p>
+<p>超时怎么定？取下游<strong>正常 P99 延迟的 2～3 倍</strong>，且不得超过上游剩余时间【经验值】。先用压测 P99 起步，再用线上数据调整；设太长占资源，设太短误判。上游的剩余截止时间要传给下游（deadline propagation），下游不应比上游更晚才超时。</p>
+<h2 id="三、方案对比：六种手段，各管一段"><a href="#三、方案对比：六种手段，各管一段" class="headerlink" title="三、方案对比：六种手段，各管一段"></a>三、方案对比：六种手段，各管一段</h2><table>
+<thead>
+<tr>
+<th>手段</th>
+<th>解决什么</th>
+<th>要点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>超时（含截止时间传递）</strong></td>
+<td>不无限等</td>
+<td>每次调用必须设超时；上游剩余时间传给下游；下游超时不能晚于上游</td>
+</tr>
+<tr>
+<td><strong>重试预算</strong></td>
+<td>防重试风暴</td>
+<td>只对幂等调用重试；退避 + 抖动；<strong>限制重试占总请求的比例</strong>，而不是每请求固定重试 N 次</td>
+</tr>
+<tr>
+<td><strong>熔断</strong></td>
+<td>下游持续失败时快速失败，给它恢复时间</td>
+<td>失败率&#x2F;慢调用率超阈值 → 打开；等待一段时间 → 半开放行少量探测 → 成功则关闭</td>
+</tr>
+<tr>
+<td><strong>舱壁隔离</strong></td>
+<td>一个下游的故障不影响其他调用</td>
+<td><strong>连接池和线程池一起隔离</strong>；只隔离连接池，慢请求需求超过隔离池容量时反而最差</td>
+</tr>
+<tr>
+<td><strong>降级</strong></td>
+<td>保住核心</td>
+<td>返回缓存&#x2F;默认值&#x2F;稍后补偿；非核心依赖失败不影响主流程</td>
+</tr>
+<tr>
+<td><strong>有界队列 + 背压</strong></td>
+<td>过载时不堆积</td>
+<td>请求队列有界，满了快速拒绝；无界队列会把延迟拖到非稳态</td>
+</tr>
+</tbody></table>
+<h2 id="四、推荐架构与关键实现"><a href="#四、推荐架构与关键实现" class="headerlink" title="四、推荐架构与关键实现"></a>四、推荐架构与关键实现</h2><h3 id="4-1-熔断-舱壁-超时（Resilience4j，思路代码，未运行）"><a href="#4-1-熔断-舱壁-超时（Resilience4j，思路代码，未运行）" class="headerlink" title="4.1 熔断 + 舱壁 + 超时（Resilience4j，思路代码，未运行）"></a>4.1 熔断 + 舱壁 + 超时（Resilience4j，思路代码，未运行）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">CircuitBreakerConfig</span> <span class="variable">cb</span> <span class="operator">=</span> CircuitBreakerConfig.custom()</span><br><span class="line">    .slidingWindowType(SlidingWindowType.COUNT_BASED).slidingWindowSize(<span class="number">100</span>)</span><br><span class="line">    .failureRateThreshold(<span class="number">50</span>)                                            <span class="comment">// 失败率 ≥ 50% 打开</span></span><br><span class="line">    .slowCallDurationThreshold(Duration.ofMillis(<span class="number">800</span>))</span><br><span class="line">    .slowCallRateThreshold(<span class="number">50</span>)        <span class="comment">// 显式覆盖默认的 100：慢调用比例 ≥ 50% 也打开，比只看失败更早发现&quot;变慢&quot;</span></span><br><span class="line">    .waitDurationInOpenState(Duration.ofSeconds(<span class="number">10</span>))</span><br><span class="line">    .permittedNumberOfCallsInHalfOpenState(<span class="number">10</span>)</span><br><span class="line">    .ignoreExceptions(BulkheadFullException.class, RequestNotPermitted.class) <span class="comment">// 本地拒绝不是下游的错</span></span><br><span class="line">    .build();</span><br><span class="line"></span><br><span class="line"><span class="type">BulkheadConfig</span> <span class="variable">bh</span> <span class="operator">=</span> BulkheadConfig.custom()</span><br><span class="line">    .maxConcurrentCalls(<span class="number">20</span>).maxWaitDuration(Duration.ZERO).build();       <span class="comment">// 并发上限 20，满了立即失败，不排队</span></span><br><span class="line"></span><br><span class="line"><span class="type">TimeLimiterConfig</span> <span class="variable">tl</span> <span class="operator">=</span> TimeLimiterConfig.custom()</span><br><span class="line">    .timeoutDuration(Duration.ofMillis(<span class="number">1000</span>)).build();</span><br></pre></td></tr></table></figure>
+
+<p><strong>默认值提醒</strong>【文档：resilience4j.readme.io&#x2F;docs&#x2F;circuitbreaker】：<code>minimumNumberOfCalls</code> 默认 100（窗口内至少 100 次调用才开始算失败率）、<code>slowCallRateThreshold</code> 默认 100（即默认不按慢调用率熔断，上面的 50 是显式覆盖）、<code>waitDurationInOpenState</code> 默认 60s、<code>automaticTransitionFromOpenToHalfOpenEnabled</code> 默认 false（到点也不自动切半开，需有调用触发）。本例显式覆盖了失败率、慢调用阈值和等待时长，但 <code>minimumNumberOfCalls</code> 需按实际 QPS 调整——在上面 10% 重试预算的秒级低流量场景里，若长时间凑不满 100 次调用，熔断可能永远不触发，低流量服务尤其要注意。</p>
+<p>另外，这段 <code>BulkheadConfig</code> 是<strong>同步 SemaphoreBulkhead</strong>，满时抛 <code>BulkheadFullException</code>；<code>ThreadPoolBulkhead</code> 是异步、基于线程池与队列，满时的行为与异常类型不同，下面的 <code>ignoreExceptions</code> 不要照搬到它身上。</p>
+<p>熔断器的三态要能讲清楚，否则”半开探测被本地拒绝卡住”这类问题排查不出来：</p>
+<pre><code class="highlight mermaid">stateDiagram-v2
+    [*] --&gt; Closed
+    Closed --&gt; Open: 失败率 / 慢调用率超阈值
+    Open --&gt; HalfOpen: 等待时长到
+    HalfOpen --&gt; Closed: 探测成功
+    HalfOpen --&gt; Open: 探测失败
+    Open --&gt; Open: 其余请求继续快速失败</code></pre>
+
+<p><strong>组合顺序</strong>是这套东西最容易踩坑的地方。Resilience4j Spring Boot <strong>官方默认切面顺序（外到内）为 Retry（重试）→ CircuitBreaker（熔断）→ RateLimiter（限流）→ TimeLimiter（超时）→ Bulkhead（舱壁）→ 实际调用</strong>【文档：resilience4j.readme.io&#x2F;docs&#x2F;getting-started-3】，可用 <code>*AspectOrder</code> 配置覆盖。升级 Spring Boot 大版本或换用旧版 <code>resilience4j-spring-boot2</code> 时务必实测复核，因为旧资料的 order 数值与 fallback 交互不同——但不要把官方默认顺序说成”资料不一致”。有两个与顺序强相关的规则：</p>
+<ul>
+<li><strong>降级（<code>fallbackMethod</code>）按注解就近匹配，且与熔断器当前状态无关</strong>。若目标是让 Retry 看到每次失败再重放，就不要在内层注解上把异常吞掉——把兜底放到最外层 <code>@Retry</code> 或用统一 fallback；若某个内层本就希望立即兜底（如熔断打开直接返回），写在内层反而是有意的，不必断言只能写在一处。</li>
+<li><strong><code>ignoreExceptions</code> 必须排除本地拒绝</strong>。舱壁满、限流拒绝是”自己这边的保护动作”，不是下游失败；不排除的话，半开状态的少量探测流量会被本地拒绝并计入失败，熔断永远关不上。</li>
+</ul>
+<p>还有两个类型限制：**<code>TimeLimiter</code> 只对异步调用（<code>CompletionStage</code> &#x2F; <code>Future</code>）生效<strong>，同步阻塞调用不会被它打断，必须同时设 HTTP 客户端自身的连接&#x2F;读超时；<code>ThreadPoolBulkhead</code> 同样只用于异步（面向 <code>CompletionStage</code>）【文档】。本节示例用的是同步 <code>SemaphoreBulkhead</code>（<code>maxConcurrentCalls</code> + <code>maxWaitDuration</code>），满时抛 <code>BulkheadFullException</code>；若改用 <code>ThreadPoolBulkhead</code>（异步、可配队列）需单独确认其行为与异常类型，不要照抄。用线程池舱壁隔离时，给每个下游单独的线程池</strong>和单独的连接池**，队列设小（20～50【假设】），拒绝即降级。</p>
+<h3 id="4-2-降级：支付通道挂了，下单还继续吗"><a href="#4-2-降级：支付通道挂了，下单还继续吗" class="headerlink" title="4.2 降级：支付通道挂了，下单还继续吗"></a>4.2 降级：支付通道挂了，下单还继续吗</h3><p>这是业务决策，不是技术决策，必须事先定好并由风控负责人签字：</p>
+<ul>
+<li><strong>下单主流程</strong>：创建订单（待支付）不依赖支付通道，可继续；</li>
+<li><strong>获取支付链接失败</strong>：返回”稍后支付”页面，订单保留 30 分钟；</li>
+<li><strong>风控服务慢</strong>：设 300 ms【假设】超时，超时后按<strong>默认放行 + 事后复核</strong>（低风险业务）或<strong>默认拒绝高额订单</strong>（高风险业务）处理。</li>
+</ul>
+<p>降级路径最大的风险是”从来没被走过，故障时才发现它自己有 bug”——要定期演练（混沌工程 &#x2F; 开关演练），并且降级返回值要<strong>带标记</strong>（缓存值带时间戳、空列表带降级标识），别让下游误以为一切正常。</p>
+<h3 id="4-3-重试规则：只对可重试的错误、且幂等"><a href="#4-3-重试规则：只对可重试的错误、且幂等" class="headerlink" title="4.3 重试规则：只对可重试的错误、且幂等"></a>4.3 重试规则：只对可重试的错误、且幂等</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">RetryConfig</span> <span class="variable">retry</span> <span class="operator">=</span> RetryConfig.custom().maxAttempts(<span class="number">2</span>)   <span class="comment">// 总共最多 2 次（1 次重试）</span></span><br><span class="line">    .intervalFunction(IntervalFunction.ofExponentialRandomBackoff(<span class="number">100</span>, <span class="number">2.0</span>, <span class="number">0.5</span>)) <span class="comment">// 初始 100ms，倍数 2，±50% 抖动</span></span><br><span class="line">    .retryOnException(e -&gt; isNetworkError(e) &amp;&amp; isIdempotent).build();</span><br><span class="line"><span class="comment">// isNetworkError 要沿 cause 链判断：RestTemplate 抛 ResourceAccessException、Feign 抛 RetryableException，</span></span><br><span class="line"><span class="comment">// 直接 instanceof IOException 往往匹配不到</span></span><br></pre></td></tr></table></figure>
+
+<p>固定间隔重试会让大量客户端同步撞在同一个时间点上，形成惊群；指数退避 + 随机抖动是底线。而”只对幂等调用重试”这条，正是上一篇 S3 和本篇去重表文章共同指向的前置条件——没有幂等保证，重试就是在制造重复扣款。</p>
+<h2 id="五、实测数据：66-号本机压测说明了什么"><a href="#五、实测数据：66-号本机压测说明了什么" class="headerlink" title="五、实测数据：66 号本机压测说明了什么"></a>五、实测数据：66 号本机压测说明了什么</h2><p>以下数字来自 66 号小规模、单一负载的本机压测【实测，66 号】，<strong>只说明现象，不外推生产 SLA</strong>；带”非稳态”的是队列持续增长时的值，跑得越久越大：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>观测结果</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>过载（约 1.85 倍容量）+ 无界队列</td>
+<td>成功请求 P50 <strong>12 秒</strong>（非稳态）</td>
+<td>队列无限增长，延迟没有上界</td>
+</tr>
+<tr>
+<td>改成有界队列 + 满了拒绝</td>
+<td>队列 100 时成功请求 P99 <strong>0.88～0.90 秒</strong></td>
+<td>快速拒绝换来了延迟上界</td>
+</tr>
+<tr>
+<td>同时把 <code>connectionTimeout</code> 降到 250 ms、队列降到 50</td>
+<td>P99 <strong>0.27 秒</strong></td>
+<td><strong>两个变量一起改，不能归因到其中一个</strong>；且 P99 只统计成功请求，失败率两种配置都约 47%，完成吞吐不变</td>
+</tr>
+<tr>
+<td>5% 慢请求占住连接</td>
+<td>共用连接池 16 时，快请求 P50 <strong>3.7～4.7 秒</strong>（非稳态）</td>
+<td>慢请求占满连接，快请求排队</td>
+</tr>
+<tr>
+<td>5% 慢请求，只隔离连接池</td>
+<td>与共用池 40 <strong>没有差别</strong>（快请求 P99 都是 3.6 ms）</td>
+<td>隔离池在容量够时有用</td>
+</tr>
+<tr>
+<td><strong>10% 慢请求（需求约 36 个连接，超过隔离池 24 个）</strong></td>
+<td><strong>只隔离连接池反而最差</strong>，快请求 P50 约 6 秒（非稳态）</td>
+<td>排队等慢池的请求占满<strong>共用的应用线程</strong></td>
+</tr>
+<tr>
+<td>连接池和线程池都隔离</td>
+<td>快请求 P99 <strong>3.6 ms</strong>，慢请求被限流</td>
+<td>这是”一起隔离”的价值</td>
+</tr>
+<tr>
+<td>只缩短 <code>connectionTimeout</code>（30 秒 → 1 秒）</td>
+<td><strong>没有改善</strong>延迟</td>
+<td>瓶颈在线程池前面的无界队列</td>
+</tr>
+</tbody></table>
+<p>最后两行值得留意：<strong>只隔离连接池在慢请求超出隔离池容量时是负收益</strong>，因为被隔离的只是连接，应用线程仍在共用；而<strong>只调连接超时不调队列，等于没动瓶颈</strong>。这两条直接支撑第三节”连接池和线程池一起隔离”和”有界队列”的结论。</p>
+<h2 id="六、没测到的与防复发"><a href="#六、没测到的与防复发" class="headerlink" title="六、没测到的与防复发"></a>六、没测到的与防复发</h2><ul>
+<li>【未实测】66 号对”只隔离连接池为何最差”的解释是”排队等慢池的请求占满共用应用线程”，推算与数据吻合，但<strong>没有用 jstack 直接数过被阻塞的线程</strong>；</li>
+<li>【文档，以版本为准】Resilience4j 官方默认切面顺序为 Retry → CircuitBreaker → RateLimiter → TimeLimiter → Bulkhead，<code>*AspectOrder</code> 可覆盖；跨大版本（尤其旧版 resilience4j-spring-boot2）需复核 order 数值；<code>TimeLimiter</code> 仅异步生效；配置项默认值随版本变化；</li>
+<li>【推算】熔断与重试叠加时的窗口填充速度、重试放大倍数；【假设 &#x2F; 经验值】重试预算 10%、风控超时 300 ms、队列大小、超时取 P99 的 2～3 倍；</li>
+<li>【未演练】降级路径本身可能带 bug，需要定期演练。</li>
+</ul>
+<p>防复发的三个动作：</p>
+<ol>
+<li><strong>上线前做故障注入</strong>：模拟下游延迟飙升和报错，验证熔断器是否按预期打开、半开探测能否恢复关闭；</li>
+<li><strong>把半开探测流量排除本地拒绝</strong>：检查 <code>ignoreExceptions</code> 配置，确认 <code>BulkheadFullException</code> &#x2F; <code>RequestNotPermitted</code> 不计入下游失败；</li>
+<li><strong>监控四个信号</strong>：调用 P99 与慢调用比例（比失败率更早）、连接池等待线程数、线程池队列长度、熔断器状态。熔断器状态必须上告警盘——故障发生时，它是最快回答”哪个下游出问题”的指标。</li>
+</ol>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li><strong>“下游挂了才需要保护”。</strong> 慢比挂更危险：慢请求占住线程和连接，把故障从下游传导到自己，且不会触发只看失败率的熔断器。</li>
+<li><strong>“重试次数越多越可靠”。</strong> 重试会按调用链层数相乘，只在最外层重试或共享一个预算；且只对幂等调用重试。</li>
+<li><strong>“熔断打开就万事大吉”。</strong> 打开后必须有降级路径；半开探测还要防止被本地限流&#x2F;舱壁拒绝，否则永远关不上。</li>
+<li><strong>“隔离连接池就够了”。</strong> 慢请求需求超过隔离池容量时，只隔离连接池反而最差——共用的应用线程仍会被占满。连接池和线程池要一起隔离。</li>
+<li><strong>“降级只能写在最外层的注解上”。</strong> Resilience4j 的 fallback 按注解就近匹配、与熔断状态无关；若目标是让 Retry 看到每次失败再重放，就不要在内层注解上吞掉异常，把兜底放到最外层 Retry 或用统一 fallback；若某个内层本就想立即兜底（如熔断打开直接返回），写在内层反而是有意的。</li>
+<li><strong>“设了 <code>TimeLimiter</code> 就有时限保护”。</strong> 它只对异步调用生效；同步阻塞调用必须同时设 HTTP 客户端自身的连接&#x2F;读超时。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>五件事要一起设计：<strong>超时（含 deadline 传递）→ 重试预算 → 熔断 → 舱壁隔离 → 降级</strong>，外加有界队列与背压；各配各的会相互干扰。</li>
+<li>慢比挂更危险，慢调用比例是比失败率更早的熔断信号；熔断三态里最容易被卡住的是半开探测，要用 <code>ignoreExceptions</code> 排除本地拒绝。</li>
+<li>舱壁必须<strong>连接池与线程池一起隔离</strong>；66 号实测显示慢请求超出隔离池容量时，只隔离连接池比不隔离还差。</li>
+<li>降级兜底放在最外层、返回值带降级标记、并定期演练；业务上的”放行还是拒绝”必须事先由业务负责人确定。</li>
+<li>切面顺序、<code>TimeLimiter</code> 适用类型等结论以所用版本文档为准，上线前用故障注入验证；本篇的数字是本机小规模实测或推算，不外推生产 SLA。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E7%A8%B3%E5%AE%9A%E6%80%A7/" rel="tag"># 稳定性</a>
+              <a href="/tags/Resilience4j/" rel="tag"># Resilience4j</a>
+              <a href="/tags/%E8%88%B1%E5%A3%81%E9%9A%94%E7%A6%BB/" rel="tag"># 舱壁隔离</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E7%86%94%E6%96%AD/" rel="tag"># 熔断</a>
+              <a href="/tags/%E9%99%8D%E7%BA%A7/" rel="tag"># 降级</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-Embedding%E6%A8%A1%E5%9E%8B%E5%B9%B3%E6%BB%91%E5%88%87%E6%8D%A2/" rel="prev" title="换 Embedding 模型不停服：单写丢 10.7%、双写归零、切换只要 31ms">
+                  <i class="fa fa-angle-left"></i> 换 Embedding 模型不停服：单写丢 10.7%、双写归零、切换只要 31ms
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-ClickHouse%E9%AB%98%E5%90%9E%E5%90%90%E5%86%99%E5%85%A5/" rel="next" title="每秒 7 万条写 ClickHouse 不报 too many parts：Kafka 攒批与 part 数精算">
+                  每秒 7 万条写 ClickHouse 不报 too many parts：Kafka 攒批与 part 数精算 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

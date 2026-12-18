@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑照着旧博客抄了一份 4.x 配置，Spring Boot 启动时报 SPI-00001: No implementation class load from SPI；或者改完配置层级，应用起来了却提示找不到逻辑表。这类版本坑，正是本文要帮你绕开的。 先给结论：本文的 4.x 配置只建议用来理解原理；2026 年的">
+<meta property="og:type" content="article">
+<meta property="og:title" content="跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑">
+<meta property="og:url" content="https://chaasuc.github.io/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑照着旧博客抄了一份 4.x 配置，Spring Boot 启动时报 SPI-00001: No implementation class load from SPI；或者改完配置层级，应用起来了却提示找不到逻辑表。这类版本坑，正是本文要帮你绕开的。 先给结论：本文的 4.x 配置只建议用来理解原理；2026 年的">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://shardingsphere.apache.org/document/legacy/4.x/document/img/sharding/sharding_architecture_cn.png">
+<meta property="article:published_time" content="2019-07-17T02:35:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="分库分表">
+<meta property="article:tag" content="ShardingSphere">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://shardingsphere.apache.org/document/legacy/4.x/document/img/sharding/sharding_architecture_cn.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/","path":"2019/07/17/分库分表——以MySQL为例/","title":"跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E8%B7%91%E9%80%9A%E7%AC%AC%E4%B8%80%E4%B8%AA-Sharding-JDBC-Demo%EF%BC%9A4-x-%E9%85%8D%E7%BD%AE%E8%AF%A6%E8%A7%A3%E4%B8%8E-5-x-%E8%BF%81%E7%A7%BB%E9%81%BF%E5%9D%91"><span class="nav-number">1.</span> <span class="nav-text">跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81Sharding-JDBC-%E6%98%AF%E4%BB%80%E4%B9%88"><span class="nav-number">1.1.</span> <span class="nav-text">一、Sharding-JDBC 是什么</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81%E6%95%B0%E6%8D%AE%E5%88%86%E7%89%87"><span class="nav-number">1.1.1.</span> <span class="nav-text">1、数据分片</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81%E8%AF%BB%E5%86%99%E5%88%86%E7%A6%BB"><span class="nav-number">1.1.2.</span> <span class="nav-text">2、读写分离</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81%E4%BA%8B%E5%8A%A1%E5%A4%84%E7%90%86"><span class="nav-number">1.1.3.</span> <span class="nav-text">3、事务处理</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%AE%9E%E6%88%98%E9%85%8D%E7%BD%AE"><span class="nav-number">1.2.</span> <span class="nav-text">二、实战配置</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81%E4%BE%9D%E8%B5%96"><span class="nav-number">1.2.1.</span> <span class="nav-text">1、依赖</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81%E5%BB%BA%E8%A1%A8-SQL"><span class="nav-number">1.2.2.</span> <span class="nav-text">2、建表 SQL</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81%E9%85%8D%E7%BD%AE%E6%96%87%E4%BB%B6"><span class="nav-number">1.2.3.</span> <span class="nav-text">3、配置文件</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4%E3%80%81%E8%B7%A8%E5%88%86%E7%89%87%E5%88%86%E9%A1%B5%E4%B8%8E%E6%8E%92%E5%BA%8F"><span class="nav-number">1.2.4.</span> <span class="nav-text">4、跨分片分页与排序</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5%E3%80%81%E8%87%AA%E5%AE%9A%E4%B9%89%E4%B8%BB%E9%94%AE%E7%94%9F%E6%88%90%E5%99%A8"><span class="nav-number">1.2.5.</span> <span class="nav-text">5、自定义主键生成器</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%814-x-%E2%86%92-5-x-%E8%BF%81%E7%A7%BB%E5%AF%B9%E7%85%A7%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.3.</span> <span class="nav-text">三、4.x → 5.x 迁移对照（截至 2026-11）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81%E6%89%A7%E8%A1%8C%E9%93%BE%E6%9C%AF%E8%AF%AD%EF%BC%9A%E6%89%A7%E8%A1%8C%E5%99%A8%E4%BC%98%E5%8C%96-%E2%86%92-SQL-%E7%BB%91%E5%AE%9A"><span class="nav-number">1.3.1.</span> <span class="nav-text">1、执行链术语：执行器优化 → SQL 绑定</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81%E5%88%86%E7%89%87%E7%AD%96%E7%95%A5%E5%86%99%E6%B3%95%EF%BC%9Ainline-%E7%9B%B4%E5%86%99-%E2%86%92-standard-sharding-algorithms"><span class="nav-number">1.3.2.</span> <span class="nav-text">2、分片策略写法：inline 直写 → standard + sharding-algorithms</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81%E4%B8%BB%E9%94%AE-SPI-%E6%8E%A5%E5%8F%A3%EF%BC%9AShardingKeyGenerator-%E2%86%92-KeyGenerateAlgorithm"><span class="nav-number">1.3.3.</span> <span class="nav-text">3、主键 SPI 接口：ShardingKeyGenerator → KeyGenerateAlgorithm</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4%E3%80%81%E4%BE%9D%E8%B5%96%E5%9D%90%E6%A0%87%E4%B8%8E%E5%85%B6%E4%BD%99%E5%8F%98%E5%8C%96"><span class="nav-number">1.3.4.</span> <span class="nav-text">4、依赖坐标与其余变化</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.4.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.5.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-07-17 10:35:00" itemprop="dateCreated datePublished" datetime="2019-07-17T10:35:00+08:00">2019-07-17</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/MySQL/" itemprop="url" rel="index"><span itemprop="name">MySQL</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>8 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="跑通第一个-Sharding-JDBC-Demo：4-x-配置详解与-5-x-迁移避坑"><a href="#跑通第一个-Sharding-JDBC-Demo：4-x-配置详解与-5-x-迁移避坑" class="headerlink" title="跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑"></a>跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑</h1><p>照着旧博客抄了一份 4.x 配置，Spring Boot 启动时报 <code>SPI-00001: No implementation class load from SPI</code>；或者改完配置层级，应用起来了却提示找不到逻辑表。这类版本坑，正是本文要帮你绕开的。</p>
+<p><strong>先给结论</strong>：本文的 4.x 配置只建议用来理解原理；2026 年的新项目请直接从 5.5.x 起步，配置层级、分片策略写法、主键 SPI 接口三处都不一样，照抄旧配置必然踩坑。</p>
+<blockquote>
+<p>本篇是理论篇的实战篇。理论篇讲清了「为什么拆、怎么拆」，这里聚焦<strong>如何用 Sharding-JDBC 把拆分落地</strong>。重复的理论部分已移除，请先看理论篇。</p>
+</blockquote>
+<p><code>单库单表</code>容易操作但容量有限，数据日益膨胀会导致查询变慢、服务器压力增大。医疗等行业业务数据往往不能删除，堆积久了会影响应用效率。既然要拆，就用一个中间件把复杂度屏蔽掉——Sharding-JDBC 就是这样的选择。</p>
+<span id="more"></span>
+
+<h2 id="一、Sharding-JDBC-是什么"><a href="#一、Sharding-JDBC-是什么" class="headerlink" title="一、Sharding-JDBC 是什么"></a>一、Sharding-JDBC 是什么</h2><p><a target="_blank" rel="noopener" href="https://shardingsphere.apache.org/document/legacy/4.x/document/cn/overview/">Sharding-JDBC</a> 是在<strong>应用层</strong>对 SQL 进行封装的中间件，通过数据分片、路由等策略把数据分散到不同库表。它是 Apache ShardingSphere 生态的一部分。</p>
+<h3 id="1、数据分片"><a href="#1、数据分片" class="headerlink" title="1、数据分片"></a>1、数据分片</h3><ul>
+<li><strong>含义</strong>：将单一数据库中的数据分散存放到多个数据库或表中；</li>
+<li><strong>分片方式</strong>：分片方式分垂直分片与水平分片，分别对应理论篇的<strong>垂直拆分（按业务&#x2F;字段）</strong>与<strong>水平拆分（按数据行）</strong>；</li>
+<li><strong>主键生成</strong>：雪花算法、UUID，也可自定义（4.x 实现 <code>ShardingKeyGenerator</code>，5.x 改为 <code>KeyGenerateAlgorithm</code>，见第三节）；</li>
+<li><strong>分片规则执行链</strong>（4.x 术语）：SQL 解析 → 执行器优化 → SQL 路由 → SQL 改写 → SQL 执行 → 结果归并。</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;SQL 解析&quot;] --&gt; B[&quot;执行器优化&lt;br/&gt;4.x 术语&quot;]:::v4
+    B --&gt; C[&quot;SQL 路由&quot;]
+    C --&gt; D[&quot;SQL 改写&quot;]
+    D --&gt; E[&quot;SQL 执行&quot;]
+    E --&gt; F[&quot;结果归并&quot;]
+    G[&quot;SQL 绑定&lt;br/&gt;5.x 改名&quot;]:::v5 -.-&gt;|&quot;5.x 取代&quot;| B
+    classDef v4 fill:#fff3e0,stroke:#ef6c00
+    classDef v5 fill:#e8f5e9,stroke:#2e7d32</code></pre>
+
+<p><strong>核心概念</strong>：</p>
+<ul>
+<li><strong>逻辑表</strong>：水平分表的数据表总称（实际不存在）。代码里操作的 SQL 写的都是逻辑表（如 <code>t_order</code>），经 Sharding-JDBC 改写后落到具体库表。</li>
+<li><strong>真实表</strong>：实际存在的表，如 <code>t_order0 ~ t_order9</code>。</li>
+<li><strong>数据节点</strong>：数据源名称 + 数据表，如 <code>ds0.t_order0</code>。</li>
+<li><strong>绑定表</strong>：分片规则一致的主表和子表绑定，避免关联查询出现<strong>笛卡尔积关联</strong>。</li>
+</ul>
+<p>以订单表 <code>t_order0~t_order1</code> 和订单明细 <code>t_order_item0~t_order_item1</code> 为例，都按 <code>order_id % 2</code> 分片：<code>order_id</code> 为偶数落在 <code>t_order0</code> 和 <code>t_order_item0</code>，奇数落在 <code>t_order1</code> 和 <code>t_order_item1</code>，数据绝不会错配。若不绑定，查询会出现 <code>2×2=4</code> 种组合的无谓查询，降低效率。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;主表 t_order&lt;br/&gt;order_id % 2&quot;] --&gt; B&#123;&quot;order_id 奇偶&quot;&#125;
+    B --&gt;|偶数| C[&quot;t_order0&quot;]
+    B --&gt;|奇数| D[&quot;t_order1&quot;]
+    C --&gt;|同片配对| E[&quot;t_order_item0&quot;]
+    D --&gt;|同片配对| F[&quot;t_order_item1&quot;]
+    G[&quot;未绑定：2 × 2 = 4 种组合&lt;br/&gt;产生无谓的笛卡尔积查询&quot;]:::warn
+    classDef warn fill:#fdecea,stroke:#c62828</code></pre>
+
+<p><img src="https://shardingsphere.apache.org/document/legacy/4.x/document/img/sharding/sharding_architecture_cn.png" alt="Sharding-JDBC 架构"></p>
+<h3 id="2、读写分离"><a href="#2、读写分离" class="headerlink" title="2、读写分离"></a>2、读写分离</h3><p>同一线程、同一数据库连接内，如有写入操作，后续的读操作均从主库读取，保证<strong>同一连接内的写后读一致性（read-your-writes）</strong>——它不解决主从延迟带来的「读到旧数据」问题。</p>
+<blockquote>
+<p>前提：数据库要配置主从模式——Sharding-JDBC 本身不做数据同步。</p>
+</blockquote>
+<h3 id="3、事务处理"><a href="#3、事务处理" class="headerlink" title="3、事务处理"></a>3、事务处理</h3><p>支持本地事务（LOCAL）、两阶段事务 XA、SAGA 柔性事务、Seata 柔性事务，选型时按一致性要求与性能取舍：</p>
+<table>
+<thead>
+<tr>
+<th align="left">事务类型</th>
+<th align="left">一致性</th>
+<th align="left">性能</th>
+<th align="left">适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">LOCAL</td>
+<td align="left">单库内强一致</td>
+<td align="left">最高</td>
+<td align="left">数据都在同一库</td>
+</tr>
+<tr>
+<td align="left">XA</td>
+<td align="left">强一致</td>
+<td align="left">较低（两阶段提交）</td>
+<td align="left">金融、账务等强一致场景</td>
+</tr>
+<tr>
+<td align="left">SAGA</td>
+<td align="left">最终一致</td>
+<td align="left">较高</td>
+<td align="left">长事务、可补偿业务</td>
+</tr>
+<tr>
+<td align="left">SEATA（AT）</td>
+<td align="left">最终一致</td>
+<td align="left">较高</td>
+<td align="left">已有 Seata 体系的微服务</td>
+</tr>
+</tbody></table>
+<h2 id="二、实战配置"><a href="#二、实战配置" class="headerlink" title="二、实战配置"></a>二、实战配置</h2><h3 id="1、依赖"><a href="#1、依赖" class="headerlink" title="1、依赖"></a>1、依赖</h3><figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">dependency</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">groupId</span>&gt;</span>org.apache.shardingsphere<span class="tag">&lt;/<span class="name">groupId</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">artifactId</span>&gt;</span>sharding-jdbc-spring-boot-starter<span class="tag">&lt;/<span class="name">artifactId</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">version</span>&gt;</span>4.0.0-RC2<span class="tag">&lt;/<span class="name">version</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">dependency</span>&gt;</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>配置注意</strong>：</p>
+<ul>
+<li>数据源名称需用 <code>datasource.names</code> 显式声明，否则数据源无法被识别；</li>
+<li>MySQL 8.x 驱动为 <code>com.mysql.cj.jdbc.Driver</code>，5.x 仍为 <code>com.mysql.jdbc.Driver</code>；连接池用 HikariCP（Spring Boot 2.x 默认）；</li>
+<li>密码建议用环境变量注入，不要写进代码库；</li>
+<li><code>sharding-core-common</code> 已由 starter 传递依赖，无需单独声明；若确需显式锁定版本，版本必须与 starter 一致，否则易引发版本冲突。</li>
+</ul>
+</blockquote>
+<h3 id="2、建表-SQL"><a href="#2、建表-SQL" class="headerlink" title="2、建表 SQL"></a>2、建表 SQL</h3><p>先把「配置 → 表结构」的对应关系落地。<code>ds0</code>、<code>ds1</code> 两个库各建 4 张表（表名全文统一为 <code>t_order_item</code>）：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 在 ds0、ds1 两个库分别执行以下 4 张表的 DDL</span></span><br><span class="line"><span class="keyword">CREATE TABLE</span> t_order_0 (</span><br><span class="line">  id <span class="type">BIGINT</span> <span class="keyword">PRIMARY KEY</span>,</span><br><span class="line">  order_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  user_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  status <span class="type">VARCHAR</span>(<span class="number">32</span>),</span><br><span class="line">  INDEX idx_order_id (order_id)</span><br><span class="line">) ENGINE<span class="operator">=</span>InnoDB <span class="keyword">DEFAULT</span> CHARSET<span class="operator">=</span>utf8mb4;</span><br><span class="line"></span><br><span class="line"><span class="keyword">CREATE TABLE</span> t_order_1 (<span class="keyword">LIKE</span> t_order_0);</span><br><span class="line"></span><br><span class="line"><span class="keyword">CREATE TABLE</span> t_order_item_0 (</span><br><span class="line">  id <span class="type">BIGINT</span> <span class="keyword">PRIMARY KEY</span>,</span><br><span class="line">  order_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  product_name <span class="type">VARCHAR</span>(<span class="number">128</span>),</span><br><span class="line">  quantity <span class="type">INT</span>,</span><br><span class="line">  INDEX idx_order_id (order_id)</span><br><span class="line">) ENGINE<span class="operator">=</span>InnoDB <span class="keyword">DEFAULT</span> CHARSET<span class="operator">=</span>utf8mb4;</span><br><span class="line"></span><br><span class="line"><span class="keyword">CREATE TABLE</span> t_order_item_1 (<span class="keyword">LIKE</span> t_order_item_0);</span><br></pre></td></tr></table></figure>
+
+<p>启动后可用 <code>SELECT * FROM t_order WHERE order_id = 2;</code> 验证：逻辑表查询会被改写路由到 <code>ds0.t_order_0</code>（或对应分片），返回真实数据即说明配置生效。</p>
+<h3 id="3、配置文件"><a href="#3、配置文件" class="headerlink" title="3、配置文件"></a>3、配置文件</h3><figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">spring:</span></span><br><span class="line">  <span class="attr">shardingsphere:</span></span><br><span class="line">    <span class="attr">datasource:</span></span><br><span class="line">      <span class="attr">names:</span> <span class="string">ds0,ds1</span></span><br><span class="line">      <span class="attr">ds0:</span></span><br><span class="line">        <span class="attr">type:</span> <span class="string">com.zaxxer.hikari.HikariDataSource</span></span><br><span class="line">        <span class="attr">driver-class-name:</span> <span class="string">com.mysql.cj.jdbc.Driver</span></span><br><span class="line">        <span class="attr">url:</span> <span class="string">jdbc:mysql://localhost:3306/ss_ds0</span></span><br><span class="line">        <span class="attr">username:</span> <span class="string">root</span></span><br><span class="line">        <span class="attr">password:</span> <span class="string">$&#123;DB_PASSWORD:Root@123&#125;</span></span><br><span class="line">      <span class="attr">ds1:</span></span><br><span class="line">        <span class="attr">type:</span> <span class="string">com.zaxxer.hikari.HikariDataSource</span></span><br><span class="line">        <span class="attr">driver-class-name:</span> <span class="string">com.mysql.cj.jdbc.Driver</span></span><br><span class="line">        <span class="attr">url:</span> <span class="string">jdbc:mysql://localhost:3306/ss_ds1</span></span><br><span class="line">        <span class="attr">username:</span> <span class="string">root</span></span><br><span class="line">        <span class="attr">password:</span> <span class="string">$&#123;DB_PASSWORD:Root@123&#125;</span></span><br><span class="line">    <span class="attr">sharding:</span></span><br><span class="line">      <span class="attr">binding-tables:</span> <span class="string">t_order,t_order_item</span></span><br><span class="line">      <span class="attr">default-database-strategy:</span></span><br><span class="line">        <span class="attr">inline:</span></span><br><span class="line">          <span class="attr">sharding-column:</span> <span class="string">user_id</span></span><br><span class="line">          <span class="attr">algorithm-expression:</span> <span class="string">ds$-&gt;&#123;user_id</span> <span class="string">%</span> <span class="number">2</span><span class="string">&#125;</span></span><br><span class="line">      <span class="attr">tables:</span></span><br><span class="line">        <span class="attr">t_order:</span></span><br><span class="line">          <span class="attr">actual-data-nodes:</span> <span class="string">ds$-&gt;&#123;0..1&#125;.t_order$-&gt;&#123;0..1&#125;</span></span><br><span class="line">          <span class="attr">table-strategy:</span></span><br><span class="line">            <span class="attr">inline:</span></span><br><span class="line">              <span class="attr">sharding-column:</span> <span class="string">order_id</span></span><br><span class="line">              <span class="attr">algorithm-expression:</span> <span class="string">t_order$-&gt;&#123;order_id</span> <span class="string">%</span> <span class="number">2</span><span class="string">&#125;</span></span><br><span class="line">        <span class="attr">t_order_item:</span></span><br><span class="line">          <span class="attr">actual-data-nodes:</span> <span class="string">ds$-&gt;&#123;0..1&#125;.t_order_item$-&gt;&#123;0..1&#125;</span></span><br><span class="line">          <span class="attr">table-strategy:</span></span><br><span class="line">            <span class="attr">inline:</span></span><br><span class="line">              <span class="attr">sharding-column:</span> <span class="string">order_id</span></span><br><span class="line">              <span class="attr">algorithm-expression:</span> <span class="string">t_order_item$-&gt;&#123;order_id</span> <span class="string">%</span> <span class="number">2</span><span class="string">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>常用分片策略可在同一份配置里组合：INLINE 取模（如上）、按时间范围（<code>COSID_INTERVAL</code> &#x2F; <code>INTERVAL</code>，<strong>待核实</strong>：具体类型名以所用 5.x 小版本为准）、HINT 强制路由（用 <code>HintShardingAlgorithm</code> 在代码里指定分片，适合按租户等无法从 SQL 提取分片键的场景）。</p>
+<h3 id="4、跨分片分页与排序"><a href="#4、跨分片分页与排序" class="headerlink" title="4、跨分片分页与排序"></a>4、跨分片分页与排序</h3><p>ShardingSphere 支持跨片 <code>ORDER BY</code> &#x2F; <code>LIMIT</code> 的结果归并，但深分页会把多片数据拉到内存排序再截取。规避办法是用分片键做游标分页：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 不推荐：offset 越大越慢，各片都要拉取并归并</span></span><br><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span> <span class="keyword">FROM</span> t_order <span class="keyword">ORDER</span> <span class="keyword">BY</span> order_id LIMIT <span class="number">100000</span>, <span class="number">20</span>;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 推荐：用分片键做游标，只查目标片之后的少量数据</span></span><br><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span> <span class="keyword">FROM</span> t_order <span class="keyword">WHERE</span> order_id <span class="operator">&gt;</span> #&#123;lastOrderId&#125; <span class="keyword">ORDER</span> <span class="keyword">BY</span> order_id LIMIT <span class="number">20</span>;</span><br></pre></td></tr></table></figure>
+
+<h3 id="5、自定义主键生成器"><a href="#5、自定义主键生成器" class="headerlink" title="5、自定义主键生成器"></a>5、自定义主键生成器</h3><p>4.x 自定义主键需实现 <code>ShardingKeyGenerator</code> 并配置 Hutool（示例用 Hutool 的雪花算法，避免重复造轮子）：</p>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">dependency</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">groupId</span>&gt;</span>cn.hutool<span class="tag">&lt;/<span class="name">groupId</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">artifactId</span>&gt;</span>hutool-core<span class="tag">&lt;/<span class="name">artifactId</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">version</span>&gt;</span>5.8.24<span class="tag">&lt;/<span class="name">version</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">dependency</span>&gt;</span></span><br></pre></td></tr></table></figure>
+
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> cn.hutool.core.lang.IdWorker;</span><br><span class="line"><span class="keyword">import</span> org.apache.shardingsphere.spi.keygen.ShardingKeyGenerator;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">CustomKeyGenerator</span> <span class="keyword">implements</span> <span class="title class_">ShardingKeyGenerator</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">IdWorker</span> <span class="variable">ID_WORKER</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">IdWorker</span>(<span class="number">1</span>, <span class="number">1</span>); <span class="comment">// workerId, dataCenterId</span></span><br><span class="line"></span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">Comparable</span>&lt;?&gt; <span class="title function_">generateKey</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> ID_WORKER.nextId();</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">String</span> <span class="title function_">getType</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;CUSTOM_SNOWFLAKE&quot;</span>; <span class="comment">// 配置文件中引用此名称</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>SPI 注册：在 <code>resources/META-INF/services/</code> 下创建文件名 <code>org.apache.shardingsphere.spi.keygen.ShardingKeyGenerator</code>，内容为 <code>CustomKeyGenerator</code> 的全限定名（如 <code>com.example.CustomKeyGenerator</code>）。配置引用：</p>
+<figure class="highlight properties"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">spring.shardingsphere.sharding.tables.t_order.key-generator.column</span>=<span class="string">id</span></span><br><span class="line"><span class="attr">spring.shardingsphere.sharding.tables.t_order.key-generator.type</span>=<span class="string">CUSTOM_SNOWFLAKE</span></span><br></pre></td></tr></table></figure>
+
+<p>若不想引入第三方依赖，直接用内置雪花算法即可：<code>spring.shardingsphere.sharding.tables.t_order.key-generator.type=SNOWFLAKE</code>。注意两个坑：<strong>时钟回拨</strong>会导致 ID 重复或抛错，<strong>WorkerId 冲突</strong>会造成多节点生成相同 ID，分布式部署时要保证每个节点的 WorkerId 唯一。</p>
+<blockquote>
+<p><strong>关于主键生成器与 ORM 框架的兼容性</strong>：4.x 时代常见的经验是 MyBatis 可直接配合，JPA 需注意 <code>@GeneratedValue</code> 会自行生成 ID、应改用 ShardingSphere 的 key-generator（<strong>待核实</strong>：请以所用版本实测为准）。</p>
+</blockquote>
+<h2 id="三、4-x-→-5-x-迁移对照（截至-2026-11）"><a href="#三、4-x-→-5-x-迁移对照（截至-2026-11）" class="headerlink" title="三、4.x → 5.x 迁移对照（截至 2026-11）"></a>三、4.x → 5.x 迁移对照（截至 2026-11）</h2><p>本文基于 ShardingSphere 4.x（Sharding-JDBC 4.0.0-RC2）。5.x 起统一为 <strong>ShardingSphere-JDBC</strong>，与 ShardingSphere-Proxy 并列；新项目推荐 5.5.x。迁移时请对照以下四处变化：</p>
+<h3 id="1、执行链术语：执行器优化-→-SQL-绑定"><a href="#1、执行链术语：执行器优化-→-SQL-绑定" class="headerlink" title="1、执行链术语：执行器优化 → SQL 绑定"></a>1、执行链术语：执行器优化 → SQL 绑定</h3><p>4.x 的「SQL 解析 → <strong>执行器优化</strong> → SQL 路由 → SQL 改写 → SQL 执行 → 结果归并」是正确术语；5.3.x 起标准流程改为「SQL 解析 → <strong>SQL 绑定</strong> → SQL 路由 → SQL 改写 → SQL 执行 → 结果归并」，复杂查询优化归入 Federation（联邦查询）执行引擎。旧教程里的「执行器优化」并非笔误，只是版本叫法不同。</p>
+<h3 id="2、分片策略写法：inline-直写-→-standard-sharding-algorithms"><a href="#2、分片策略写法：inline-直写-→-standard-sharding-algorithms" class="headerlink" title="2、分片策略写法：inline 直写 → standard + sharding-algorithms"></a>2、分片策略写法：inline 直写 → standard + sharding-algorithms</h3><p>4.x 把 <code>sharding-column</code> 与 <code>algorithm-expression</code> 直接写在 <code>inline</code> 下；5.x 主流写法是 <code>standard</code>（声明分片列 + 算法名）+ 顶层 <code>sharding-algorithms</code>（定义算法类型与表达式）。只改配置层级不改策略写法，应用仍会启动失败：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 5.x（Spring Boot starter）：策略与算法分离</span></span><br><span class="line"><span class="attr">spring:</span></span><br><span class="line">  <span class="attr">shardingsphere:</span></span><br><span class="line">    <span class="attr">datasource:</span></span><br><span class="line">      <span class="attr">names:</span> <span class="string">ds0,ds1</span></span><br><span class="line">      <span class="attr">ds0:</span></span><br><span class="line">        <span class="attr">type:</span> <span class="string">com.zaxxer.hikari.HikariDataSource</span></span><br><span class="line">        <span class="attr">driver-class-name:</span> <span class="string">com.mysql.cj.jdbc.Driver</span></span><br><span class="line">        <span class="attr">url:</span> <span class="string">jdbc:mysql://localhost:3306/ss_ds0</span></span><br><span class="line">        <span class="attr">username:</span> <span class="string">root</span></span><br><span class="line">        <span class="attr">password:</span> <span class="string">$&#123;DB_PASSWORD:Root@123&#125;</span></span><br><span class="line">      <span class="attr">ds1:</span></span><br><span class="line">        <span class="attr">type:</span> <span class="string">com.zaxxer.hikari.HikariDataSource</span></span><br><span class="line">        <span class="attr">driver-class-name:</span> <span class="string">com.mysql.cj.jdbc.Driver</span></span><br><span class="line">        <span class="attr">url:</span> <span class="string">jdbc:mysql://localhost:3306/ss_ds1</span></span><br><span class="line">        <span class="attr">username:</span> <span class="string">root</span></span><br><span class="line">        <span class="attr">password:</span> <span class="string">$&#123;DB_PASSWORD:Root@123&#125;</span></span><br><span class="line">    <span class="attr">rules:</span></span><br><span class="line">      <span class="attr">sharding:</span></span><br><span class="line">        <span class="attr">tables:</span></span><br><span class="line">          <span class="attr">t_order:</span></span><br><span class="line">            <span class="attr">actual-data-nodes:</span> <span class="string">ds$-&gt;&#123;0..1&#125;.t_order$-&gt;&#123;0..1&#125;</span></span><br><span class="line">            <span class="attr">table-strategy:</span></span><br><span class="line">              <span class="attr">standard:</span></span><br><span class="line">                <span class="attr">sharding-column:</span> <span class="string">order_id</span></span><br><span class="line">                <span class="attr">sharding-algorithm-name:</span> <span class="string">t-order-inline</span></span><br><span class="line">        <span class="attr">sharding-algorithms:</span></span><br><span class="line">          <span class="attr">t-order-inline:</span></span><br><span class="line">            <span class="attr">type:</span> <span class="string">INLINE</span></span><br><span class="line">            <span class="attr">props:</span></span><br><span class="line">              <span class="attr">algorithm-expression:</span> <span class="string">t_order$-&gt;&#123;order_id</span> <span class="string">%</span> <span class="number">2</span><span class="string">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="3、主键-SPI-接口：ShardingKeyGenerator-→-KeyGenerateAlgorithm"><a href="#3、主键-SPI-接口：ShardingKeyGenerator-→-KeyGenerateAlgorithm" class="headerlink" title="3、主键 SPI 接口：ShardingKeyGenerator → KeyGenerateAlgorithm"></a>3、主键 SPI 接口：ShardingKeyGenerator → KeyGenerateAlgorithm</h3><p>4.x 实现 <code>ShardingKeyGenerator</code>、SPI 文件为 <code>org.apache.shardingsphere.spi.keygen.ShardingKeyGenerator</code>；5.x 改为实现 <code>KeyGenerateAlgorithm</code>，SPI 文件名随小版本变化：</p>
+<table>
+<thead>
+<tr>
+<th align="left">版本</th>
+<th align="left">接口</th>
+<th align="left">SPI 文件名</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">4.x</td>
+<td align="left"><code>ShardingKeyGenerator</code></td>
+<td align="left"><code>org.apache.shardingsphere.spi.keygen.ShardingKeyGenerator</code></td>
+</tr>
+<tr>
+<td align="left">5.3.x</td>
+<td align="left"><code>KeyGenerateAlgorithm</code></td>
+<td align="left"><code>org.apache.shardingsphere.sharding.spi.KeyGenerateAlgorithm</code></td>
+</tr>
+<tr>
+<td align="left">5.5.x</td>
+<td align="left"><code>KeyGenerateAlgorithm</code></td>
+<td align="left"><code>org.apache.shardingsphere.infra.algorithm.keygen.core.KeyGenerateAlgorithm</code></td>
+</tr>
+</tbody></table>
+<p><strong>待核实</strong>：不同小版本包名有差异，请以所用版本 jar &#x2F; 官方文档为准。照 4.x 写法在 5.x 下会报 <code>SPI-00001: No implementation class load from SPI</code>。</p>
+<h3 id="4、依赖坐标与其余变化"><a href="#4、依赖坐标与其余变化" class="headerlink" title="4、依赖坐标与其余变化"></a>4、依赖坐标与其余变化</h3><ul>
+<li><strong>依赖坐标</strong>：5.x starter 为 <code>org.apache.shardingsphere:shardingsphere-jdbc-core-spring-boot-starter</code>，版本如 <code>5.4.x</code> &#x2F; <code>5.5.x</code>；</li>
+<li><strong>新特性</strong>：5.x 引入联邦查询（Federation）、DistSQL（用 SQL 方式治理分片规则）、更完善的可观测性与治理能力；</li>
+<li><strong>配置结构</strong>：5.x 用 <code>spring.shardingsphere.datasource</code> + <code>rules.sharding.tables</code> 显式声明，不再用 4.x 的 <code>spring.shardingsphere.sharding</code> 顶层结构；</li>
+<li><strong>驱动与连接池</strong>：MySQL 8.x 用 <code>com.mysql.cj.jdbc.Driver</code>，推荐 HikariCP。</li>
+</ul>
+<p>扩容迁移方面，可评估 ShardingSphere 的 Scaling &#x2F; 迁移能力，或沿用理论篇的「双写 → 追平 → 切读」节奏，与一致性哈希思路呼应。迁移请以<a target="_blank" rel="noopener" href="https://shardingsphere.apache.org/document/current/cn/overview/">官方文档</a>为准，不要直接照抄 4.x 配置。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「绑定表 &#x3D; 广播表」</strong>——错。绑定表是分片规则一致的主子表，避免笛卡尔积；广播表是每个库都存一份的小字典表，两者目的不同。</li>
+<li><strong>「逻辑表真实存在」</strong>——不。逻辑表只是 SQL 里的逻辑名，实际库表中并不存在，运行时由 ShardingSphere 改写为真实表。</li>
+<li><strong>「Sharding-JDBC 负责主从同步」</strong>——不。它只做读写分离路由，主从数据同步由 MySQL 自身完成；它也不保证强一致，只保证同连接内写后读一致。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>Sharding-JDBC 在应用层屏蔽分片复杂度，通过逻辑表、真实表、数据节点、绑定表把 SQL 路由到多库多表；</li>
+<li>落地三件事：数据分片 + 读写分离 + 事务选型，配合建表 SQL 与启动验证 SQL 即可跑通最小 Demo；</li>
+<li>4.x 配置用于理解原理；2026 年新项目从 5.5.x 起步，配置层级、分片策略写法、主键 SPI 接口均已变化；</li>
+<li>「执行器优化」（4.x）在 5.x 改称「SQL 绑定」，复杂查询优化归入 Federation 引擎；</li>
+<li>跨片查询、深分页、全局 ID、扩容迁移是落地后的主要成本，设计分片键时就要提前规避。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8/" rel="tag"># 分库分表</a>
+              <a href="/tags/ShardingSphere/" rel="tag"># ShardingSphere</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E7%90%86%E8%AE%BA%E7%AF%87%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/" rel="prev" title="分库分表决策路径：从单表瓶颈到拆分代价">
+                  <i class="fa fa-angle-left"></i> 分库分表决策路径：从单表瓶颈到拆分代价
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/07/20/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3Redis-%E9%9B%86%E7%BE%A4%E8%AE%B2%E8%A7%A3/" rel="next" title="从主从到 Cluster：Redis 高可用的三级跳，到底在解决什么问题？">
+                  从主从到 Cluster：Redis 高可用的三级跳，到底在解决什么问题？ <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

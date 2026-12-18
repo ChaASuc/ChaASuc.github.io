@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 520" width="1000" height="520" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#64748b"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="520" fill="#f8fafc"/>
+  <text x="500" y="34" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">HotSpot 垃圾收集器演进全景（JDK 8 → JDK 25）</text>
+
+  <!-- 三个时代分组 -->
+  <rect x="30" y="60" width="290" height="180" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="175" y="86" text-anchor="middle" font-size="15" font-weight="700" fill="#475569">经典分代时代 · JDK 8</text>
+  <g font-size="12.5" fill="#1e293b">
+    <rect x="45" y="100" width="120" height="30" rx="6" fill="#e2e8f0"/><text x="105" y="120" text-anchor="middle">Serial / Serial Old</text>
+    <rect x="175" y="100" width="130" height="30" rx="6" fill="#e2e8f0"/><text x="240" y="120" text-anchor="middle">ParNew</text>
+    <rect x="45" y="138" width="260" height="30" rx="6" fill="#bfdbfe"/><text x="175" y="158" text-anchor="middle" font-weight="600">Parallel Scavenge + Parallel Old（默认）</text>
+    <rect x="45" y="176" width="260" height="30" rx="6" fill="#fecaca"/><text x="175" y="196" text-anchor="middle">CMS（JDK 14 移除）</text>
+  </g>
+
+  <rect x="345" y="60" width="290" height="180" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="490" y="86" text-anchor="middle" font-size="15" font-weight="700" fill="#475569">Region 化时代 · JDK 9 起</text>
+  <g font-size="12.5" fill="#1e293b">
+    <rect x="360" y="110" width="260" height="50" rx="6" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+    <text x="490" y="132" text-anchor="middle" font-size="14" font-weight="700" fill="#1e3a8a">G1（JDK 9 起默认）</text>
+    <text x="490" y="152" text-anchor="middle" fill="#1e40af">逻辑分代 · Region 分区 · 兼顾吞吐与停顿</text>
+    <rect x="360" y="176" width="260" height="42" rx="6" fill="#f1f5f9"/>
+    <text x="490" y="202" text-anchor="middle" fill="#475569">Epsilon（JDK 11，实验性，不回收）</text>
+  </g>
+
+  <rect x="660" y="60" width="310" height="180" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+  <text x="815" y="86" text-anchor="middle" font-size="15" font-weight="700" fill="#475569">低延迟并发时代 · JDK 11 起</text>
+  <g font-size="12.5" fill="#1e293b">
+    <rect x="675" y="100" width="280" height="46" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="815" y="120" text-anchor="middle" font-size="14" font-weight="700" fill="#166534">ZGC</text>
+    <text x="815" y="138" text-anchor="middle" fill="#15803d">毫秒级停顿 · 分代（JDK 21）· 默认模式 JDK 23</text>
+    <rect x="675" y="154" width="280" height="46" rx="6" fill="#dcfce7" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="815" y="174" text-anchor="middle" font-size="14" font-weight="700" fill="#166534">Shenandoah</text>
+    <text x="815" y="192" text-anchor="middle" fill="#15803d">并发整理 · 分代转正（JDK 25, JEP 521，默认仍单代）</text>
+  </g>
+
+  <!-- 演进箭头 -->
+  <line x1="320" y1="150" x2="343" y2="150" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="635" y1="150" x2="658" y2="150" stroke="#64748b" stroke-width="2" marker-end="url(#a)"/>
+
+  <!-- 版本时间线 -->
+  <text x="500" y="285" text-anchor="middle" font-size="15" font-weight="600" fill="#334155">关键版本节点</text>
+  <line x1="70" y1="340" x2="930" y2="340" stroke="#94a3b8" stroke-width="2"/>
+  <g font-size="12" fill="#334155">
+    <circle cx="90" cy="340" r="6" fill="#2563eb"/><text x="90" y="368" text-anchor="middle" font-weight="700">JDK 8</text><text x="90" y="388" text-anchor="middle">Parallel 默认</text>
+    <circle cx="215" cy="340" r="6" fill="#2563eb"/><text x="215" y="368" text-anchor="middle" font-weight="700">JDK 9</text><text x="215" y="388" text-anchor="middle">G1 默认</text>
+    <circle cx="340" cy="340" r="6" fill="#dc2626"/><text x="340" y="368" text-anchor="middle" font-weight="700">JDK 11</text><text x="340" y="388" text-anchor="middle">ZGC 实验</text>
+    <circle cx="465" cy="340" r="6" fill="#dc2626"/><text x="465" y="368" text-anchor="middle" font-weight="700">JDK 14</text><text x="465" y="388" text-anchor="middle">CMS 移除</text>
+    <circle cx="590" cy="340" r="6" fill="#16a34a"/><text x="590" y="368" text-anchor="middle" font-weight="700">JDK 15</text><text x="590" y="388" text-anchor="middle">ZGC 转正</text>
+    <circle cx="715" cy="340" r="6" fill="#16a34a"/><text x="715" y="368" text-anchor="middle" font-weight="700">JDK 21</text><text x="715" y="388" text-anchor="middle">分代 ZGC</text>
+    <circle cx="840" cy="340" r="6" fill="#16a34a"/><text x="840" y="368" text-anchor="middle" font-weight="700">JDK 23 / 25</text><text x="840" y="388" text-anchor="middle">ZGC 分代默认 / Shenandoah 分代转正</text>
+  </g>
+
+  <!-- 选型建议 -->
+  <rect x="70" y="425" width="860" height="70" rx="8" fill="#dbeafe"/>
+  <text x="90" y="450" font-size="13.5" font-weight="700" fill="#1e3a8a">选型速记：</text>
+  <text x="90" y="474" font-size="13" fill="#1e3a8a">默认 / 通用服务 → G1　｜　吞吐优先批处理 → Parallel GC　｜　大堆低延迟 → ZGC / Shenandoah　｜　单核小内存 → Serial　｜　CMS 已是历史</text>
+</svg>

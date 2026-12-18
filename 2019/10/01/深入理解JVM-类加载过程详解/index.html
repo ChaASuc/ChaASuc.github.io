@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化） 面试官问：通过子类访问父类的静态字段，子类会不会被初始化？很多人脱口而出”会”，结果就栽在这道题上。要答对，得先搞清楚一个类到底是怎么进入 JVM（Java Virtual Machine）的。本文把加载 → 验证 → 准备 → 解析 → 初始化五阶段拆开讲透，用一组可验证的用例收口，并补">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化）">
+<meta property="og:url" content="https://chaasuc.github.io/2019/10/01/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E8%BF%87%E7%A8%8B%E8%AF%A6%E8%A7%A3/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化） 面试官问：通过子类访问父类的静态字段，子类会不会被初始化？很多人脱口而出”会”，结果就栽在这道题上。要答对，得先搞清楚一个类到底是怎么进入 JVM（Java Virtual Machine）的。本文把加载 → 验证 → 准备 → 解析 → 初始化五阶段拆开讲透，用一组可验证的用例收口，并补">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2019-10-01T07:00:21.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="类加载">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/10/01/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E8%BF%87%E7%A8%8B%E8%AF%A6%E8%A7%A3/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/10/01/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E8%BF%87%E7%A8%8B%E8%AF%A6%E8%A7%A3/","path":"2019/10/01/深入理解JVM-类加载过程详解/","title":"从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化）"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化） | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E-class-%E5%88%B0-Class-%E5%AF%B9%E8%B1%A1%EF%BC%9A%E4%B8%80%E4%B8%AA%E7%B1%BB%E8%BF%9B%E5%85%A5-JVM-%E7%9A%84-5-%E6%AC%A1%E8%9C%95%E5%8F%98%EF%BC%88%E5%90%AB-JDK-9-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8%E5%8F%98%E5%8C%96%EF%BC%89"><span class="nav-number">1.</span> <span class="nav-text">从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化）</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E4%BB%8E%E7%BC%96%E7%A0%81%E5%AE%8C%E6%88%90%E5%88%B0%E6%9C%80%E7%BB%88%E6%89%A7%E8%A1%8C"><span class="nav-number">1.1.</span> <span class="nav-text">一、从编码完成到最终执行</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E7%B1%BB%E5%8A%A0%E8%BD%BD%E4%BA%94%E9%98%B6%E6%AE%B5%E5%85%A8%E6%99%AF"><span class="nav-number">1.2.</span> <span class="nav-text">二、类加载五阶段全景</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E5%8A%A0%E8%BD%BD%EF%BC%88Loading%EF%BC%89"><span class="nav-number">1.2.1.</span> <span class="nav-text">2.1 加载（Loading）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8%E4%B8%8E%E5%8F%8C%E4%BA%B2%E5%A7%94%E6%B4%BE"><span class="nav-number">1.2.2.</span> <span class="nav-text">2.2 类加载器与双亲委派</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E9%AA%8C%E8%AF%81%EF%BC%88Verification%EF%BC%89"><span class="nav-number">1.2.3.</span> <span class="nav-text">2.3 验证（Verification）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-4-%E5%87%86%E5%A4%87%EF%BC%88Preparation%EF%BC%89"><span class="nav-number">1.2.4.</span> <span class="nav-text">2.4 准备（Preparation）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-5-%E8%A7%A3%E6%9E%90%EF%BC%88Resolution%EF%BC%89"><span class="nav-number">1.2.5.</span> <span class="nav-text">2.5 解析（Resolution）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-6-%E5%88%9D%E5%A7%8B%E5%8C%96%EF%BC%88Initialization%EF%BC%89"><span class="nav-number">1.2.6.</span> <span class="nav-text">2.6 初始化（Initialization）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%AE%9E%E6%88%98%E9%AA%8C%E8%AF%81%EF%BC%9A%E4%B8%BB%E5%8A%A8%E5%BC%95%E7%94%A8%E4%B8%8E%E8%A2%AB%E5%8A%A8%E5%BC%95%E7%94%A8"><span class="nav-number">1.3.</span> <span class="nav-text">三、实战验证：主动引用与被动引用</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E7%B1%BB%E5%8D%B8%E8%BD%BD%EF%BC%9A%E7%B1%BB%E4%BB%80%E4%B9%88%E6%97%B6%E5%80%99%E7%A6%BB%E5%BC%80-JVM"><span class="nav-number">1.4.</span> <span class="nav-text">四、类卸载：类什么时候离开 JVM</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81JDK-8-%E2%86%92-JDK-27-%E6%BC%94%E8%BF%9B%E4%B8%8E%E8%A7%82%E6%B5%8B%E6%89%8B%E6%AE%B5%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.5.</span> <span class="nav-text">五、JDK 8 → JDK 27 演进与观测手段（截至 2026-11）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/10/01/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E8%BF%87%E7%A8%8B%E8%AF%A6%E8%A7%A3/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化） | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化）
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-10-01 15:00:21" itemprop="dateCreated datePublished" datetime="2019-10-01T15:00:21+08:00">2019-10-01</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/JVM/" itemprop="url" rel="index"><span itemprop="name">JVM</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>9 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从-class-到-Class-对象：一个类进入-JVM-的-5-次蜕变（含-JDK-9-类加载器变化）"><a href="#从-class-到-Class-对象：一个类进入-JVM-的-5-次蜕变（含-JDK-9-类加载器变化）" class="headerlink" title="从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化）"></a>从 .class 到 Class 对象：一个类进入 JVM 的 5 次蜕变（含 JDK 9+ 类加载器变化）</h1><blockquote>
+<p>面试官问：通过子类访问父类的静态字段，子类会不会被初始化？很多人脱口而出”会”，结果就栽在这道题上。要答对，得先搞清楚一个类到底是怎么进入 JVM（Java Virtual Machine）的。本文把<strong>加载 → 验证 → 准备 → 解析 → 初始化</strong>五阶段拆开讲透，用一组可验证的用例收口，并补上截至 2026-11 的类加载器演进。</p>
+</blockquote>
+<span id="more"></span>
+
+<blockquote>
+<p>想系统学习 JVM，《深入理解 Java 虚拟机》（周志明 著）这本”圣经”是必不可少的。我也是读者之一，这本书看一遍后有不少地方不懂，也不敢装懂，于是打算写几篇 JVM 博客巩固知识，也希望大家指出我的错误和不足。本文覆盖 <strong>JDK 8 → JDK 27（2026-09）</strong> 的类加载器与日志参数变化，与 2019 年的旧版内容已拉开差距。</p>
+</blockquote>
+<h2 id="一、从编码完成到最终执行"><a href="#一、从编码完成到最终执行" class="headerlink" title="一、从编码完成到最终执行"></a>一、从编码完成到最终执行</h2><ul>
+<li><strong>编译</strong>：Java 源文件通过 <code>javac</code> 命令编译生成字节码，也就是 <code>.class</code> 文件。</li>
+<li><strong>运行</strong>：<code>.class</code> 文件交给 JVM 进行<strong>类加载</strong>，到最后执行。</li>
+</ul>
+<p>类从被加载到卸载，完整生命周期是：<strong>加载（Loading）→ 连接（Linking：验证、准备、解析）→ 初始化（Initialization）→ 使用（Using）→ 卸载（Unloading）</strong>。本文聚焦前四个阶段中的加载与连接、初始化，”卸载”在第四章单独讲。</p>
+<h2 id="二、类加载五阶段全景"><a href="#二、类加载五阶段全景" class="headerlink" title="二、类加载五阶段全景"></a>二、类加载五阶段全景</h2><p>类加载，就是 JVM 把 <code>.class</code> 文件中的类信息加载进内存，进行验证、准备、解析，并生成对应 <code>Class</code> 对象的过程。JVM <strong>按需加载类</strong>；<strong>初始化有且仅有一次</strong>，并由 JVM 保证线程安全；但<strong>类被加载不等于被初始化</strong>（见第三章的被动引用）。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;.class 字节流&quot;] --&gt; B[&quot;加载 Loading&lt;br/&gt;堆中 Class 对象 + 方法区运行时结构&quot;]
+    subgraph LINK[&quot;链接阶段 Linking&quot;]
+        direction LR
+        B --&gt; C[&quot;验证 Verification&quot;]
+        C --&gt; D[&quot;准备 Preparation&lt;br/&gt;静态变量赋零值&quot;]
+        D --&gt; E[&quot;解析 Resolution&lt;br/&gt;符号引用 → 直接引用&quot;]
+    end
+    E --&gt; F[&quot;初始化 Initialization&lt;br/&gt;clinit 赋真值&quot;]
+    F -.-&gt;|&quot;为运行时绑定，可延迟到初始化之后&quot;| E
+    classDef focus fill:#fef3c7,stroke:#f59e0b,color:#92400e
+    class B,F focus</code></pre>
+
+<blockquote>
+<p>五阶段的顺序除<strong>解析</strong>外是固定的，但<strong>不是连续的</strong>——这些阶段通常互相交叉、混合进行，往往在一个阶段执行过程中调用或激活另一个阶段。解析可以在初始化阶段之后才开始，这是为了支持 Java 的<strong>运行时绑定</strong>（例如多态）：先把符号引用放着，等真正要用时再绑定具体实现，否则编译期就得定死目标，多态就无从谈起。</p>
+</blockquote>
+<p><strong>五阶段速查表</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>核心动作</th>
+<th>内存位置</th>
+<th>可否多次</th>
+<th>规范依据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>加载 Loading</td>
+<td>取字节流 → 转成方法区运行时结构 → 生成 Class 对象</td>
+<td>方法区 + <strong>Java 堆</strong></td>
+<td>同一加载器下只加载一次</td>
+<td>JVMS §5.3</td>
+</tr>
+<tr>
+<td>验证 Verification</td>
+<td>文件格式 &#x2F; 元数据 &#x2F; 字节码 &#x2F; 符号引用四重校验</td>
+<td>方法区</td>
+<td>一次</td>
+<td>JVMS §5.4.1</td>
+</tr>
+<tr>
+<td>准备 Preparation</td>
+<td>静态变量分配内存并赋<strong>零值</strong></td>
+<td>规范属方法区；HotSpot 7+ 在<strong>堆</strong></td>
+<td>一次</td>
+<td>JVMS §5.4.2</td>
+</tr>
+<tr>
+<td>解析 Resolution</td>
+<td>符号引用 → 直接引用</td>
+<td>运行时常量池</td>
+<td>可延迟、可多次</td>
+<td>JVMS §5.4.3</td>
+</tr>
+<tr>
+<td>初始化 Initialization</td>
+<td>执行 <code>&lt;clinit&gt;()</code>，赋予程序员定义的真值</td>
+<td>堆中静态变量</td>
+<td><strong>有且仅有一次</strong></td>
+<td>JVMS §5.5</td>
+</tr>
+</tbody></table>
+<h3 id="2-1-加载（Loading）"><a href="#2-1-加载（Loading）" class="headerlink" title="2.1 加载（Loading）"></a>2.1 加载（Loading）</h3><p>加载阶段做三件事：</p>
+<ol>
+<li>通过类的<strong>全限定名</strong>获取定义此类的二进制字节流；</li>
+<li>将字节流代表的<strong>静态存储结构</strong>转化为<strong>方法区的运行时数据结构</strong>；</li>
+<li>在 <strong>Java 堆</strong>中生成一个代表该类的 <code>java.lang.Class</code> 对象，作为访问方法区数据的入口（字段、方法名、常量池等都从这里访问）。</li>
+</ol>
+<p>这里有个面试高频区分点：**<code>Class</code> 对象是普通 Java 对象，存放在 Java 堆；元空间（JDK 8+）只保存类的元数据**。两者一个在堆、一个在本地内存，别混为一谈。</p>
+<p>类的全限定名获取字节流的来源并不固定，常见来源有：</p>
+<ol>
+<li>本地磁盘；</li>
+<li>网络下载；</li>
+<li>jar、war 包；</li>
+<li>从数据库中读取（少见）；</li>
+<li>将 Java 源文件动态编译成 class 文件（典型如动态代理、JSP 转 servlet）。</li>
+</ol>
+<h3 id="2-2-类加载器与双亲委派"><a href="#2-2-类加载器与双亲委派" class="headerlink" title="2.2 类加载器与双亲委派"></a>2.2 类加载器与双亲委派</h3><p>加载阶段由<strong>类加载器（ClassLoader）</strong>完成。JDK 8 经典模型有四类：启动类加载器（Bootstrap）、扩展类加载器（Extension）、应用 &#x2F; 系统类加载器（Application &#x2F; System）、用户自定义加载器。截至 2026-11，JDK 9 起扩展类加载器已被<strong>平台类加载器（Platform ClassLoader）</strong>取代，<code>rt.jar</code> 被移除，启动类加载器在 Java 层有了访问入口。</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>JDK 8</th>
+<th>JDK 9+</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>顶层加载器</td>
+<td>启动类加载器 Bootstrap（C++ 实现，加载 <code>rt.jar</code>）</td>
+<td>启动类加载器 Boot（JVM 内置 + Java 层 <code>ClassLoaders$BootClassLoader</code> 表示）</td>
+</tr>
+<tr>
+<td>第二层</td>
+<td>扩展类加载器 Extension（加载 <code>lib/ext</code>）</td>
+<td><strong>平台类加载器 Platform</strong>（加载 <code>java.sql</code> 等未被 Boot 定义的 JDK 模块）</td>
+</tr>
+<tr>
+<td>第三层</td>
+<td>应用类加载器 Application（加载 classpath）</td>
+<td>应用类加载器 App（加载 classpath &#x2F; 模块路径）</td>
+</tr>
+<tr>
+<td><code>getClassLoader()</code> 取启动加载器</td>
+<td>返回 <code>null</code></td>
+<td>仍返回 <code>null</code>（兼容）</td>
+</tr>
+<tr>
+<td>扩展参数</td>
+<td><code>-Djava.ext.dirs</code> 有效</td>
+<td><code>-Djava.ext.dirs</code> <strong>静默失效</strong>（真实踩坑点）</td>
+</tr>
+<tr>
+<td>委派逻辑</td>
+<td>先查缓存 → 委托父 → 父失败才 <code>findClass</code></td>
+<td>先判断类归属哪个系统模块，若能找到则<strong>优先委派给负责该模块的加载器</strong></td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">flowchart TB
+    subgraph JDK8[&quot;JDK 8 经典模型&quot;]
+        direction TB
+        B8[&quot;启动类加载器 Bootstrap&lt;br/&gt;加载 rt.jar 核心类&quot;] --&gt; E8[&quot;扩展类加载器 Extension&lt;br/&gt;加载 lib/ext&quot;] --&gt; A8[&quot;应用类加载器 Application&lt;br/&gt;加载 classpath&quot;] --&gt; C8[&quot;自定义加载器 Custom&quot;]
+    end
+    subgraph JDK9[&quot;JDK 9+ 模块化模型&quot;]
+        direction TB
+        B9[&quot;启动类加载器 Boot&lt;br/&gt;加载 java.base&quot;] --&gt; P9[&quot;平台类加载器 Platform&lt;br/&gt;加载 java.sql 等模块&quot;] --&gt; A9[&quot;应用类加载器 App&lt;br/&gt;加载 classpath / 模块路径&quot;] --&gt; C9[&quot;自定义加载器 Custom&quot;]
+    end
+    E8 -.-&gt;|&quot;不是简单改名&quot;| P9</code></pre>
+
+<blockquote>
+<p><strong>双亲委派为什么这样设计？</strong> 核心是<strong>类型安全</strong>：同一个类若被不同加载器定义，会产生不同的 <code>Class</code> 对象，相互转型时抛 <code>ClassCastException</code>。委派把”定义权”收敛到最上层，保证核心类（如 <code>java.lang.String</code>）在全 JVM 只有一份。代价是上层加载器”看不见”下层的类，这正是 JDBC &#x2F; SPI 必须反向委托的原因（本系列后续文章展开）。</p>
+</blockquote>
+<p>补充两个易错细节：</p>
+<ul>
+<li>JDK 9 后<strong>启动类加载器仍内置于 JVM</strong>，Java 层只是用 <code>ClassLoaders$BootClassLoader</code> 表示，因此 <code>String.class.getClassLoader()</code> 依旧返回 <code>null</code>，拿不到它的实例。</li>
+<li>JDK 9+ 新增了 <code>loadClass(Module module, String name)</code> 与 <code>findClass(String moduleName, String name)</code> 两个模块专用重载，其中前者<strong>不委派父加载器</strong>——这是与传统委派模型的关键差异。文中给出的经典 <code>loadClass(String, boolean)</code> 模板在 JDK 8 &#x2F; 17 &#x2F; 21 &#x2F; 25 中主体逻辑一致（已按 JDK 17u 源码核对），但模块化场景不能只看这段代码。</li>
+</ul>
+<h3 id="2-3-验证（Verification）"><a href="#2-3-验证（Verification）" class="headerlink" title="2.3 验证（Verification）"></a>2.3 验证（Verification）</h3><p>验证是为了保证加载进来的字节流<strong>符合虚拟机规范</strong>，不会造成安全错误。包含四种检验：</p>
+<ol>
+<li><strong>文件格式验证</strong>：常量池中是否有不被支持的常量？指向常量的索引是否指向不存在或类型不符的常量？——保证字节流能正确解析并存储于方法区。</li>
+<li><strong>元数据验证</strong>：该类是否继承了被 <code>final</code> 修饰的类？字段、方法是否与父类冲突？——保证不存在不符合 Java 语言规范的元数据。</li>
+<li><strong>字节码验证</strong>：方法体的类型转换是否有效（子类对象可赋给父类，反之报错）？任意时刻操作数栈的指令类型与代码序列是否配合（如栈中是 int，却用 long 类型载入本地变量表）？——通过数据流和控制流分析，确定方法体语义合法。</li>
+<li><strong>符号引用验证</strong>：通过全限定名能否找到对应的类？符号引用的访问性（private&#x2F;public 等）是否可被当前类访问？——确保解析动作能正常执行。</li>
+</ol>
+<p>字节码是外部输入，必须先验证再使用——这道关卡是 JVM 安全模型的基石，缺了它，一个 malicious class 文件就能让整个进程崩溃。</p>
+<h3 id="2-4-准备（Preparation）"><a href="#2-4-准备（Preparation）" class="headerlink" title="2.4 准备（Preparation）"></a>2.4 准备（Preparation）</h3><p>为类的<strong>静态变量</strong>分配内存并<strong>初始化为默认值</strong>。这些变量在 JVM 规范上属于方法区这一逻辑概念；在 HotSpot 中，<strong>JDK 7 起静态变量随 <code>Class</code> 对象存放在 Java 堆</strong>，JDK 8+ 元空间仅保存类元数据与运行时常量池。</p>
+<p>注意点：</p>
+<ol>
+<li>只针对类变量（被 <code>static</code> 修饰），不包括实例变量——实例变量在对象实例化时随对象一起分配在 Java 堆中。</li>
+<li>初始值通常是数据类型的零值（引用类型为 null）。特殊情况：被 <code>static final</code> 修饰且为<strong>编译期常量</strong>（带 <code>ConstantValue</code> 属性）的字段，准备阶段直接赋给定值；若初始值依赖运行时计算（如 <code>new Random().nextInt()</code>），则仍在初始化阶段赋值。</li>
+</ol>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">static</span> <span class="type">int</span> <span class="variable">value</span> <span class="operator">=</span> <span class="number">123</span>;          <span class="comment">// 准备阶段 value = 0，而不是 123</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">int</span> <span class="variable">VALUE</span> <span class="operator">=</span> <span class="number">123</span>;    <span class="comment">// 编译期常量，准备阶段 VALUE = 123</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">int</span> <span class="variable">RANDOM</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Random</span>().nextInt(); <span class="comment">// 非编译期常量，准备阶段仍为 0</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>为什么要先赋零值？因为后续字段引用需要一个确定初值，复杂赋值统一留给 <code>&lt;clinit&gt;()</code> 完成——这样既保证内存安全，又让初始化逻辑集中可控。</p>
+</blockquote>
+<h3 id="2-5-解析（Resolution）"><a href="#2-5-解析（Resolution）" class="headerlink" title="2.5 解析（Resolution）"></a>2.5 解析（Resolution）</h3><p>解析是虚拟机将常量池内的<strong>符号引用（Symbolic References）</strong>替换为<strong>直接引用（Direct References）</strong>的过程。</p>
+<ul>
+<li><strong>符号引用</strong>：以一组符号描述所引用的目标，可以是任何形式的字面量，只要使用时能无歧义地定位到目标即可，与虚拟机内存布局无关。</li>
+<li><strong>直接引用</strong>：可以直接指向目标的指针、相对偏移量，或能间接定位到目标的句柄，与虚拟机内存布局相关。</li>
+</ul>
+<p>解析可以延迟到初始化之后，正是为了支撑运行时绑定与多态。</p>
+<h3 id="2-6-初始化（Initialization）"><a href="#2-6-初始化（Initialization）" class="headerlink" title="2.6 初始化（Initialization）"></a>2.6 初始化（Initialization）</h3><p>初始化是为类的静态变量赋予<strong>真正</strong>的初始值。与准备阶段的差别：准备阶段变量已被赋过系统要求的<strong>默认值</strong>；初始化阶段则根据程序员的主观计划去初始化类变量和其他资源。</p>
+<p><code>&lt;clinit&gt;()</code> 方法由编译器自动收集类中所有类变量的赋值动作和静态语句块（static 块）中的语句合并产生，收集顺序由语句在源文件中的出现顺序决定。JVM 用<strong>初始化锁</strong>保证多线程并发初始化时 <code>&lt;clinit&gt;()</code> 只执行一次。</p>
+<p>初始化触发分<strong>主动引用</strong>与<strong>被动引用</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>类别</th>
+<th>触发条件</th>
+<th>示例代码</th>
+<th>是否初始化子类</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>主动</td>
+<td>创建类的实例</td>
+<td><code>new SuperClass()</code></td>
+<td>是（自身）</td>
+</tr>
+<tr>
+<td>主动</td>
+<td>访问非 final 静态变量</td>
+<td><code>SuperClass.value</code></td>
+<td>是（自身）</td>
+</tr>
+<tr>
+<td>主动</td>
+<td>访问静态方法</td>
+<td><code>SuperClass.method()</code></td>
+<td>是（自身）</td>
+</tr>
+<tr>
+<td>主动</td>
+<td>反射调用</td>
+<td><code>Class.forName(&quot;...&quot;)</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td>主动</td>
+<td>初始化子类时父类先初始化</td>
+<td><code>new ExtendClass()</code></td>
+<td>父类先于子类，是</td>
+</tr>
+<tr>
+<td>主动</td>
+<td>含 <code>main()</code> 的启动类</td>
+<td><code>java MainClass</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td>主动（JDK 7+）</td>
+<td><code>MethodHandle</code> 反射</td>
+<td><code>lookup.findStatic(...)</code></td>
+<td>是</td>
+</tr>
+<tr>
+<td>被动</td>
+<td>子类访问父类静态字段</td>
+<td><code>ExtendClass.value</code>（<code>value</code> 定义在父类）</td>
+<td><strong>否</strong>，只有父类初始化</td>
+</tr>
+<tr>
+<td>被动</td>
+<td>通过数组定义引用类</td>
+<td><code>new SuperClass[10]</code></td>
+<td>否</td>
+</tr>
+<tr>
+<td>被动</td>
+<td>访问编译期常量</td>
+<td><code>SuperClass.VALUE</code></td>
+<td>否</td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">flowchart TD
+    ROOT[&quot;以何种方式访问类?&quot;] --&gt; ACTIVE[&quot;主动引用：会触发初始化&quot;]
+    ROOT --&gt; PASSIVE[&quot;被动引用：不触发初始化&quot;]
+    ACTIVE --&gt; A1[&quot;new 实例&quot;]
+    ACTIVE --&gt; A2[&quot;访问非 final 静态变量 / 方法&quot;]
+    ACTIVE --&gt; A3[&quot;反射 Class.forName()&quot;]
+    ACTIVE --&gt; A4[&quot;初始化子类时父类先初始化&quot;]
+    ACTIVE --&gt; A5[&quot;含 main 的启动类 / MethodHandle&quot;]
+    PASSIVE --&gt; P1[&quot;子类访问父类静态字段&lt;br/&gt;只有父类初始化&quot;]
+    PASSIVE --&gt; P2[&quot;通过数组定义引用类&quot;]
+    PASSIVE --&gt; P3[&quot;访问编译期常量 final static&quot;]</code></pre>
+
+<h2 id="三、实战验证：主动引用与被动引用"><a href="#三、实战验证：主动引用与被动引用" class="headerlink" title="三、实战验证：主动引用与被动引用"></a>三、实战验证：主动引用与被动引用</h2><p>先猜输出：<code>System.out.println(ExtendClass.value)</code> 到底会不会打印 <code>ExtendClass init</code>？</p>
+<p><strong>反转真相</strong>：不会。<code>value</code> 定义在父类 <code>SuperClass</code>，通过子类访问父类静态字段属于<strong>被动引用</strong>——只有父类被初始化，子类不初始化。很多人以为”访问 <code>ExtendClass.value</code> 就是主动引用 <code>ExtendClass</code>“，这是本题最大的坑。</p>
+<p>而如果换成 <code>new ExtendClass()</code>，则是<strong>主动引用</strong>：初始化子类时，父类会<strong>先于</strong>子类初始化，输出顺序是 <code>SuperClass init</code> → <code>ExtendClass init</code>。</p>
+<blockquote>
+<p>测试要点：必须用 <code>System.out.println(&quot;*******主动引用 X*******&quot;)</code> 分隔每个用例，<strong>一个一个测试</strong>，不要全部一起跑——因为类<strong>初始化有且仅有一次</strong>，全部运行会互相干扰，导致结果难以理解。</p>
+</blockquote>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">package</span> cn.deschen.jvm.gc;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">MainClass</span> &#123;</span><br><span class="line">    <span class="keyword">static</span> &#123; System.out.println(<span class="string">&quot;MainClass init&quot;</span>); &#125;</span><br><span class="line">    <span class="type">public</span> <span class="title function_">MainClass</span><span class="params">()</span> &#123; System.out.println(<span class="string">&quot;MainClass 构造&quot;</span>); &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">void</span> <span class="title function_">main</span><span class="params">(String[] args)</span> <span class="keyword">throws</span> ClassNotFoundException &#123;</span><br><span class="line">        <span class="comment">// ——主动引用（逐个取消注释测试）——</span></span><br><span class="line">        <span class="comment">// System.out.println(&quot;===主动引用1：创建实例===&quot;);</span></span><br><span class="line">        <span class="comment">// new SuperClass();</span></span><br><span class="line">        <span class="comment">// System.out.println(&quot;===主动引用2：访问静态变量===&quot;);</span></span><br><span class="line">        <span class="comment">// System.out.println(SuperClass.value);</span></span><br><span class="line">        <span class="comment">// System.out.println(&quot;===主动引用3：访问静态方法===&quot;);</span></span><br><span class="line">        <span class="comment">// SuperClass.method();</span></span><br><span class="line">        <span class="comment">// System.out.println(&quot;===主动引用4：反射===&quot;);</span></span><br><span class="line">        <span class="comment">// Class.forName(&quot;cn.deschen.jvm.gc.ExtendClass&quot;);</span></span><br><span class="line">        <span class="comment">// System.out.println(&quot;===主动引用5：创建子类实例，父类先于子类初始化===&quot;);</span></span><br><span class="line">        <span class="comment">// new ExtendClass();</span></span><br><span class="line"></span><br><span class="line">        <span class="comment">// ——被动引用（逐个取消注释测试）——</span></span><br><span class="line">        <span class="comment">// System.out.println(&quot;===被动引用1：子类访问父类静态字段，子类不初始化===&quot;);</span></span><br><span class="line">        <span class="comment">// System.out.println(ExtendClass.value);   // 只有 SuperClass 初始化</span></span><br><span class="line">        <span class="comment">// System.out.println(&quot;===被动引用2：数组定义，不初始化===&quot;);</span></span><br><span class="line">        <span class="comment">// SuperClass[] arr = new SuperClass[10];</span></span><br><span class="line">        <span class="comment">// System.out.println(&quot;===被动引用3：访问编译期常量，不初始化===&quot;);</span></span><br><span class="line">        <span class="comment">// System.out.println(SuperClass.VALUE);</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">SuperClass</span> &#123;</span><br><span class="line">    <span class="keyword">static</span> &#123; System.out.println(<span class="string">&quot;SuperClass init&quot;</span>); &#125;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">int</span> <span class="variable">value</span> <span class="operator">=</span> <span class="number">123</span>;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">int</span> <span class="variable">VALUE</span> <span class="operator">=</span> <span class="number">456</span>;</span><br><span class="line">    <span class="type">public</span> <span class="title function_">SuperClass</span><span class="params">()</span> &#123; System.out.println(<span class="string">&quot;SuperClass 构造&quot;</span>); &#125;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">void</span> <span class="title function_">method</span><span class="params">()</span> &#123; System.out.println(<span class="string">&quot;SuperClass static method&quot;</span>); &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">ExtendClass</span> <span class="keyword">extends</span> <span class="title class_">SuperClass</span> &#123;</span><br><span class="line">    <span class="keyword">static</span> &#123; System.out.println(<span class="string">&quot;ExtendClass init&quot;</span>); &#125;</span><br><span class="line">    <span class="type">public</span> <span class="title function_">ExtendClass</span><span class="params">()</span> &#123; System.out.println(<span class="string">&quot;ExtendClass 构造&quot;</span>); &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>运行前自测</strong>：用 <code>-verbose:class</code> 观察类的加载路径，或先打印 <code>SuperClass.class.getClassLoader()</code> 确认类来自预期位置。</p>
+<p><strong>两个高频实战坑</strong>：</p>
+<ol>
+<li>**<code>Class.forName()</code> vs <code>ClassLoader.loadClass()</code>**：前者默认触发初始化（<code>Class.forName(name, true, loader)</code> 的 <code>initialize=true</code>），后者只加载不初始化。很多框架正是靠 <code>loadClass</code> 先装载、再按需初始化来做懒加载。</li>
+<li><strong>编译期常量被内联</strong>：访问 <code>SuperClass.VALUE</code> 时，编译器会把常量值直接内联进调用方的 class 文件。因此<strong>只改常量的值而不重新编译依赖方，依赖方拿到的仍是旧值</strong>——这是”改了配置常量却不生效”的经典事故。</li>
+</ol>
+<h2 id="四、类卸载：类什么时候离开-JVM"><a href="#四、类卸载：类什么时候离开-JVM" class="headerlink" title="四、类卸载：类什么时候离开 JVM"></a>四、类卸载：类什么时候离开 JVM</h2><p>类不是加载进来就永远赖着不走。满足以下<strong>三个条件</strong>时，类才可能被卸载：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    C1[&quot;该类所有实例已回收&quot;] --&gt; COND&#123;&quot;三个条件&lt;br/&gt;同时满足?&quot;&#125;
+    C2[&quot;加载它的 ClassLoader 已回收&quot;] --&gt; COND
+    C3[&quot;Class 对象无任何引用&quot;] --&gt; COND
+    COND --&gt;|&quot;是&quot;| GC[&quot;下一次 GC / 并发周期&lt;br/&gt;卸载元空间中的元数据&quot;]
+    COND --&gt;|&quot;否&quot;| KEEP[&quot;类信息继续驻留&quot;]
+    classDef focus fill:#fef3c7,stroke:#f59e0b,color:#92400e
+    class COND focus</code></pre>
+
+<p>注意三条件必须<strong>同时</strong>满足，且卸载要等下一次 GC（Full GC 或并发周期）才真正发生。这也解释了为什么<strong>动态代理 &#x2F; CGLib 无限生成类 + ClassLoader 泄漏</strong>会导致元空间 OOM：类既然卸不掉，元数据就一直堆在本地内存里。</p>
+<p><strong>实战诊断</strong>：<code>jcmd &lt;pid&gt; GC.class_histogram</code> 看类实例分布，<code>-Xlog:class+unload=info</code>（JDK 9+）观察卸载日志；用 <code>jcmd &lt;pid&gt; VM.classloaders</code> 查看加载器树（命令可用性按目标 JDK 核实）。</p>
+<h2 id="五、JDK-8-→-JDK-27-演进与观测手段（截至-2026-11）"><a href="#五、JDK-8-→-JDK-27-演进与观测手段（截至-2026-11）" class="headerlink" title="五、JDK 8 → JDK 27 演进与观测手段（截至 2026-11）"></a>五、JDK 8 → JDK 27 演进与观测手段（截至 2026-11）</h2><pre><code class="highlight mermaid">timeline
+    title 类加载机制演进（截至 2026-11）
+    JDK 8 : rt.jar / ExtLoader : 经典三层委派模型
+    JDK 9 : JPMS 模块化 : jmods 取代 rt.jar : ExtLoader 改为 PlatformLoader
+    JDK 11 : JEP 220 运行时镜像布局 : 启动类仍有 Java 层访问入口
+    JDK 17 : loadClass 模板按 17u 源码核对 : 模块专用重载不委派父
+    JDK 21 : 虚拟线程正式（JEP 444）
+    JDK 25 : LTS : 分代 Shenandoah 产品化（JEP 521）
+    JDK 27 : 截至 2026-11 最新版本（2026-09 发布）</code></pre>
+
+<p>日志参数也随版本演进：<code>-XX:+TraceClassLoading</code> 在 JDK 9+ 被 <code>-Xlog:class+load=info</code> 取代（旧的 <code>PrintGCDetails</code> 等也一并并入统一日志框架）。排查类加载问题时，优先用新参数。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“通过子类访问父类静态字段会初始化子类”——错。</strong> 这属于被动引用，只有父类被初始化，子类不初始化。本文第三章专门用用例验证。</li>
+<li><strong>“静态变量在元空间”——错。</strong> 规范上属方法区；HotSpot 自 JDK 7 起随 Class 对象存放在 <strong>Java 堆</strong>，元空间只存类元数据与运行时常量池。</li>
+<li><strong>“<code>final</code> 字段都在准备阶段赋值”——不全对。</strong> 只有带 <code>ConstantValue</code> 属性的<strong>编译期常量</strong>才在准备阶段赋值；运行期才能定值的 <code>final</code> 字段仍在初始化阶段赋值。</li>
+<li><strong>“JDK 9 后扩展类加载器只是改了个名”——错。</strong> 平台类加载器加载的是未被 Boot 定义的其他 JDK 模块（如 <code>java.sql</code>）；<code>-Djava.ext.dirs</code> 在 JDK 9+ 静默失效，不是简单改名。</li>
+<li><strong>“类被加载 &#x3D; 被初始化”——错。</strong> 按需加载之后，只有主动引用才触发初始化；被动引用场景下类可能加载而不初始化。</li>
+<li><strong>“初始化多次执行”——不会。</strong> 同一加载器下初始化有且仅有一次，JVM 用初始化锁保证线程安全。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>类加载五阶段：<strong>加载 → 验证 → 准备 → 解析 → 初始化</strong>，除解析外顺序固定，但常交叉进行；解析可延迟以支撑运行时绑定。</li>
+<li>加载阶段在<strong>堆中生成 Class 对象</strong>，方法区 &#x2F; 元空间存类元数据；静态变量自 JDK 7 起随 Class 对象在堆中。</li>
+<li>准备阶段赋默认值（编译期常量除外），初始化阶段由 <code>&lt;clinit&gt;()</code> 赋程序员定义的真值，且有且仅有一次、线程安全。</li>
+<li>初始化触发分主动引用（7 种）和被动引用（3 种），”子类访问父类静态字段”是最高频的易错场景。</li>
+<li>版本是绕不开的坐标系：JDK 9 起扩展类加载器变为平台类加载器、日志参数并入 <code>-Xlog</code>；类需满足三条件且经一次 GC 才可被卸载。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/%E7%B1%BB%E5%8A%A0%E8%BD%BD/" rel="tag"># 类加载</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/08/01/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3Redis-%E9%9B%86%E7%BE%A4%E9%83%A8%E7%BD%B2/" rel="prev" title="Redis Cluster 扩缩容实战：六节点从搭建到增删，一次跑通（附踩坑清单）">
+                  <i class="fa fa-angle-left"></i> Redis Cluster 扩缩容实战：六节点从搭建到增删，一次跑通（附踩坑清单）
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/10/11/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E5%9B%9B%E7%A7%8D%E5%9E%83%E5%9C%BE%E6%94%B6%E9%9B%86%E7%AE%97%E6%B3%95/" rel="next" title="JVM 四种 GC 算法：每一步都在补前一步的坑（附 JDK 8→27 演进图）">
+                  JVM 四种 GC 算法：每一步都在补前一步的坑（附 JDK 8→27 演进图） <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化发版 &#x2F; 缩容时 Pod 被终止，后台异步任务丢了；或者 Pod 卡在 Terminating 约 30 秒才消失。设了 terminationGracePeriodSeconds 不代表任务不丢：实测里优雅期从 30 秒改成 10 秒，400 个任务立刻丢 140 个；加了 12 秒的 preStop，又多丢 40">
+<meta property="og:type" content="article">
+<meta property="og:title" content="优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/K8s%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E4%BC%98%E9%9B%85%E5%81%9C%E6%9C%BA%E4%B8%A2%E4%BB%BB%E5%8A%A1/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化发版 &#x2F; 缩容时 Pod 被终止，后台异步任务丢了；或者 Pod 卡在 Terminating 约 30 秒才消失。设了 terminationGracePeriodSeconds 不代表任务不丢：实测里优雅期从 30 秒改成 10 秒，400 个任务立刻丢 140 个；加了 12 秒的 preStop，又多丢 40">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="SIGTERM">
+<meta property="article:tag" content="优雅停机">
+<meta property="article:tag" content="Kubernetes">
+<meta property="article:tag" content="terminationGracePeriodSeconds">
+<meta property="article:tag" content="preStop">
+<meta property="article:tag" content="Pod 终止">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/K8s%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E4%BC%98%E9%9B%85%E5%81%9C%E6%9C%BA%E4%B8%A2%E4%BB%BB%E5%8A%A1/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/K8s%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E4%BC%98%E9%9B%85%E5%81%9C%E6%9C%BA%E4%B8%A2%E4%BB%BB%E5%8A%A1/","path":"2026/11/24/K8s故障排查-优雅停机丢任务/","title":"优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BC%98%E9%9B%85%E6%9C%9F-30-%E7%A7%92%E4%B8%A2-0%E3%80%8110-%E7%A7%92%E4%B8%A2-140%EF%BC%9AK8s-%E5%81%9C%E6%9C%BA%E4%BB%BB%E5%8A%A1%E4%B8%A2%E5%A4%B1%E7%9A%84%E9%87%8F%E5%8C%96"><span class="nav-number">1.</span> <span class="nav-text">优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9APod-%E8%A2%AB%E7%BB%88%E6%AD%A2%EF%BC%8C%E4%BB%BB%E5%8A%A1%E4%B8%A2%E4%BA%86%E6%88%96%E5%8D%A1%E5%9C%A8-Terminating"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：Pod 被终止，任务丢了或卡在 Terminating</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E4%BF%9D%E7%95%99%E7%8E%B0%E5%9C%BA%EF%BC%8C%E5%88%AB%E5%85%88-kubectl-delete-pod"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：先保留现场，别先 kubectl delete pod</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9APod-%E7%BB%88%E6%AD%A2%E6%B5%81%E7%A8%8B%E4%B8%8E%E6%97%B6%E9%97%B4%E8%B4%A6"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：Pod 终止流程与时间账</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E5%AE%98%E6%96%B9%E6%B5%81%E7%A8%8B%EF%BC%88%E8%81%94%E7%BD%91%E6%A0%B8%E6%9F%A5%EF%BC%8C%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 官方流程（联网核查，截至 2026-11）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E4%BA%94%E7%BB%84%E5%AF%B9%E7%85%A7%E5%AE%9E%E9%AA%8C"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 五组对照实验</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E4%B8%A2%E5%A4%B1%E6%95%B0%E7%9A%84%E9%87%8F%E5%8C%96%E5%85%B3%E7%B3%BB"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 丢失数的量化关系</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9A%E7%AE%97%E5%A5%BD%E4%BC%98%E9%9B%85%E6%9C%9F%E9%A2%84%E7%AE%97%EF%BC%8C%E5%85%88%E6%91%98%E6%B5%81%E9%87%8F%E5%86%8D%E6%8E%92%E7%A9%BA"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：算好优雅期预算，先摘流量再排空</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E5%AE%B9%E5%99%A8%E5%90%AF%E5%8A%A8%E6%96%B9%E5%BC%8F"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 容器启动方式</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E4%BC%98%E9%9B%85%E6%9C%9F%E9%85%8D%E5%A5%97%E5%85%AC%E5%BC%8F"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 优雅期配套公式</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E9%A1%BA%E5%BA%8F%EF%BC%9A%E5%85%88%E6%91%98%E6%B5%81%E9%87%8F%EF%BC%8C%E5%86%8D%E5%81%9C%E6%AD%A2%E6%8E%A5%E6%94%B6%EF%BC%8C%E5%86%8D%E6%8E%92%E7%A9%BA"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 顺序：先摘流量，再停止接收，再排空</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-4-%E8%A1%A5%E5%81%BF%EF%BC%9Ahook-%E7%AE%A1%E4%B8%8D%E4%BA%86%E7%9A%84%E9%82%A3%E4%BA%9B"><span class="nav-number">1.4.4.</span> <span class="nav-text">4.4 补偿：hook 管不了的那些</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%BC%98%E9%9B%85%E6%9C%9F%E5%B0%B1%E6%98%AF%E4%BB%BB%E5%8A%A1%E4%B8%A2%E5%A4%B1%E7%9A%84%E6%A0%87%E5%B0%BA"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：优雅期就是任务丢失的标尺</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/K8s%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E4%BC%98%E9%9B%85%E5%81%9C%E6%9C%BA%E4%B8%A2%E4%BB%BB%E5%8A%A1/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="优雅期-30-秒丢-0、10-秒丢-140：K8s-停机任务丢失的量化"><a href="#优雅期-30-秒丢-0、10-秒丢-140：K8s-停机任务丢失的量化" class="headerlink" title="优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化"></a>优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化</h1><p>发版 &#x2F; 缩容时 Pod 被终止，后台异步任务丢了；或者 Pod 卡在 <code>Terminating</code> 约 30 秒才消失。设了 <code>terminationGracePeriodSeconds</code> 不代表任务不丢：实测里优雅期从 30 秒改成 10 秒，400 个任务立刻丢 140 个；加了 12 秒的 <code>preStop</code>，又多丢 40 个。单节点 k3s 的五组对照实验，把”preStop → SIGTERM → 优雅期 → SIGKILL”这条链路的时间账算清楚了。Docker 层的信号与补偿原理见姊妹篇《Docker故障排查-stop丢任务》，本篇只讲 K8s 特有的部分。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：Pod-被终止，任务丢了或卡在-Terminating"><a href="#一、现象：Pod-被终止，任务丢了或卡在-Terminating" class="headerlink" title="一、现象：Pod 被终止，任务丢了或卡在 Terminating"></a>一、现象：Pod 被终止，任务丢了或卡在 Terminating</h2><p>实验环境【实测】：单节点 <strong>k3s v1.36.5+k3s1</strong>（containerd 2.3.4），跑在 WSL2 的 <code>--privileged</code> Docker 容器里，节点可分配 6 核、约 4.8 GiB；关掉了 traefik &#x2F; servicelb &#x2F; metrics-server。Java 镜像是 <code>apache/kafka:3.8.0</code>（JRE 21）。任务模型 <code>ShutdownLab hookdrain</code>：<strong>400 个任务 × 200 ms，由 4 个线程并发执行（400 × 200 ms ÷ 4 ≈ 20 秒做完，稳定吞吐 20 个&#x2F;秒）</strong>，<code>RESIDENT=1</code> 常驻（做完 JVM 也不自己退出），hook 里等线程池排空。Pod 起来约 3 秒后 <code>kubectl delete pod --wait=false</code>（删除时刻在 JVM 时间线约 <strong>+3.1 秒</strong>；Docker 版是 +1.8 秒，<strong>两篇的丢失数不能直接比较</strong>）。观察分辨率约 2 秒，每个场景只跑一两次。</p>
+<h2 id="二、止损：先保留现场，别先-kubectl-delete-pod"><a href="#二、止损：先保留现场，别先-kubectl-delete-pod" class="headerlink" title="二、止损：先保留现场，别先 kubectl delete pod"></a>二、止损：先保留现场，别先 <code>kubectl delete pod</code></h2><p>K8s 的”现场”是 <code>kubectl get pod -o yaml</code>、<code>kubectl describe pod</code>（Events 和 Last State）、<code>kubectl logs --previous</code>【经验值，本篇没用到】、<code>kubectl get events</code>；Pod 一删这些都没了，且 <strong>Events 默认只保留约 1 小时</strong>【经验值】。</p>
+<ol>
+<li><code>kubectl get pod &lt;名&gt; -o yaml</code> 看 <code>terminationGracePeriodSeconds</code>、<code>lifecycle</code>、<code>command</code> 的写法；</li>
+<li><code>kubectl describe pod &lt;名&gt;</code> 看 Last State 的 <code>Reason</code> 和 <code>Exit Code</code>；</li>
+<li><code>kubectl exec &lt;pod&gt; -- ps -o pid,args</code> 看 PID 1 是不是 <code>sh -c …</code>；</li>
+<li>应用日志里看 hook 的开始 &#x2F; 结束时间，以及有没有”排空完成”。</li>
+</ol>
+<p>本节抓到的 6 次都是容器<strong>未捕获</strong> SIGTERM（码 143）或被 SIGKILL（码 137），因此 <code>reason</code> 都显示 <code>Error</code>，不是 <code>OOMKilled</code> 也不是 <code>Completed</code>。但这不是 K8s 的通用规则：<code>reason</code> 由退出码决定——应用若捕获 SIGTERM、清理后以 0 退出，<code>reason</code> 会显示 <code>Completed</code>。所以可靠依据是<strong>退出码（143 vs 137）+ 有没有”排空完成”日志</strong>，而不是 <code>reason</code> 字段；137 仍需结合是否 <code>OOMKilled</code> 区分 SIGKILL 与 OOM。</p>
+<h2 id="三、排查：Pod-终止流程与时间账"><a href="#三、排查：Pod-终止流程与时间账" class="headerlink" title="三、排查：Pod 终止流程与时间账"></a>三、排查：Pod 终止流程与时间账</h2><h3 id="3-1-官方流程（联网核查，截至-2026-11）"><a href="#3-1-官方流程（联网核查，截至-2026-11）" class="headerlink" title="3.1 官方流程（联网核查，截至 2026-11）"></a>3.1 官方流程（联网核查，截至 2026-11）</h3><p>Pod 被标记终止后：kubelet 先执行 <code>preStop</code>（若配置，且 <code>terminationGracePeriodSeconds</code> 不为 0）→ 触发容器运行时给每个容器的 <strong>PID 1</strong> 发 TERM（containerd &#x2F; CRI-O 默认 SIGTERM；镜像声明了 <code>STOPSIGNAL</code> 时运行时可能改发它）→ 等 <code>terminationGracePeriodSeconds</code> <strong>默认 30 秒</strong> → 仍有进程则 SIGKILL。<strong>与此同时</strong>，控制平面把正在终止的 Pod 从 EndpointSlice 摘除——这是<strong>并行</strong>的，不是先后。</p>
+<p>两个核查到的新细节值得记下：若 <code>preStop</code> 在优雅期到期后仍在运行，kubelet 会请求<strong>额外 2 秒的一次性延长</strong>；若 Pod 有 sidecar，主容器全部终止后才会给 sidecar 发 TERM，且按定义的<strong>逆序</strong>终止。另外，自定义 stop signal（<code>lifecycle.stopSignal</code>）在 <strong>v1.33 还是 alpha、默认关闭</strong>，需要 <code>ContainerStopSignals</code> feature gate——别在生产里想当然地用。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant U as kubectl/控制器
+    participant A as API Server
+    participant K as kubelet
+    participant P as Pod 容器
+    participant E as EndpointSlice
+    U-&gt;&gt;A: delete pod（默认 grace 30s）
+    A--&gt;&gt;K: 标记 Terminating
+    par 控制平面摘流量
+        A-&gt;&gt;E: 终止端点 ready=false
+    and kubelet 本地关闭
+        K-&gt;&gt;P: 执行 preStop（若配置，计入优雅期）
+        K-&gt;&gt;P: 发 SIGTERM 给 PID 1
+        P-&gt;&gt;P: hook 停止接收 + 排空线程池
+        K-&gt;&gt;K: 等 terminationGracePeriodSeconds
+        alt 在优雅期内退出
+            P--&gt;&gt;K: 退出，码 143
+        else 优雅期耗尽
+            K-&gt;&gt;P: SIGKILL，码 137
+        end
+    end</code></pre>
+
+<h3 id="3-2-五组对照实验"><a href="#3-2-五组对照实验" class="headerlink" title="3.2 五组对照实验"></a>3.2 五组对照实验</h3><table>
+<thead>
+<tr>
+<th>编号</th>
+<th>配置</th>
+<th>delete → 消失</th>
+<th>退出码 &#x2F; reason</th>
+<th>丢任务</th>
+<th>hook 触发</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>K1</strong></td>
+<td>exec 形式，<code>grace=30</code></td>
+<td>18.7 s</td>
+<td>（没抓到）</td>
+<td><strong>0 &#x2F; 400</strong></td>
+<td>是，delete 后立刻（+3181ms），排空完成</td>
+</tr>
+<tr>
+<td><strong>K2</strong></td>
+<td>同 K1，<code>grace=10</code>（跑 3 次）</td>
+<td>12.8 &#x2F; 11.6 &#x2F; 11.7 s</td>
+<td>137 &#x2F; Error（抓到 2 次）</td>
+<td><strong>140 &#x2F; 400（3 次都是 140）</strong></td>
+<td>是，但没有”排空完成”</td>
+</tr>
+<tr>
+<td><strong>K3</strong></td>
+<td>同 K1，加 <code>preStop: sleep 12</code></td>
+<td>18.8 s</td>
+<td>143 &#x2F; Error</td>
+<td><strong>0 &#x2F; 400</strong></td>
+<td>是，<strong>晚了约 12 秒</strong>（+15295ms，对比 K1 的 +3181ms）</td>
+</tr>
+<tr>
+<td><strong>K4</strong></td>
+<td><strong>shell 形式</strong> <code>sh -c &quot;java …; echo bye&quot;</code>，<code>grace=30</code></td>
+<td><strong>32.6 s</strong></td>
+<td>137 &#x2F; Error</td>
+<td>0 &#x2F; 400</td>
+<td><strong>否</strong></td>
+</tr>
+<tr>
+<td><strong>K5</strong></td>
+<td>exec 形式，**<code>grace=15</code> + <code>preStop: sleep 12</code>**（跑 2 次）</td>
+<td>17.5 &#x2F; 16.4 s</td>
+<td>137 &#x2F; Error</td>
+<td><strong>40 &#x2F; 400（2 次都是 40）</strong></td>
+<td>是，delete 后约 12 秒（+15222 &#x2F; +15179ms），但没有”排空完成”</td>
+</tr>
+</tbody></table>
+<p>读法：</p>
+<ul>
+<li><strong>K2</strong>：优雅期只有 10 秒，排空需要约 17 秒（hook 触发时队列里还有 336 个，每秒 20 个），被 SIGKILL，丢 140 个。Pod 从 delete 到消失 11.6–12.8 秒，比 <code>grace</code> 多约 2 秒，这 2 秒包含 API 往返、kubelet 处理、Pod 对象删除和轮询粒度，没有拆开【推测】；</li>
+<li><strong>K5 证实了”preStop 计入优雅期”<strong>：优雅期 15 秒、preStop 睡 12 秒，hook 约 12 秒后才触发（SIGTERM 来得晚），但</strong>总时限仍是 15 秒</strong>：Pod 在 16.4–17.5 秒消失（15 秒 + 约 2 秒），退出码 137，hook 实际只剩约 3 秒可用；</li>
+<li><strong>K3</strong>：那 12 秒花在 SIGTERM 之前，但线程池没停（任务一次性全排进了队列），所以最后仍排空成功、不丢。对<strong>已排队的任务</strong>，丢多少只取决于优雅期；<code>preStop</code> 占用的是 SIGTERM 之后才开始的收尾工作（注销、刷缓存、<code>preStop</code> 期间才到的新请求）的时间；</li>
+<li><strong>K4</strong>：和 Docker 版的 R3 一致（30.6 秒、137、hook 没跑）——shell 形式下 SIGTERM 到不了 JVM，Pod 白等满 30 秒，最后 SIGKILL。这次没丢任务只因为任务 20 秒内自己做完了，真实服务的收尾逻辑同样不会执行。</li>
+</ul>
+<h3 id="3-3-丢失数的量化关系"><a href="#3-3-丢失数的量化关系" class="headerlink" title="3.3 丢失数的量化关系"></a>3.3 丢失数的量化关系</h3><pre><code class="highlight mermaid">flowchart LR
+    A[terminationGracePeriodSeconds&lt;br/&gt;默认 30 秒] --&gt; B[preStop 耗时&lt;br/&gt;计入优雅期]
+    B --&gt; C[SIGTERM 后 hook 排空]
+    C --&gt; D&#123;总耗时 &lt; 优雅期?&#125;
+    D --&gt;|是| E[143：排空完成&lt;br/&gt;丢 0 个]
+    D --&gt;|否| F[137：SIGKILL&lt;br/&gt;按时刻丢任务]
+    F --&gt; G[K2 10 秒被杀 → 丢 140]
+    F --&gt; H[K5 15 秒被杀 → 丢 40]
+    G --&gt; I[差 100 个 = 5 秒 × 20 个/秒]
+    H --&gt; I
+    classDef good fill:#e8f7e8,stroke:#3a3,color:#060
+    classDef bad fill:#fee,stroke:#c33,color:#900
+    class E good
+    class F,G,H,I bad</code></pre>
+
+<p>K2 在 10 秒被杀丢 140，K5 在 15 秒被杀丢 40，<strong>差 100 个 &#x3D; 5 秒 × 20 个&#x2F;秒</strong>——与 SIGKILL 前线程池一直在干活完全吻合。结论很直接：<strong>对已排队任务，丢多少只由 SIGKILL 的时刻决定</strong>。</p>
+<h2 id="四、解决：算好优雅期预算，先摘流量再排空"><a href="#四、解决：算好优雅期预算，先摘流量再排空" class="headerlink" title="四、解决：算好优雅期预算，先摘流量再排空"></a>四、解决：算好优雅期预算，先摘流量再排空</h2><h3 id="4-1-容器启动方式"><a href="#4-1-容器启动方式" class="headerlink" title="4.1 容器启动方式"></a>4.1 容器启动方式</h3><p><code>command</code> &#x2F; Dockerfile 的 <code>ENTRYPOINT</code> 用 <strong>exec 形式</strong>（原理与 <code>exec java</code> 见姊妹篇《Docker故障排查-stop丢任务》）。K4 实测：shell 形式时 hook 不触发，还白等满优雅期。</p>
+<h3 id="4-2-优雅期配套公式"><a href="#4-2-优雅期配套公式" class="headerlink" title="4.2 优雅期配套公式"></a>4.2 优雅期配套公式</h3><p>从 <code>delete</code> 起算：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">preStop 时间 + SIGTERM 之后的收尾（hook 等待 + 新到的请求） &lt; terminationGracePeriodSeconds</span><br><span class="line">hook 里 awaitTermination 的超时 ≤ terminationGracePeriodSeconds − preStop</span><br></pre></td></tr></table></figure>
+
+<p>K2 是优雅期本身不够（丢 140），K5 是 preStop 占掉一部分（丢 40），两个坑都要防。</p>
+<h3 id="4-3-顺序：先摘流量，再停止接收，再排空"><a href="#4-3-顺序：先摘流量，再停止接收，再排空" class="headerlink" title="4.3 顺序：先摘流量，再停止接收，再排空"></a>4.3 顺序：先摘流量，再停止接收，再排空</h3><p>正确顺序是 <code>preStop sleep</code>（Pod 继续服务，等摘除传播）→ SIGTERM → 停止接收 → 排空。如果 SIGTERM 到来时流量还没摘掉，HTTP 层停止接收只是把”线程池拒绝”换成”连接被拒”，请求照样失败。素材的 K 系列没有持续流量，<strong>K8s 下这一点未测</strong>；Docker 版实测排空期间 254–261 个新请求被线程池拒绝。滚动发布的实测里 <code>preStop 5 秒</code>让失败降到 0（第五节 R2&#x2F;R3）。Spring Boot 应用可配 <code>server.shutdown=graceful</code>，线程池交给 Spring 管理（<code>waitForTasksToCompleteOnShutdown</code> + <code>awaitTerminationSeconds</code>）【经验值，本篇没测】。</p>
+<h3 id="4-4-补偿：hook-管不了的那些"><a href="#4-4-补偿：hook-管不了的那些" class="headerlink" title="4.4 补偿：hook 管不了的那些"></a>4.4 补偿：hook 管不了的那些</h3><p>hook 管不了 OOMKilled、SIGKILL、节点宕机——K2、K5 的 hook 都没有”排空完成”；OOMKilled 不跑 hook 是【经验值】（<code>MemLab</code> 没有注册 hook，本篇没测）。方案同姊妹篇：<strong>接口答应之前先持久化任务（落库或进 MQ）+ 租约 + 副作用幂等</strong>，并注意那两个实测教训：结果表幂等不等于副作用幂等（发券执行了 204 次）、租约必须大于任务耗时（过短还会让 owner 校验活锁）。</p>
+<h2 id="五、前后对比：优雅期就是任务丢失的标尺"><a href="#五、前后对比：优雅期就是任务丢失的标尺" class="headerlink" title="五、前后对比：优雅期就是任务丢失的标尺"></a>五、前后对比：优雅期就是任务丢失的标尺</h2><table>
+<thead>
+<tr>
+<th>配置</th>
+<th>SIGKILL 时刻</th>
+<th>丢弃</th>
+<th>关键差异</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>K1：<code>grace=30</code></td>
+<td>没触发</td>
+<td><strong>0 &#x2F; 400</strong></td>
+<td>hook 在 +3181ms 触发并排空完成</td>
+</tr>
+<tr>
+<td>K2：<code>grace=10</code></td>
+<td>约 10 秒</td>
+<td><strong>140 &#x2F; 400</strong></td>
+<td>hook 触发但没排空完</td>
+</tr>
+<tr>
+<td>K5：<code>grace=15</code> + <code>preStop 12s</code></td>
+<td>约 15 秒</td>
+<td><strong>40 &#x2F; 400</strong></td>
+<td>hook 晚 12 秒触发，只剩约 3 秒可用</td>
+</tr>
+</tbody></table>
+<p>三者串起来就是一句话：<strong>优雅期决定 SIGKILL 的时刻，SIGKILL 的时刻决定丢多少</strong>。<code>preStop</code> 不会额外赠送时间，它从同一块预算里扣。</p>
+<h2 id="六、防复发"><a href="#六、防复发" class="headerlink" title="六、防复发"></a>六、防复发</h2><ol>
+<li>发版演练时看 Pod 的终止耗时和退出码，别只看 <code>kubectl rollout status</code> 成功与否；</li>
+<li>hook 开始 &#x2F; 结束各打一行日志，”排空完成”要能检索到；</li>
+<li><code>terminationGracePeriodSeconds</code> 和 <code>preStop</code> 写进发布规范，按 <code>preStop + 收尾 &lt; grace</code> 评审；</li>
+<li>重要任务先持久化再答应（补偿方案见姊妹篇）；</li>
+<li>临时排障可用 <code>kubectl delete pod --grace-period=N</code> 覆盖；改 Deployment 模板里的 <code>terminationGracePeriodSeconds</code> 只对<strong>之后新建的 Pod</strong> 生效，救不了当前正在被滚动更新的旧 Pod【经验值】。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>误区 1：默认 30 秒够用，不用配。</strong> 默认 30 秒是<strong>上限</strong>，不是”保证排空 30 秒”。K2 把上限降到 10 秒就直接丢 140；排空本身要 17 秒，超过多少杀多少。</li>
+<li><strong>误区 2：<code>preStop</code> 是优雅期之外的额外时间。</strong> 恰恰相反，它计入优雅期。K5 用 15 秒优雅期 + 12 秒 sleep，hook 只剩约 3 秒，丢 40 个。官方文档还说明：preStop 超时最多争取额外 2 秒，不是无限延长。</li>
+<li><strong>误区 3：<code>reason: Error</code> 就是应用崩溃。</strong> 本文实验中 SIGTERM &#x2F; SIGKILL 终止都显示 <code>Error</code>，但 <code>Error</code> 不等于应用崩溃，仍要看退出码（143 vs 137）和 <code>OOMKilled</code> 才能区分；反过来 <code>Completed</code> 也可能是优雅退出（捕获 SIGTERM 后以 0 退出），不能据此判断没收到过 SIGTERM。</li>
+<li><strong>误区 4：指望所有停机场景都能优雅处理。</strong> HPA 缩容、节点 drain、抢占都走”preStop → SIGTERM → 优雅期”流程，但<strong>节点压力触发的硬驱逐优雅期是 0 秒</strong>（直接杀），不会跑 hook【经验值，本篇没测】。另外 shell 形式下 SIGTERM 根本到不了 JVM（K4），白等满优雅期。</li>
+<li><strong>误区 5：退出码 143 说明没丢任务。</strong> 143 只表示 PID 1 因 SIGTERM 终止。K3 也是 143，但它的 <code>preStop</code> 让 hook 晚了 12 秒——是不是安全，要看”排空完成”日志和业务计数。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>K8s 的 Pod 终止流程是 <code>preStop → SIGTERM → 等 terminationGracePeriodSeconds（默认 30 秒）→ SIGKILL</code>，同时从 EndpointSlice 摘流量，两者并行。</li>
+<li><strong><code>preStop</code> 计入优雅期</strong>：预算是 <code>preStop + SIGTERM 后的收尾 &lt; grace</code>，hook 等待时间 ≤ <code>grace − preStop</code>。</li>
+<li>实测 400 个任务（20 秒排空）：<code>grace=30</code> 丢 0、<code>grace=10</code> 丢 140、<code>grace=15 + preStop 12s</code> 丢 40；K2 与 K5 差 100 个 &#x3D; 5 秒 × 20 个&#x2F;秒，丢多少只由 SIGKILL 时刻决定。</li>
+<li>单节点 k3s 实验，删除时刻在 JVM 时间线 +3.1 秒（Docker 版 +1.8 秒），两篇丢失数不能直接比；样本只有一两次，秒数是单次读数，不可外推为生产 SLA。</li>
+<li>异常终止（OOMKilled、SIGKILL、节点故障、硬驱逐）不会跑 hook，重要任务必须”先持久化再答应 + 租约 + 副作用幂等 + 对账”，方案见姊妹篇。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/SIGTERM/" rel="tag"># SIGTERM</a>
+              <a href="/tags/%E4%BC%98%E9%9B%85%E5%81%9C%E6%9C%BA/" rel="tag"># 优雅停机</a>
+              <a href="/tags/Kubernetes/" rel="tag"># Kubernetes</a>
+              <a href="/tags/terminationGracePeriodSeconds/" rel="tag"># terminationGracePeriodSeconds</a>
+              <a href="/tags/preStop/" rel="tag"># preStop</a>
+              <a href="/tags/Pod-%E7%BB%88%E6%AD%A2/" rel="tag"># Pod 终止</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Java%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%90%8C%E6%AD%A5%E6%97%A5%E5%BF%97%E9%98%BB%E5%A1%9E/" rel="prev" title="199 个线程 BLOCKED 在同一把锁，p99 从 24 秒降到 0.4ms：同步日志怎么拖垮服务">
+                  <i class="fa fa-angle-left"></i> 199 个线程 BLOCKED 在同一把锁，p99 从 24 秒降到 0.4ms：同步日志怎么拖垮服务
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CPU%E6%BB%A1%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%A0%88/" rel="next" title="8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了">
+                  8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

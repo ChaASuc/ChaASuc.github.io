@@ -1,0 +1,653 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南 照着教程执行 rabbitmqctl add_user 却报 nodedown？多半是把用户配置写在了启动服务之前——rabbitmqctl 是 CLI 客户端，必须连到正在运行的 broker 节点才能工作。本文复盘 Erlang 19.3 + RabbitMQ 3.7.5 的完整编译安装，给出「先启">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南">
+<meta property="og:url" content="https://chaasuc.github.io/2019/02/03/rabbitmq%E2%80%94%E2%80%94CentOS7.x%E9%83%A8%E7%BD%B2/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南 照着教程执行 rabbitmqctl add_user 却报 nodedown？多半是把用户配置写在了启动服务之前——rabbitmqctl 是 CLI 客户端，必须连到正在运行的 broker 节点才能工作。本文复盘 Erlang 19.3 + RabbitMQ 3.7.5 的完整编译安装，给出「先启">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2019-02-03T02:26:20.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Linux">
+<meta property="article:tag" content="RabbitMQ">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/02/03/rabbitmq%E2%80%94%E2%80%94CentOS7.x%E9%83%A8%E7%BD%B2/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/02/03/rabbitmq%E2%80%94%E2%80%94CentOS7.x%E9%83%A8%E7%BD%B2/","path":"2019/02/03/rabbitmq——CentOS7.x部署/","title":"从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E-nodedown-%E5%88%B0-15672%EF%BC%9ACentOS-%E6%BA%90%E7%A0%81%E7%BC%96%E8%AF%91-RabbitMQ-%E7%9A%84%E5%AE%8C%E6%95%B4%E9%81%BF%E5%9D%91%E6%8C%87%E5%8D%97"><span class="nav-number">1.</span> <span class="nav-text">从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%89%88%E6%9C%AC%E7%8E%B0%E7%8A%B6%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.1.</span> <span class="nav-text">版本现状（截至 2026-11）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%AE%89%E8%A3%85%E4%BE%9D%E8%B5%96%E4%B8%8E%E4%B8%8B%E8%BD%BD%E8%B5%84%E6%BA%90"><span class="nav-number">1.2.</span> <span class="nav-text">一、安装依赖与下载资源</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%AE%89%E8%A3%85-Erlang"><span class="nav-number">1.3.</span> <span class="nav-text">二、安装 Erlang</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%AE%89%E8%A3%85-RabbitMQ"><span class="nav-number">1.4.</span> <span class="nav-text">三、安装 RabbitMQ</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%90%AF%E5%8A%A8%E4%B8%8E%E7%94%A8%E6%88%B7%E9%85%8D%E7%BD%AE%EF%BC%88%E9%A1%BA%E5%BA%8F%E4%B8%8D%E8%83%BD%E9%94%99%EF%BC%89"><span class="nav-number">1.5.</span> <span class="nav-text">四、启动与用户配置（顺序不能错）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E9%AA%8C%E8%AF%81%E4%B8%8E%E9%98%B2%E7%81%AB%E5%A2%99"><span class="nav-number">1.6.</span> <span class="nav-text">五、验证与防火墙</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%90%AF%E5%8A%A8%E4%B8%8E%E5%85%B3%E9%97%AD"><span class="nav-number">1.7.</span> <span class="nav-text">六、启动与关闭</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E7%89%88%E6%9C%AC%E5%85%BC%E5%AE%B9%E4%B8%8E%E9%80%89%E5%9E%8B"><span class="nav-number">1.8.</span> <span class="nav-text">七、版本兼容与选型</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.9.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.10.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/02/03/rabbitmq%E2%80%94%E2%80%94CentOS7.x%E9%83%A8%E7%BD%B2/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-02-03 10:26:20" itemprop="dateCreated datePublished" datetime="2019-02-03T10:26:20+08:00">2019-02-03</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/RabbitMQ/" itemprop="url" rel="index"><span itemprop="name">RabbitMQ</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从-nodedown-到-15672：CentOS-源码编译-RabbitMQ-的完整避坑指南"><a href="#从-nodedown-到-15672：CentOS-源码编译-RabbitMQ-的完整避坑指南" class="headerlink" title="从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南"></a>从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南</h1><blockquote>
+<p>照着教程执行 <code>rabbitmqctl add_user</code> 却报 <code>nodedown</code>？多半是把用户配置写在了启动服务之前——<code>rabbitmqctl</code> 是 CLI 客户端，必须连到<strong>正在运行</strong>的 broker 节点才能工作。本文复盘 Erlang 19.3 + RabbitMQ 3.7.5 的完整编译安装，给出「先启动、再配置、后验证」的正确顺序，并附上 2026 年更省事的 4.4.x + Docker&#x2F;RPM 方案。</p>
+</blockquote>
+<p><strong>三个必须记住的前提：</strong></p>
+<ol>
+<li><strong>版本兼容矩阵先核对</strong>：Erlang 与 RabbitMQ 强绑定，装错版本无法启动；</li>
+<li><strong>broker 先启动再配用户</strong>：<code>rabbitmqctl</code> 依赖运行中的节点，顺序反了就是 <code>nodedown</code>；</li>
+<li><strong>5672 &#x2F; 15672 要放防火墙</strong>：否则本机可用、远程连不上。</li>
+</ol>
+<span id="more"></span>
+
+<h2 id="版本现状（截至-2026-11）"><a href="#版本现状（截至-2026-11）" class="headerlink" title="版本现状（截至 2026-11）"></a>版本现状（截至 2026-11）</h2><table>
+<thead>
+<tr>
+<th>组合</th>
+<th>状态</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Erlang 19.3 + RabbitMQ 3.7.5（本文）</td>
+<td>均已 EOL</td>
+<td>3.7 系列社区支持 2020-09-30 结束，末版 3.7.28；仅作历史复盘</td>
+</tr>
+<tr>
+<td>Erlang 25.x + RabbitMQ 3.13</td>
+<td>已 EOL（2024-09）</td>
+<td>最后支持 3.x 的系列</td>
+</tr>
+<tr>
+<td>Erlang 27.0–29.x + RabbitMQ 4.4.x</td>
+<td><strong>当前推荐</strong></td>
+<td>最新 4.4.1（2026-11-16，待核实）；引入 quorum queue、Khepri 元数据存储</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p><strong>操作系统注意</strong>：CentOS 7 已于 <strong>2024-06-30 EOL</strong>，官方源归档。新环境建议选 <strong>Rocky Linux &#x2F; AlmaLinux 8&#x2F;9</strong> 或 <strong>CentOS Stream 9</strong>，搭配官方 RPM 仓库安装；本文的源码编译流程仅作历史环境复现参考。</p>
+</blockquote>
+<blockquote>
+<p><strong>高版本提示</strong>：源码编译 Erlang 耗时且易缺依赖，新环境更推荐官方仓库或 Docker：</p>
+<ul>
+<li>Docker：<code>docker run -d --name rabbitmq -p 5672:5672 -p 15672:15672 rabbitmq:4-management</code></li>
+<li>RPM：按<a target="_blank" rel="noopener" href="https://www.rabbitmq.com/docs/install-rpm">官方安装文档</a>配置 Erlang 仓库后 <code>yum install rabbitmq-server</code>。<br>版本兼容矩阵请查<a target="_blank" rel="noopener" href="https://www.rabbitmq.com/docs/which-erlang">官方文档</a>。</li>
+</ul>
+</blockquote>
+<h2 id="一、安装依赖与下载资源"><a href="#一、安装依赖与下载资源" class="headerlink" title="一、安装依赖与下载资源"></a>一、安装依赖与下载资源</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">yum install -y gcc glibc-devel make ncurses-devel openssl-devel xmlto perl wget</span><br><span class="line"></span><br><span class="line">wget -c http://erlang.org/download/otp_src_19.3.tar.gz</span><br><span class="line">wget -c https://github.com/rabbitmq/rabbitmq-server/releases/download/v3.7.5/rabbitmq-server-generic-unix-3.7.5.tar.xz</span><br></pre></td></tr></table></figure>
+
+<p>各依赖的作用：<code>gcc</code>&#x2F;<code>glibc-devel</code>&#x2F;<code>make</code> 用于编译 Erlang；<code>ncurses-devel</code> 提供 <code>erl</code> 交互 shell 的终端支持；<code>openssl-devel</code> 编译 SSL&#x2F;TLS 应用（RabbitMQ 的 TLS 连接依赖它）；<code>xmlto</code> 生成文档；<code>perl</code> 是部分构建脚本的解释器；<code>wget</code> 下载源码。</p>
+<blockquote>
+<p>若 <code>make</code> 阶段报缺少 <code>odbc</code> 相关头文件，追加 <code>yum install -y unixODBC-devel</code>（<strong>OTP 19.3 默认是否依赖 ODBC 待核实，取决于编译选项</strong>）。<code>socat</code> 在部分发行版上是 <code>rabbitmqctl</code> 的辅助依赖，可一并安装：<code>yum install -y socat</code>。</p>
+<p>下载 URLs 中 release 标签（<code>v3.7.5</code>）与包名（<code>3.7.5</code>）必须一致，否则会 404。</p>
+</blockquote>
+<h2 id="二、安装-Erlang"><a href="#二、安装-Erlang" class="headerlink" title="二、安装 Erlang"></a>二、安装 Erlang</h2><p>Erlang 编译遵循标准 autotools 流程，关键是**先 <code>cd</code> 进入解压目录，再执行 <code>./configure</code>**：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;yum 安装编译依赖&quot;] --&gt; B[&quot;wget 下载源码包&quot;]
+    B --&gt; C[&quot;tar 解压到 /usr/local&quot;]
+    C --&gt; D[&quot;cd 进入源码目录&lt;br/&gt;关键：必须先 cd&quot;]
+    D --&gt; E[&quot;./configure --prefix=/usr/local/erlang&quot;]
+    E --&gt; F[&quot;make &amp;&amp; make install&quot;]
+    F --&gt; G[&quot;配置 PATH 并 source&quot;]
+    G --&gt; H[&quot;erl 验证，halt(). 退出&quot;]</code></pre>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"># 解压</span><br><span class="line">tar -zxvf otp_src_19.3.tar.gz -C /usr/local/</span><br><span class="line"># 创建安装目录</span><br><span class="line">mkdir -p /usr/local/erlang</span><br><span class="line"># 进入源码目录（关键：必须先 cd）</span><br><span class="line">cd /usr/local/otp_src_19.3</span><br><span class="line"># 配置安装路径</span><br><span class="line">./configure --prefix=/usr/local/erlang</span><br><span class="line"># 编译安装</span><br><span class="line">make &amp;&amp; make install</span><br></pre></td></tr></table></figure>
+
+<p>配置环境变量，<code>vi /etc/profile</code> 添加：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">export PATH=$PATH:/usr/local/erlang/bin</span><br></pre></td></tr></table></figure>
+
+<p>生效并验证：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">source /etc/profile</span><br><span class="line">erl          # 进入 Erlang shell，输入 halt(). 退出</span><br></pre></td></tr></table></figure>
+
+<h2 id="三、安装-RabbitMQ"><a href="#三、安装-RabbitMQ" class="headerlink" title="三、安装 RabbitMQ"></a>三、安装 RabbitMQ</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"># 解压（generic unix 版本无需编译，解压即用）</span><br><span class="line">tar -xvf rabbitmq-server-generic-unix-3.7.5.tar.xz -C /usr/local/</span><br></pre></td></tr></table></figure>
+
+<p>配置环境变量，<code>vi /etc/profile</code> 添加：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">export PATH=$PATH:/usr/local/rabbitmq_server-3.7.5/sbin</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">source /etc/profile</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>开机自启提示</strong>：<code>/etc/profile</code> 只在登录 shell 中读取，systemd service、cron 等非登录环境不加载。若后续要配置 systemd 自启，把 PATH 写入 <code>/etc/profile.d/rabbitmq.sh</code>，或在 unit 中显式指定 <code>Environment=PATH=...</code>。</p>
+</blockquote>
+<h2 id="四、启动与用户配置（顺序不能错）"><a href="#四、启动与用户配置（顺序不能错）" class="headerlink" title="四、启动与用户配置（顺序不能错）"></a>四、启动与用户配置（顺序不能错）</h2><p><code>rabbitmqctl</code> 通过 Erlang 分布式协议连接运行中的节点，因此<strong>先启动 broker，再执行管理命令</strong>。错误顺序（先 <code>add_user</code> 后 <code>rabbitmq-server</code>）会导致三条用户配置全部因 <code>nodedown</code> 失败（<strong>具体报错文本待核实，但节点必须在线这一机制确定</strong>）。正确顺序：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;启动 broker&lt;br/&gt;rabbitmq-server -detached&quot;] --&gt; B[&quot;启用 management 插件&quot;]
+    B --&gt; C[&quot;add_user 创建用户&quot;]
+    C --&gt; D[&quot;set_user_tags 设管理员&quot;]
+    D --&gt; E[&quot;set_permissions 设 vhost 权限&quot;]
+    E --&gt; F[&quot;status / 访问 15672 验证&quot;]</code></pre>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"># 1. 先启动 broker（后台运行）</span><br><span class="line">rabbitmq-server -detached</span><br><span class="line"></span><br><span class="line"># 2. 启用 Web 管理界面（端口 15672）</span><br><span class="line">rabbitmq-plugins enable rabbitmq_management</span><br><span class="line"></span><br><span class="line"># 3. 添加用户（请把密码换成强密码，不要用示例的 admin）</span><br><span class="line">rabbitmqctl add_user admin &#x27;&lt;强密码&gt;&#x27;</span><br><span class="line"># 4. 设置管理员角色</span><br><span class="line">rabbitmqctl set_user_tags admin administrator</span><br><span class="line"># 5. 设置 vhost 权限</span><br><span class="line">rabbitmqctl set_permissions -p &quot;/&quot; admin &quot;.*&quot; &quot;.*&quot; &quot;.*&quot;</span><br><span class="line"></span><br><span class="line"># 6. 验证节点状态</span><br><span class="line">rabbitmqctl status</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>说明：<code>rabbitmq-plugins enable</code> 可离线写配置，但 <code>rabbitmqctl</code> 三连必须在 broker 启动后执行；本文把启动命令上移到本节开头，避免「先配置后启动」的经典坑。</p>
+</blockquote>
+<h2 id="五、验证与防火墙"><a href="#五、验证与防火墙" class="headerlink" title="五、验证与防火墙"></a>五、验证与防火墙</h2><p>CentOS 7 默认 firewalld 会拦截 5672（AMQP）和 15672（Management UI），需放行：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">firewall-cmd --permanent --add-port=5672/tcp --add-port=15672/tcp</span><br><span class="line">firewall-cmd --reload</span><br><span class="line">firewall-cmd --list-ports              # 验证放行结果</span><br></pre></td></tr></table></figure>
+
+<p>验证清单：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">rabbitmqctl status                     # 节点运行正常</span><br><span class="line">rabbitmqctl list_users                 # 应能看到 admin 用户及 administrator 标签</span><br><span class="line">ss -lntp | grep -E &#x27;5672|15672&#x27;        # 确认端口已监听</span><br></pre></td></tr></table></figure>
+
+<p>Web 管理界面：浏览器访问 <code>http://&lt;服务器IP&gt;:15672</code>，用上面创建的用户登录。</p>
+<blockquote>
+<p><strong>安全提示</strong>：15672 不要对公网开放，建议用 SSH 隧道（<code>ssh -L 15672:127.0.0.1:15672 user@host</code>）访问；默认 <code>guest</code> 用户仅允许本机登录，不要把它用作远程账户；原示例里的 <code>admin/admin</code> 弱口令务必替换为强密码。</p>
+</blockquote>
+<h2 id="六、启动与关闭"><a href="#六、启动与关闭" class="headerlink" title="六、启动与关闭"></a>六、启动与关闭</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"># 后台启动（若第四节已执行过，无需重复）</span><br><span class="line">rabbitmq-server -detached</span><br><span class="line"># 关闭</span><br><span class="line">rabbitmqctl stop</span><br><span class="line"># 查看状态</span><br><span class="line">rabbitmqctl status</span><br></pre></td></tr></table></figure>
+
+<h2 id="七、版本兼容与选型"><a href="#七、版本兼容与选型" class="headerlink" title="七、版本兼容与选型"></a>七、版本兼容与选型</h2><p>Erlang 与 RabbitMQ 的对应关系如下（AMQP 节点用 Erlang 分布式通信，版本错配会直接导致启动失败）：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    E19[&quot;Erlang 19.3&lt;br/&gt;历史组合&quot;] &lt;--&gt; R37[&quot;RabbitMQ 3.7.x&lt;br/&gt;EOL 2020-09&quot;]
+    E25[&quot;Erlang 25.x&quot;] &lt;--&gt; R313[&quot;RabbitMQ 3.13&lt;br/&gt;EOL 2024-09&quot;]
+    E27[&quot;Erlang 27.x&lt;br/&gt;当前要求&quot;] &lt;--&gt; R44[&quot;RabbitMQ 4.4.x&lt;br/&gt;2026-11&quot;]</code></pre>
+
+<table>
+<thead>
+<tr>
+<th>Erlang</th>
+<th>RabbitMQ</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>19.3</td>
+<td>3.7.x（本文 3.7.5）</td>
+<td>历史组合，已 EOL</td>
+</tr>
+<tr>
+<td>25.x</td>
+<td>3.13</td>
+<td>已 EOL（2024-09）</td>
+</tr>
+<tr>
+<td>27.0–29.x</td>
+<td>4.4.x</td>
+<td>当前推荐</td>
+</tr>
+</tbody></table>
+<p><strong>源码编译 vs Docker vs 官方 RPM 三种方式对比</strong></p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>源码编译</th>
+<th>Docker</th>
+<th>官方 RPM</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>可控性</td>
+<td>最高（可定制编译选项）</td>
+<td>中（镜像封装）</td>
+<td>中（包管理托管）</td>
+</tr>
+<tr>
+<td>上手耗时</td>
+<td>长（编译 Erlang 易缺依赖）</td>
+<td>最短</td>
+<td>短</td>
+</tr>
+<tr>
+<td>升级难度</td>
+<td>高（需重新编译）</td>
+<td>低（换镜像 tag）</td>
+<td>低（yum 升级）</td>
+</tr>
+<tr>
+<td>适用场景</td>
+<td>学习原理、特殊定制环境</td>
+<td>快速验证、容器化平台</td>
+<td>生产环境推荐</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>3.7 → 4.x 升级需先升 Erlang，并关注队列类型（quorum queue 替代传统镜像队列）与 Khepri 元数据存储带来的行为变化；升级前先备份定义与消息数据。</p>
+</blockquote>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「先建用户再启动服务」</strong>：错。<code>rabbitmqctl</code> 必须连到运行中的节点；正确顺序是 <code>rabbitmq-server -detached</code> → <code>rabbitmq-plugins enable</code> → <code>rabbitmqctl</code> 三连。</li>
+<li><strong>「<code>rabbitmq-plugins enable</code> 也要等启动后」</strong>：不必。插件命令可离线写配置，瓶颈在 <code>rabbitmqctl</code>。</li>
+<li><strong>「装好就能从其他机器访问 15672」</strong>：不一定。CentOS 7 的 firewalld 默认拦截 5672&#x2F;15672，需显式放行。</li>
+<li><strong>「Erlang 版本越高越好」</strong>：错。必须与 RabbitMQ 版本匹配，4.4.x 要求 Erlang 27.0–29.x，装错直接启动失败。</li>
+<li><strong>「把 PATH 写进 <code>/etc/profile</code> 就能开机自启」</strong>：不完整。非登录 shell 不读该文件，systemd&#x2F;cron 场景需写 <code>/etc/profile.d/</code> 或在 unit 里显式指定 PATH。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>Erlang 与 RabbitMQ 版本必须兼容，先核对兼容矩阵再动手；当前推荐 4.4.x + Erlang 27+。</li>
+<li>源码编译顺序：解压 → <strong>cd 进目录</strong> → configure → make &amp;&amp; make install；generic unix 版 RabbitMQ 解压即用。</li>
+<li><strong>先 <code>rabbitmq-server -detached</code> 启动 broker，再执行 <code>rabbitmqctl</code> 用户配置</strong>，否则必然 <code>nodedown</code>。</li>
+<li>启用 management 插件后才有 Web 界面（15672），并放行 5672&#x2F;15672 防火墙端口；生产环境不要把 UI 暴露公网。</li>
+<li>新环境优先考虑 Docker 或官方 RPM 仓库，比源码编译省事得多；CentOS 7 已 EOL，建议迁移到 Rocky&#x2F;AlmaLinux 8&#x2F;9。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Linux/" rel="tag"># Linux</a>
+              <a href="/tags/RabbitMQ/" rel="tag"># RabbitMQ</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/02/01/Centos7-X%E4%BF%AE%E6%94%B9YUM%E9%95%9C%E5%83%8F%E6%BA%90/" rel="prev" title="CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）">
+                  <i class="fa fa-angle-left"></i> CentOS 7 已 EOL：一条命令把 yum 源切到可用镜像（含验证与回滚）
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/02/13/Hexo-%E9%98%85%E8%AF%BB%E4%B8%8E%E8%AF%84%E8%AE%BA%E5%8A%9F%E8%83%BD/" rel="next" title="从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战">
+                  从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

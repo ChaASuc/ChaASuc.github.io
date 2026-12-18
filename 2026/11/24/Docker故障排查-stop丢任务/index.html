@@ -1,0 +1,755 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="docker stop 丢 128-136 个任务：退出码 143 不代表没丢发版时 docker stop，容器 10 秒后退出，退出码 143——看起来很正常。但用户反馈”下单成功了，券没到账”：线程池里 200 个任务，丢了 128 到 136 个。143 只说明 PID 1 是因 SIGTERM 终止的，跟任务丢没丢没有必然关系。问题在信号到底到了谁手里：加大 -t 救不了 shell 形">
+<meta property="og:type" content="article">
+<meta property="og:title" content="docker stop 丢 128-136 个任务：退出码 143 不代表没丢">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/Docker%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-stop%E4%B8%A2%E4%BB%BB%E5%8A%A1/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="docker stop 丢 128-136 个任务：退出码 143 不代表没丢发版时 docker stop，容器 10 秒后退出，退出码 143——看起来很正常。但用户反馈”下单成功了，券没到账”：线程池里 200 个任务，丢了 128 到 136 个。143 只说明 PID 1 是因 SIGTERM 终止的，跟任务丢没丢没有必然关系。问题在信号到底到了谁手里：加大 -t 救不了 shell 形">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Docker">
+<meta property="article:tag" content="SIGTERM">
+<meta property="article:tag" content="PID 1">
+<meta property="article:tag" content="shutdown hook">
+<meta property="article:tag" content="优雅停机">
+<meta property="article:tag" content="线程池">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/Docker%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-stop%E4%B8%A2%E4%BB%BB%E5%8A%A1/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/Docker%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-stop%E4%B8%A2%E4%BB%BB%E5%8A%A1/","path":"2026/11/24/Docker故障排查-stop丢任务/","title":"docker stop 丢 128-136 个任务：退出码 143 不代表没丢"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>docker stop 丢 128-136 个任务：退出码 143 不代表没丢 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#docker-stop-%E4%B8%A2-128-136-%E4%B8%AA%E4%BB%BB%E5%8A%A1%EF%BC%9A%E9%80%80%E5%87%BA%E7%A0%81-143-%E4%B8%8D%E4%BB%A3%E8%A1%A8%E6%B2%A1%E4%B8%A2"><span class="nav-number">1.</span> <span class="nav-text">docker stop 丢 128-136 个任务：退出码 143 不代表没丢</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E7%AD%89%E6%BB%A1-10-%E7%A7%92%E6%89%8D%E9%80%80%E5%87%BA%EF%BC%8C%E6%94%B6%E5%B0%BE%E9%80%BB%E8%BE%91%E4%B8%80%E8%A1%8C%E6%B2%A1%E8%B7%91"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：等满 10 秒才退出，收尾逻辑一行没跑</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E4%BF%9D%E7%95%99%E7%8E%B0%E5%9C%BA%EF%BC%8C%E5%88%AB%E5%85%88-docker-rm"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：先保留现场，别先 docker rm</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9Adocker-stop-%E5%88%B0%E5%BA%95%E5%81%9A%E4%BA%86%E4%BB%80%E4%B9%88"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：docker stop 到底做了什么</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E4%BF%A1%E5%8F%B7%E6%B5%81%E7%A8%8B"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 信号流程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E5%85%AD%E7%A7%8D%E5%90%AF%E5%8A%A8%E6%96%B9%E5%BC%8F%E5%AF%B9%E7%85%A7"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 六种启动方式对照</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-shell-%E5%BD%A2%E5%BC%8F%E6%98%AF%E4%B8%8D%E6%98%AF%E4%B8%80%E5%AE%9A%E6%9C%89%E9%97%AE%E9%A2%98%EF%BC%8C%E5%8F%96%E5%86%B3%E4%BA%8E%E9%95%9C%E5%83%8F%E7%9A%84-bin-sh"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 shell 形式是不是一定有问题，取决于镜像的 &#x2F;bin&#x2F;sh</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-4-%E5%8A%A0%E5%A4%A7-t-%E6%95%91%E4%B8%8D%E4%BA%86-hook-%E6%B2%A1%E8%B7%91"><span class="nav-number">1.3.4.</span> <span class="nav-text">3.4 加大 -t 救不了 hook 没跑</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9A%E8%AE%A9%E4%BF%A1%E5%8F%B7%E5%88%B0%E5%BE%97%E4%BA%86-JVM%EF%BC%8C%E8%AE%A9%E4%BC%98%E9%9B%85%E6%9C%9F%E5%A4%9F%E9%95%BF"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：让信号到得了 JVM，让优雅期够长</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E5%AE%B9%E5%99%A8%E5%B1%82"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 容器层</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E5%BA%94%E7%94%A8%E5%B1%82-hook"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 应用层 hook</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%BF%A1%E5%8F%B7%E5%88%B0%E6%B2%A1%E5%88%B0%E3%80%81%E4%BC%98%E9%9B%85%E6%9C%9F%E5%A4%9F%E4%B8%8D%E5%A4%9F%EF%BC%8C%E6%98%AF%E4%B8%A4%E4%BB%B6%E4%BA%8B"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：信号到没到、优雅期够不够，是两件事</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/Docker%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-stop%E4%B8%A2%E4%BB%BB%E5%8A%A1/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="docker stop 丢 128-136 个任务：退出码 143 不代表没丢 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          docker stop 丢 128-136 个任务：退出码 143 不代表没丢
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="docker-stop-丢-128-136-个任务：退出码-143-不代表没丢"><a href="#docker-stop-丢-128-136-个任务：退出码-143-不代表没丢" class="headerlink" title="docker stop 丢 128-136 个任务：退出码 143 不代表没丢"></a>docker stop 丢 128-136 个任务：退出码 143 不代表没丢</h1><p>发版时 <code>docker stop</code>，容器 10 秒后退出，退出码 143——看起来很正常。但用户反馈”下单成功了，券没到账”：线程池里 200 个任务，丢了 128 到 136 个。<strong>143 只说明 PID 1 是因 SIGTERM 终止的，跟任务丢没丢没有必然关系。</strong>问题在信号到底到了谁手里：加大 <code>-t</code> 救不了 shell 形式，”避免 → 补偿 → 兜底”三层方案各有边界。K8s 层的同类问题见姊妹篇《K8s故障排查-优雅停机丢任务》。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：等满-10-秒才退出，收尾逻辑一行没跑"><a href="#一、现象：等满-10-秒才退出，收尾逻辑一行没跑" class="headerlink" title="一、现象：等满 10 秒才退出，收尾逻辑一行没跑"></a>一、现象：等满 10 秒才退出，收尾逻辑一行没跑</h2><p>典型现场：<code>docker stop</code> 每次都等整整 10 秒，退出码却是 <strong>137</strong>；或者退出码是 143，但 JVM 里的 <code>shutdown hook</code>（关线程池、刷缓存、注销注册中心）根本没执行，日志里没有任何”正在关闭”的记录。</p>
+<p>实验环境【实测】：WSL2 里的 Docker Engine <strong>29.9.1</strong>（cgroup v2、json-file 日志驱动、6 核、约 4.9 GB 内存），Java 用 <code>apache/kafka:3.8.0</code> 自带的 Temurin JRE <strong>21.0.4</strong>。任务模型是 <code>ShutdownLab hookdrain</code>：线程池里 200 个任务 × 100 ms、4 线程，约 5 秒做完；hook 里 <code>awaitTermination(30s)</code> 排空；启动后 1.8 秒左右发 <code>docker stop</code>。每个场景只跑一两次，丢失数会随时机浮动几个（同一场景重复多次，丢失数在 <strong>128–136</strong> 之间：场景 A 的 5 次读数是 128 &#x2F; 132 &#x2F; 132 &#x2F; 132 &#x2F; 136）。</p>
+<h2 id="二、止损：先保留现场，别先-docker-rm"><a href="#二、止损：先保留现场，别先-docker-rm" class="headerlink" title="二、止损：先保留现场，别先 docker rm"></a>二、止损：先保留现场，别先 <code>docker rm</code></h2><p>Docker 的”现场”是 <code>docker inspect</code>、<code>docker logs</code>、<code>docker events</code>、容器 cgroup 文件——容器一删全没了。</p>
+<ol>
+<li><code>docker inspect -f &#39;&#123;&#123;.State.ExitCode&#125;&#125; &#123;&#123;.State.OOMKilled&#125;&#125;&#39; &lt;容器&gt;</code> 看退出码和是否被 OOM 杀；</li>
+<li><code>docker top &lt;容器&gt;</code> 看 PID 1 到底是谁（<code>sh -c …</code> 还是 <code>java</code>）；</li>
+<li><code>docker logs --tail 50 &lt;容器&gt;</code> 看有没有 hook 的开始 &#x2F; 结束日志；</li>
+<li>对照”答应数 vs 完成数”，别只看退出码。</li>
+</ol>
+<p><strong>143 &#x3D; 128 + 15（SIGTERM）</strong>，只说明 PID 1 因 SIGTERM 终止；<strong>137 &#x3D; 128 + 9（SIGKILL）</strong>，可能是 <code>docker stop</code> 超时，也可能是 OOM（用 <code>OOMKilled</code> 区分）。联网核查的文档也明确：143 在计划内停机时通常是正常的，而 143 之外仍有任务丢失，是这里最容易忽略的情况。</p>
+<h2 id="三、排查：docker-stop-到底做了什么"><a href="#三、排查：docker-stop-到底做了什么" class="headerlink" title="三、排查：docker stop 到底做了什么"></a>三、排查：<code>docker stop</code> 到底做了什么</h2><h3 id="3-1-信号流程"><a href="#3-1-信号流程" class="headerlink" title="3.1 信号流程"></a>3.1 信号流程</h3><p><code>docker stop</code> 先给 <strong>PID 1</strong> 发 SIGTERM，等 <code>-t</code> 秒（默认 <strong>10 秒</strong>），还没退出就发 SIGKILL【实测】。这个默认 10 秒、以及 <code>STOPSIGNAL</code>（镜像可声明替代 SIGTERM 的停止信号，如 nginx &#x2F; php-fpm 用 SIGQUIT）均已联网核查确认。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant O as 运维/CI
+    participant D as Docker Engine
+    participant P as PID 1
+    participant J as Java 应用
+    O-&gt;&gt;D: docker stop（默认 -t 10）
+    D-&gt;&gt;P: 发 SIGTERM（或镜像 STOPSIGNAL）
+    alt exec 形式：PID 1 就是 java
+        P-&gt;&gt;J: SIGTERM 触发 shutdown hook
+        J-&gt;&gt;J: 停止接收 + 排空线程池
+        J--&gt;&gt;D: 在优雅期内退出，码 143
+    else shell 形式：PID 1 是 sh
+        P--xJ: 不转发 SIGTERM，hook 不跑
+        D-&gt;&gt;D: 等满 10 秒
+        D-&gt;&gt;P: 发 SIGKILL
+        D--&gt;&gt;O: 码 137，收尾逻辑没执行
+    end</code></pre>
+
+<p>关键点：Linux 内核对 PID 1 有特殊处理——<strong>进程作为 PID 1 且没有注册信号处理函数时，SIGTERM 会被直接忽略</strong>。容器里的第一个进程就是 PID 1，如果它是 shell 脚本或包装进程，信号就石沉大海，只能等超时被 SIGKILL。</p>
+<h3 id="3-2-六种启动方式对照"><a href="#3-2-六种启动方式对照" class="headerlink" title="3.2 六种启动方式对照"></a>3.2 六种启动方式对照</h3><p>同一个任务，只改启动方式【实测】：</p>
+<table>
+<thead>
+<tr>
+<th>启动方式</th>
+<th>PID 1 是谁</th>
+<th><code>docker stop</code> 用时</th>
+<th>退出码</th>
+<th>丢任务</th>
+<th>hook 触发了吗</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>F</strong> exec 形式：<code>java -cp … ShutdownLab …</code></td>
+<td>java</td>
+<td>3.8 s</td>
+<td>143</td>
+<td><strong>0 &#x2F; 200</strong></td>
+<td>是（SIGTERM 触发）</td>
+</tr>
+<tr>
+<td><strong>H</strong> <code>sh -c &quot;exec java …&quot;</code></td>
+<td>java（<code>exec</code> 替换掉 sh）</td>
+<td>3.8 s</td>
+<td>143</td>
+<td>0 &#x2F; 200</td>
+<td>是</td>
+</tr>
+<tr>
+<td><strong>G</strong> <code>sh -c &quot;java …; echo bye&quot;</code>，短任务</td>
+<td><strong>sh</strong>（java 是子进程）</td>
+<td>3.8 s</td>
+<td><strong>0</strong></td>
+<td>0 &#x2F; 200</td>
+<td>日志里有，但<strong>不是 SIGTERM 触发的</strong>：JVM 自己做完后正常退出才触发（+5099ms，晚于”正常结束” +5097ms）</td>
+</tr>
+<tr>
+<td><strong>G2</strong> 同 G，任务 400×200ms 共 20 秒</td>
+<td>sh</td>
+<td><strong>10.6 s</strong></td>
+<td><strong>137</strong></td>
+<td><strong>168 &#x2F; 400</strong></td>
+<td><strong>否</strong></td>
+</tr>
+<tr>
+<td><strong>I</strong> <code>--init</code>（tini）+ <code>sh -c &quot;java …; echo bye&quot;</code></td>
+<td>tini → sh → java</td>
+<td>0.5 s</td>
+<td>143</td>
+<td><strong>132 &#x2F; 200</strong></td>
+<td><strong>否</strong>（tini 把信号转给 sh，sh 退出，java 成孤儿被强杀）</td>
+</tr>
+<tr>
+<td><strong>J</strong> <code>--init</code> + exec 形式</td>
+<td>tini → java</td>
+<td>3.8 s</td>
+<td>143</td>
+<td>0 &#x2F; 200</td>
+<td>是</td>
+</tr>
+</tbody></table>
+<p><strong>G 最容易被忽略</strong>：任务碰巧在 10 秒内做完，看起来一切正常，其实 SIGTERM 根本没到 JVM。换成 G2（任务多一些），就是 10.6 秒后被 SIGKILL、退出码 137、丢 168 个、hook 没跑。<code>--init</code> 也不能单独救 shell 形式（I）：tini 把 SIGTERM 转给直接子进程 <code>sh</code>，<code>sh</code> 退出，java 变孤儿；<strong>必须 exec 形式 + <code>--init</code> 一起用（J）</strong>。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[docker stop] --&gt; B&#123;启动方式&#125;
+    B --&gt;|&quot;shell 形式 CMD java -jar&quot;| C[sh 是 PID 1]
+    C --&gt; D&#123;SIGTERM 转发?&#125;
+    D --&gt;|&quot;busybox ash 单命令&quot;| E[java 碰巧成为 PID 1&lt;br/&gt;hook 触发]
+    D --&gt;|&quot;dash 或多命令&quot;| F[java 是子进程&lt;br/&gt;收不到信号 → 137]
+    B --&gt;|&quot;exec 形式 JSON 数组&quot;| G[java 是 PID 1&lt;br/&gt;hook 触发 → 143]
+    B --&gt;|&quot;--init + exec 形式&quot;| H[tini → java&lt;br/&gt;hook 触发 → 143]
+    classDef good fill:#e8f7e8,stroke:#3a3,color:#060
+    classDef bad fill:#fee,stroke:#c33,color:#900
+    class E,G,H good
+    class C,F bad</code></pre>
+
+<h3 id="3-3-shell-形式是不是一定有问题，取决于镜像的-bin-sh"><a href="#3-3-shell-形式是不是一定有问题，取决于镜像的-bin-sh" class="headerlink" title="3.3 shell 形式是不是一定有问题，取决于镜像的 /bin/sh"></a>3.3 shell 形式是不是一定有问题，取决于镜像的 <code>/bin/sh</code></h3><p>【实测，<code>docker top</code>】：</p>
+<table>
+<thead>
+<tr>
+<th>镜像</th>
+<th><code>/bin/sh</code></th>
+<th><code>sh -c &#39;sleep 300&#39;</code>（单条）的 PID 1</th>
+<th><code>sh -c &#39;sleep 300; echo bye&#39;</code>（两条）的 PID 1</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>apache/kafka:3.8.0</code></td>
+<td>busybox ash</td>
+<td><strong>sleep</strong>（sh 被 exec 掉）</td>
+<td>sh</td>
+</tr>
+<tr>
+<td><code>alpine</code></td>
+<td>busybox ash</td>
+<td><strong>sleep</strong></td>
+<td>sh</td>
+</tr>
+<tr>
+<td><code>nginx:stable</code>（Debian）</td>
+<td><strong>dash</strong></td>
+<td><strong>sh</strong>（sleep 是子进程，没有 exec）</td>
+<td>sh</td>
+</tr>
+<tr>
+<td><code>mysql:8.0.36</code></td>
+<td>bash</td>
+<td><strong>sleep</strong>（经 coreutils）</td>
+<td>sh</td>
+</tr>
+</tbody></table>
+<p>也就是说，<code>CMD java -jar app.jar</code> 在 busybox &#x2F; bash 的镜像里<strong>碰巧</strong>没问题，在 dash 的镜像里 PID 1 会是 sh。素材作者没有在 dash 系的 JDK 镜像里跑 Java，”Debian &#x2F; Ubuntu 系的 JDK 镜像会出问题”只是由 <code>nginx:stable</code> 外推的【推测】。联网核查的实测还给出一个反直觉的提醒：<strong>exec 本身不是万能的</strong>——如果 <code>exec</code> 的程序自己不安装 SIGTERM handler（比如 <code>sleep</code>），它照样忽略信号；exec 的价值在于让”会处理 SIGTERM 的应用”直接成为 PID 1。所以 <strong>exec 形式依然是唯一不依赖镜像的写法</strong>。</p>
+<h3 id="3-4-加大-t-救不了-hook-没跑"><a href="#3-4-加大-t-救不了-hook-没跑" class="headerlink" title="3.4 加大 -t 救不了 hook 没跑"></a>3.4 加大 <code>-t</code> 救不了 hook 没跑</h3><p>常驻服务（任务做完也不退出，<code>RESIDENT=1</code>，400 个任务 × 200 ms 共 20 秒）【实测】：</p>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>启动方式</th>
+<th><code>-t</code></th>
+<th>用时</th>
+<th>退出码</th>
+<th>丢任务</th>
+<th>hook 触发</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>R1</td>
+<td>exec 形式</td>
+<td>30</td>
+<td>18.8 s</td>
+<td>143</td>
+<td>0 &#x2F; 400</td>
+<td>是</td>
+</tr>
+<tr>
+<td>R2</td>
+<td><code>sh -c &quot;java …; echo bye&quot;</code></td>
+<td>10</td>
+<td>10.6 s</td>
+<td>137</td>
+<td><strong>168 &#x2F; 400</strong></td>
+<td><strong>否</strong></td>
+</tr>
+<tr>
+<td>R3</td>
+<td>同 R2</td>
+<td><strong>30</strong></td>
+<td><strong>30.6 s</strong></td>
+<td>137</td>
+<td>0 &#x2F; 400</td>
+<td><strong>否</strong></td>
+</tr>
+<tr>
+<td>R4</td>
+<td><code>sh -c &quot;java …&quot;</code>（单条，busybox）</td>
+<td>30</td>
+<td>18.9 s</td>
+<td>143</td>
+<td>0 &#x2F; 400</td>
+<td>是</td>
+</tr>
+</tbody></table>
+<p>R3 说明一切：加大 <code>-t</code> 只是让 30 秒等满，最后还是 SIGKILL（137）。没丢任务仅因为任务在 20 秒内自己做完了，JVM 一直没收到信号；真实服务的收尾逻辑（刷缓存、注销注册中心）照样没执行，而且每次停机都白等满 30 秒。</p>
+<h2 id="四、解决：让信号到得了-JVM，让优雅期够长"><a href="#四、解决：让信号到得了-JVM，让优雅期够长" class="headerlink" title="四、解决：让信号到得了 JVM，让优雅期够长"></a>四、解决：让信号到得了 JVM，让优雅期够长</h2><h3 id="4-1-容器层"><a href="#4-1-容器层" class="headerlink" title="4.1 容器层"></a>4.1 容器层</h3><ul>
+<li>Dockerfile 用 <strong>exec 形式</strong>：<code>ENTRYPOINT [&quot;java&quot;, &quot;-jar&quot;, &quot;app.jar&quot;]</code>，不要写 <code>CMD java -jar app.jar</code>；</li>
+<li>必须用 shell 脚本启动时，最后一行写 <code>exec java …</code>；</li>
+<li>需要回收僵尸进程时加 <code>--init</code>（compose 里 <code>init: true</code>），<strong>同时保证 exec 形式</strong>；</li>
+<li><code>docker stop -t</code> &#x2F; compose 的 <code>stop_grace_period</code> 要比”hook 里最长排空时间”大，且 <strong>hook 内的等待时间 &lt; stop 的超时</strong>。</li>
+</ul>
+<h3 id="4-2-应用层-hook"><a href="#4-2-应用层-hook" class="headerlink" title="4.2 应用层 hook"></a>4.2 应用层 hook</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">Runtime.getRuntime().addShutdownHook(<span class="keyword">new</span> <span class="title class_">Thread</span>(() -&gt; &#123;</span><br><span class="line">    pool.shutdown();                                         <span class="comment">// 不再接新任务，队列里的继续做</span></span><br><span class="line">    <span class="keyword">try</span> &#123;</span><br><span class="line">        <span class="comment">// 等待时间必须 &lt; docker stop 的超时 − 回写耗时：默认 -t 10 时只能等几秒，-t 30 时可以等 25 秒</span></span><br><span class="line">        <span class="keyword">if</span> (!pool.awaitTermination(<span class="number">25</span>, TimeUnit.SECONDS)) &#123;</span><br><span class="line">            <span class="type">List</span>&lt;Runnable&gt; <span class="variable">left</span> <span class="operator">=</span> pool.shutdownNow();        <span class="comment">// 中断正在跑的；返回的只是队列里还没开始的</span></span><br><span class="line">            <span class="comment">// 把 left 对应的任务写回库 / MQ（任务对象要自带 id；</span></span><br><span class="line">            <span class="comment">// 用 submit() 提交的会被包成 FutureTask，拿不回业务对象）</span></span><br><span class="line">            <span class="comment">// 被中断的在途任务不在 left 里，只能靠&quot;任务落库&quot;兜底</span></span><br><span class="line">        &#125;</span><br><span class="line">    &#125; <span class="keyword">catch</span> (InterruptedException e) &#123; Thread.currentThread().interrupt(); &#125;</span><br><span class="line">&#125;));</span><br></pre></td></tr></table></figure>
+
+<p>要点：<code>awaitTermination</code> 必须真的等线程池（A&#x2F;B 对 C：不等就丢 132–136 个）；<strong>先停止接收新请求，再排空线程池</strong>，否则新来的 <code>execute()</code> 会抛 <code>RejectedExecutionException</code>（Spring Boot 的 <code>server.shutdown=graceful</code> 做的就是摘流量，【经验值，本篇没测】）。</p>
+<p>Spring 应用别自己再注册一个 <code>Runtime</code> hook 去关线程池【经验值，本篇没测】：多个 shutdown hook 并发执行、顺序不保证，会和 Spring 自己的关闭流程赛跑。更稳的是交给 Spring 管：<code>ThreadPoolTaskExecutor</code> 的 <code>waitForTasksToCompleteOnShutdown</code> + <code>awaitTerminationSeconds</code>。另外 <code>spring.lifecycle.timeout-per-shutdown-phase</code> 默认 30 秒，<strong>大于 <code>docker stop</code> 默认的 10 秒</strong>，也是常见的坑。</p>
+<h2 id="五、前后对比：信号到没到、优雅期够不够，是两件事"><a href="#五、前后对比：信号到没到、优雅期够不够，是两件事" class="headerlink" title="五、前后对比：信号到没到、优雅期够不够，是两件事"></a>五、前后对比：信号到没到、优雅期够不够，是两件事</h2><p>同样的 200 &#x2F; 400 个任务【实测】：</p>
+<table>
+<thead>
+<tr>
+<th>编号</th>
+<th>做法</th>
+<th>用时</th>
+<th>退出码</th>
+<th>做完 &#x2F; 答应</th>
+<th>丢失</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A</td>
+<td>没有 shutdown hook</td>
+<td>0.6 s</td>
+<td>—</td>
+<td>64 &#x2F; 200</td>
+<td><strong>136</strong>（5 次读数 128–136；JVM 收到 SIGTERM 就退出，非守护线程在干活也不会拦住它）</td>
+</tr>
+<tr>
+<td>B</td>
+<td>有 hook，但只打日志、不等线程池</td>
+<td>0.6 s</td>
+<td>—</td>
+<td>68 &#x2F; 200</td>
+<td><strong>132</strong></td>
+</tr>
+<tr>
+<td>C</td>
+<td>hook 里 <code>awaitTermination(30s)</code></td>
+<td>3.3 s</td>
+<td>—</td>
+<td><strong>200 &#x2F; 200</strong></td>
+<td><strong>0</strong></td>
+</tr>
+<tr>
+<td>D</td>
+<td>同 C，任务 400×200ms 共 20 秒，默认 <code>-t 10</code></td>
+<td><strong>10.6 s</strong></td>
+<td><strong>137</strong></td>
+<td>232 &#x2F; 400</td>
+<td><strong>168</strong>（hook 还在排空就被 SIGKILL）</td>
+</tr>
+<tr>
+<td>E</td>
+<td>同 D，<code>docker stop -t 30</code></td>
+<td>18.9 s</td>
+<td>143</td>
+<td><strong>400 &#x2F; 400</strong></td>
+<td><strong>0</strong></td>
+</tr>
+<tr>
+<td>G2</td>
+<td>shell 形式 + <code>-t 10</code></td>
+<td>10.6 s</td>
+<td>137</td>
+<td>—</td>
+<td>168，<strong>hook 没跑</strong></td>
+</tr>
+</tbody></table>
+<p>G2 和 D 丢的数量相同（都是 168），但原因完全不同：<strong>G2 是 hook 根本没跑，D 是 hook 在跑但没跑完</strong>。判断依据只能是 hook 日志和业务计数，不是退出码。还有一个持续 inflow 的实测（K &#x2F; L，每 10 ms 一个请求）：L 的排空本身 0 丢失，但排空期间 <strong>254–261 个新请求被线程池拒绝</strong>——所以务必先摘流量。</p>
+<h2 id="六、防复发"><a href="#六、防复发" class="headerlink" title="六、防复发"></a>六、防复发</h2><ol>
+<li>CI 里加一条检查：<code>docker run</code> 后 <code>docker top</code> 看 PID 1 是不是 java；</li>
+<li>发版演练时看 <code>docker stop</code> 耗时、退出码和 hook 日志；</li>
+<li>hook 开始 &#x2F; 结束各打一行日志，”答应数 vs 完成数”进监控；</li>
+<li>重要任务<strong>不要只放内存</strong>：接口答应用户之前先持久化（见下面误区 3 的三层分法）；</li>
+<li>用 compose 时把 <code>stop_grace_period</code> 写进发布规范，与 hook 超时对齐。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>误区 1：退出码 143 &#x3D; 优雅停机 &#x3D; 没丢任务。</strong> 143 只是 128+15，表示 PID 1 因 SIGTERM 终止。本篇实测中 I 的退出码是 143 却丢了 132 个；A、B 本篇未记录退出码（第五节表格记为”—“）；K 只记录了排空期间 254–261 个新请求被线程池拒绝，没有给出退出码和丢失数，不在退出码对照之列。F&#x2F;H&#x2F;J 排空成功时也是 143。判断丢没丢要看 hook 日志和业务计数。</li>
+<li><strong>误区 2：加大 <code>docker stop -t</code> 就能让收尾逻辑执行。</strong> R3 实测 30 秒等满、退出码 137、hook 仍未触发。<code>-t</code> 只决定”等多久”，不决定”信号到没到 JVM”。</li>
+<li><strong>误区 3：hook 能保住所有任务。</strong> hook 只管正常停机。<code>kill -9</code>、OOM、宿主机宕机、排空超时被 SIGKILL，hook 都不会跑。素材把”丢”分三层：① 正常停机、任务还在内存 → <strong>避免</strong>（优雅停机）；② 异常停机 → <strong>补偿</strong>（任务落库 + 租约 + 幂等）；③ 本来就可丢（统计、日志）→ <strong>兜底</strong>（接受丢失 + 对账）。</li>
+<li><strong>误区 4：结果表幂等 &#x3D; 业务幂等。</strong> 补偿实验 <code>OutboxLab</code> 里，worker A 跑 1.5 秒后被 <code>docker kill</code>（SIGKILL），worker B 接手把 200 个任务全部做完、结果表”多写 0 次”，但<strong>发券这个外部副作用执行了 204 次（重复 4 次）</strong>——被杀时在途的任务已发券、还没写结果，B 重新认领后又发了一次。这是至少一次（at-least-once）语义：结果表主键挡不住外部副作用，<strong>副作用本身必须幂等</strong>（券表按订单号建唯一键，发券和标记完成放同一事务）。</li>
+<li><strong>误区 5：租约短一点没关系，有 owner 校验就行。</strong> 实测中租约 1 秒、任务 1.5 秒时，两个 worker 互相抢来抢去：60 秒后仍有 4 个任务没完成，副作用执行 208 次（重复 184 次），owner 校验拦下 188 次——<strong>活锁</strong>。租约必须大于”认领到完成的最长时间”（含批内排队），长任务还要续租。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><code>docker stop</code> 默认发 SIGTERM 给 PID 1、等 10 秒、再 SIGKILL；退出码 143 &#x3D; 128+15，137 &#x3D; 128+9，**退出码不能回答”任务丢没丢”**。</li>
+<li>丢失的根因通常是 shell 形式启动让 <code>sh</code> 成为 PID 1，SIGTERM 到不了 JVM：<code>--init</code> 单独用不够，<strong>exec 形式才是唯一不依赖镜像的写法</strong>。</li>
+<li>加大 <code>-t</code> 只延长等待，救不了”hook 没跑”；hook 里必须真的 <code>awaitTermination</code>，且等待时间 &lt; stop 超时；先摘流量再排空。</li>
+<li>实测中无 hook 丢 136 个（5 次读数 128–136）、只打日志丢 132、排空成功丢 0；排空超时被 SIGKILL 丢 168，shell 形式同样丢 168 但 hook 根本没跑。</li>
+<li>异常停机只能靠补偿：接口答应前先持久化任务（落库 &#x2F; MQ）+ 租约大于任务耗时 + 副作用幂等 + 对账兜底；结果表幂等不等于副作用幂等。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Docker/" rel="tag"># Docker</a>
+              <a href="/tags/SIGTERM/" rel="tag"># SIGTERM</a>
+              <a href="/tags/PID-1/" rel="tag"># PID 1</a>
+              <a href="/tags/shutdown-hook/" rel="tag"># shutdown hook</a>
+              <a href="/tags/%E4%BC%98%E9%9B%85%E5%81%9C%E6%9C%BA/" rel="tag"># 优雅停机</a>
+              <a href="/tags/%E7%BA%BF%E7%A8%8B%E6%B1%A0/" rel="tag"># 线程池</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/ClickHouse%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%8E%92%E5%BA%8F%E9%94%AE%E4%B8%8D%E5%8C%B9%E9%85%8D/" rel="prev" title="排序键不匹配，2000 万行读了 1836 万行：ClickHouse 命中 8192 行的 2242 倍">
+                  <i class="fa fa-angle-left"></i> 排序键不匹配，2000 万行读了 1836 万行：ClickHouse 命中 8192 行的 2242 倍
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E7%BA%A2%E9%98%9F%E6%94%BB%E5%87%BB%E9%9D%A2/" rel="next" title="红队视角：文件上传、忘记密码、支付回调的攻击面与防守层">
+                  红队视角：文件上传、忘记密码、支付回调的攻击面与防守层 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

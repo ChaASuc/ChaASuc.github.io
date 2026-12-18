@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="方案评审的隐藏清单：看到”先查再写”就想起原子操作评审会上方案看着都对，上线后却出了事：钱退了但状态没变、缓存越权、消息重复入账。这些坑有规律可循：看到”先查再写”要想到竞态，看到”跨两个存储”要想到对账。素材里 15 道方案评审题（退款、知识库问答、优惠券、积分、JWT、订单超时关闭……）的共性可以抽成四类信号，每类附检查项和真实踩坑案例。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="方案评审的隐藏清单：看到&quot;先查再写&quot;就想起原子操作">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%B9%E6%A1%88%E8%AF%84%E5%AE%A1%E9%9A%90%E8%97%8F%E6%B8%85%E5%8D%95/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="方案评审的隐藏清单：看到”先查再写”就想起原子操作评审会上方案看着都对，上线后却出了事：钱退了但状态没变、缓存越权、消息重复入账。这些坑有规律可循：看到”先查再写”要想到竞态，看到”跨两个存储”要想到对账。素材里 15 道方案评审题（退款、知识库问答、优惠券、积分、JWT、订单超时关闭……）的共性可以抽成四类信号，每类附检查项和真实踩坑案例。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="幂等">
+<meta property="article:tag" content="方案评审">
+<meta property="article:tag" content="权限">
+<meta property="article:tag" content="异步">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%B9%E6%A1%88%E8%AF%84%E5%AE%A1%E9%9A%90%E8%97%8F%E6%B8%85%E5%8D%95/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%B9%E6%A1%88%E8%AF%84%E5%AE%A1%E9%9A%90%E8%97%8F%E6%B8%85%E5%8D%95/","path":"2026/11/24/系统设计-方案评审隐藏清单/","title":"方案评审的隐藏清单：看到\"先查再写\"就想起原子操作"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>方案评审的隐藏清单：看到"先查再写"就想起原子操作 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E6%96%B9%E6%A1%88%E8%AF%84%E5%AE%A1%E7%9A%84%E9%9A%90%E8%97%8F%E6%B8%85%E5%8D%95%EF%BC%9A%E7%9C%8B%E5%88%B0%E2%80%9D%E5%85%88%E6%9F%A5%E5%86%8D%E5%86%99%E2%80%9D%E5%B0%B1%E6%83%B3%E8%B5%B7%E5%8E%9F%E5%AD%90%E6%93%8D%E4%BD%9C"><span class="nav-number">1.</span> <span class="nav-text">方案评审的隐藏清单：看到”先查再写”就想起原子操作</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E6%8C%89%E4%BF%A1%E5%8F%B7%E8%AF%84%E5%AE%A1"><span class="nav-number">1.1.</span> <span class="nav-text">一、按信号评审</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%BF%A1%E5%8F%B7%E4%B8%80%EF%BC%9A%E8%AF%BB%E5%90%8E%E5%86%99%E6%98%AF%E7%AB%9E%E6%80%81%EF%BC%8C%E7%94%A8%E5%8E%9F%E5%AD%90%E6%93%8D%E4%BD%9C%E6%88%96%E5%94%AF%E4%B8%80%E7%BA%A6%E6%9D%9F"><span class="nav-number">1.2.</span> <span class="nav-text">二、信号一：读后写是竞态，用原子操作或唯一约束</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E4%BF%A1%E5%8F%B7%E4%BA%8C%EF%BC%9A%E8%B7%A8%E5%AD%98%E5%82%A8%E8%A6%81%E9%80%9A%E8%BF%87%E5%AF%B9%E8%B4%A6%E3%80%81%E5%B9%82%E7%AD%89%E3%80%81%E8%A1%A5%E5%81%BF%E5%85%9C%E5%BA%95"><span class="nav-number">1.3.</span> <span class="nav-text">三、信号二：跨存储要通过对账、幂等、补偿兜底</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%BF%A1%E5%8F%B7%E4%B8%89%EF%BC%9A%E6%9D%83%E9%99%90%E8%A6%81%E6%89%AB%E5%88%B0%E5%90%84%E4%B8%AA%E7%BB%B4%E5%BA%A6"><span class="nav-number">1.4.</span> <span class="nav-text">四、信号三：权限要扫到各个维度</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E4%BF%A1%E5%8F%B7%E5%9B%9B%EF%BC%9A%E5%BC%82%E6%AD%A5%E8%A6%81%E5%A4%84%E7%90%86%E5%A4%B1%E8%B4%A5%E3%80%81%E9%87%8D%E5%A4%8D%E3%80%81%E4%B9%B1%E5%BA%8F%E3%80%81%E4%B8%A2%E5%A4%B1"><span class="nav-number">1.5.</span> <span class="nav-text">五、信号四：异步要处理失败、重复、乱序、丢失</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E8%AF%84%E5%AE%A1%E6%97%B6%E6%80%8E%E4%B9%88%E7%94%A8%E8%BF%99%E4%BB%BD%E6%B8%85%E5%8D%95"><span class="nav-number">1.6.</span> <span class="nav-text">六、评审时怎么用这份清单</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%B9%E6%A1%88%E8%AF%84%E5%AE%A1%E9%9A%90%E8%97%8F%E6%B8%85%E5%8D%95/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="方案评审的隐藏清单：看到&quot;先查再写&quot;就想起原子操作 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          方案评审的隐藏清单：看到"先查再写"就想起原子操作
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="方案评审的隐藏清单：看到”先查再写”就想起原子操作"><a href="#方案评审的隐藏清单：看到”先查再写”就想起原子操作" class="headerlink" title="方案评审的隐藏清单：看到”先查再写”就想起原子操作"></a>方案评审的隐藏清单：看到”先查再写”就想起原子操作</h1><p>评审会上方案看着都对，上线后却出了事：钱退了但状态没变、缓存越权、消息重复入账。这些坑有规律可循：看到”先查再写”要想到竞态，看到”跨两个存储”要想到对账。素材里 15 道方案评审题（退款、知识库问答、优惠券、积分、JWT、订单超时关闭……）的共性可以抽成四类信号，每类附检查项和真实踩坑案例。</p>
+<span id="more"></span>
+
+<h2 id="一、按信号评审"><a href="#一、按信号评审" class="headerlink" title="一、按信号评审"></a>一、按信号评审</h2><p>素材里的评审结果按严重程度分三级（【素材定义】）：</p>
+<ul>
+<li><strong>P0</strong>：会造成资金、数据、越权问题；</li>
+<li><strong>P1</strong>：会造成线上故障；</li>
+<li><strong>P2</strong>：改进项。</li>
+</ul>
+<p>每条写成”问题 → 改法”。逐题背答案没用，因为题目永远在变；但题目里的<strong>信号</strong>是稳定的。四类信号如下：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    Q&#123;&quot;评审方案里出现了什么信号?&quot;&#125; --&gt;|&quot;先查再写 / 检查后扣减&quot;| S1[&quot;信号1:原子操作&lt;br/&gt;或唯一约束&quot;]
+    Q --&gt;|&quot;跨两个存储&quot;| S2[&quot;信号2:对账&lt;br/&gt;幂等 + 补偿&quot;]
+    Q --&gt;|&quot;权限 / 租户 / 角色&quot;| S3[&quot;信号3:全维度&lt;br/&gt;缓存/检索/日志/导出&quot;]
+    Q --&gt;|&quot;异步 / MQ / 回调&quot;| S4[&quot;信号4:失败/重复&lt;br/&gt;乱序/丢失&quot;]
+    S1 --&gt; R[&quot;输出:问题 → 改法,并标 P0/P1/P2&quot;]
+    S2 --&gt; R
+    S3 --&gt; R
+    S4 --&gt; R</code></pre>
+
+<p>这四类信号不是互斥的：一个退款方案会同时命中”先查再写””跨两个存储””异步”三类，所以评审要按信号逐条扫，而不是找到一个问题就停下来。</p>
+<h2 id="二、信号一：读后写是竞态，用原子操作或唯一约束"><a href="#二、信号一：读后写是竞态，用原子操作或唯一约束" class="headerlink" title="二、信号一：读后写是竞态，用原子操作或唯一约束"></a>二、信号一：读后写是竞态，用原子操作或唯一约束</h2><p>“先查询当前状态，满足条件再写入”在单线程里没问题，在并发下就是竞态——两个请求可能同时通过检查，然后各写一次。</p>
+<p>素材里的真实翻车与改法：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>先查再写的竞态</th>
+<th>改法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>优惠券领取</td>
+<td>先查”是否已领 + 库存是否够”，再扣库存</td>
+<td>原子操作（Lua 同时检查限领和库存、再扣减），或数据库条件更新 <code>stock = stock - 1 WHERE stock &gt; 0</code></td>
+</tr>
+<tr>
+<td>并发退款</td>
+<td>用户连点两次，两个请求都通过”未退款”检查</td>
+<td>对（订单, 退款项）加唯一约束，或用 <code>待支付 → 退款中</code> 的条件更新</td>
+</tr>
+<tr>
+<td>额度扣减</td>
+<td><code>GET</code> 再 <code>DECR</code> 会超扣</td>
+<td>用 Lua 原子完成”检查并扣减”，或先 <code>DECR</code>、结果小于 0 再回滚</td>
+</tr>
+<tr>
+<td>积分扣减</td>
+<td>读出来在内存里改再写回，互相覆盖</td>
+<td>用 <code>SET points = points + ?</code>，扣减时带 <code>AND points &gt;= ?</code></td>
+</tr>
+<tr>
+<td>定时任务锁</td>
+<td><code>SETNX</code> 和 <code>EXPIRE</code> 是两步，进程在中间崩了就留一把永不过期的锁</td>
+<td>用 <code>SET key value NX PX 30000</code> 一步完成</td>
+</tr>
+</tbody></table>
+<p>两个容易被忽略的延伸：</p>
+<ol>
+<li><strong>唯一约束不只是”防重复”，还是识别重复的手段</strong>。优惠券对（用户, 券[, 期次]）加唯一索引，重复请求靠唯一键冲突来识别；积分建流水表，（用户, 业务类型, 业务单号）唯一，加积分是”插流水 + 更新余额”同一事务，既对账又幂等。</li>
+<li><strong>锁本身也会错</strong>。释放锁时直接 <code>DEL</code> 可能误删别人的锁（自己的锁已过期、别人刚加上），要写唯一值，释放时用 Lua 比对后再删。主从切换时锁还会丢——所以<strong>不要靠锁保证正确性</strong>，用”任务名 + 调度批次”的数据库唯一约束做最终兜底，任务本身也要幂等。</li>
+</ol>
+<h2 id="三、信号二：跨存储要通过对账、幂等、补偿兜底"><a href="#三、信号二：跨存储要通过对账、幂等、补偿兜底" class="headerlink" title="三、信号二：跨存储要通过对账、幂等、补偿兜底"></a>三、信号二：跨存储要通过对账、幂等、补偿兜底</h2><p>只要一个操作横跨两个存储（DB + 支付平台、DB + MQ、Redis + DB），就不可能靠单个事务保证原子性。评审时要问三件事：<strong>中间崩溃怎么办？重复执行怎么办？怎么发现不一致？</strong></p>
+<p>退款是最好的例子：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant U as 用户请求
+    participant DB as 退款单(数据库)
+    participant Pay as 支付平台
+    participant Job as 补偿任务
+    U-&gt;&gt;DB: 落一条&quot;退款中&quot;退款单(幂等键=退款单号)
+    DB-&gt;&gt;Pay: 调支付(带幂等键)
+    alt 回调 / 查单成功
+        Pay--&gt;&gt;DB: 改成&quot;已退款&quot;
+    else 中间崩溃 / 超时
+        Job-&gt;&gt;DB: 定期扫&quot;退款中&quot;记录
+        Job-&gt;&gt;Pay: 先查单再决定重发
+    end
+    Note over U,Job: 若先调支付再改状态,崩溃时就&quot;钱退了但状态没变&quot;</code></pre>
+
+<p>要点：</p>
+<ul>
+<li><strong>先落状态再调外部</strong>：先落”退款中”的退款单，再调支付，回调或查单后改成”已退款”；补偿任务定期扫”退款中”的记录。反过来”先调支付、再改状态”，中间崩溃就是 P0 资金问题。</li>
+<li><strong>改状态与发 MQ 不是原子的</strong>：用本地消息表，和状态变更放在同一个事务里。</li>
+<li><strong>Redis 只做预扣，数据库为准</strong>：库存在 Redis 里扣、异步落库时，以数据库为准，Redis 只做预扣，并对账；Redis 丢数据时能修复。额度也一样——以数据库为准，定期对账。</li>
+<li><strong>补偿要有上限</strong>：无限重试会拖垮系统，要设重试上限、退避、死信队列和告警。</li>
+</ul>
+<h2 id="四、信号三：权限要扫到各个维度"><a href="#四、信号三：权限要扫到各个维度" class="headerlink" title="四、信号三：权限要扫到各个维度"></a>四、信号三：权限要扫到各个维度</h2><p>权限问题最容易在”主流程之外”漏掉。评审时要逐个维度问过去：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>典型漏法</th>
+<th>改法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>缓存</td>
+<td>缓存键只有问题文本，导致越权命中别人的答案</td>
+<td>键里带租户和权限集合，或命中时再复核文档权限；撤权后主动淘汰相关缓存</td>
+</tr>
+<tr>
+<td>检索</td>
+<td>权限过滤放在检索之后，top-5 可能被过滤空</td>
+<td>把权限作为元数据过滤，放在检索阶段</td>
+</tr>
+<tr>
+<td>日志</td>
+<td>只记最终答案，出事无法追溯</td>
+<td>记录原问题、改写后的问题、召回片段和分数、最终上下文、答案、token 数</td>
+</tr>
+<tr>
+<td>导出 &#x2F; 下载</td>
+<td>文件存本地磁盘；下载链接谁拿到都能下</td>
+<td>改存对象存储；下载链接用签名、过期时间和权限校验</td>
+</tr>
+<tr>
+<td>接口</td>
+<td>会话 ID 自增可枚举；角色写在 token 里，改权限后不生效</td>
+<td>校验会话归属，对外用不可预测 ID；权限由服务端实时查，或 token 短有效期；敏感操作再次鉴权</td>
+</tr>
+<tr>
+<td>抓取 &#x2F; 入库</td>
+<td>用管理员账号抓取网页，权限被放大</td>
+<td>入库时保存页面的权限信息，检索时按用户权限过滤</td>
+</tr>
+<tr>
+<td>第三方模型</td>
+<td>完整历史直接发给第三方</td>
+<td>脱敏后再发；给坐席的摘要也做权限控制和脱敏</td>
+</tr>
+</tbody></table>
+<p>**最关键的一条是”检索阶段的权限过滤”**：如果先把 top-5 检索出来再过滤权限，很可能剩下的结果为空，用户看到的是”没找到”而不是”无权访问”——这既是越权风险，也是体验问题。权限必须作为元数据在检索阶段就参与过滤。</p>
+<p>还有一个反直觉的点：<strong>前端隐藏不等于删除</strong>。前端看不到，不代表数据没了。要做软删除加保留期，到期后物理删除，并支持按用户要求删除。</p>
+<h2 id="五、信号四：异步要处理失败、重复、乱序、丢失"><a href="#五、信号四：异步要处理失败、重复、乱序、丢失" class="headerlink" title="五、信号四：异步要处理失败、重复、乱序、丢失"></a>五、信号四：异步要处理失败、重复、乱序、丢失</h2><p>异步把”即时一致”换成了”最终一致”，代价是四种故障都要单独处理。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;方案里出现异步/MQ/回调&quot;] --&gt; F&#123;&quot;失败:怎么处理?&quot;&#125;
+    F --&gt;|&quot;没定义&quot;| F1[&quot;P0:补重试上限+退避+死信+告警&quot;]
+    F --&gt;|&quot;已定义&quot;| D&#123;&quot;重复:幂等吗?&quot;&#125;
+    D --&gt;|&quot;没有唯一键&quot;| D1[&quot;P0:加业务唯一键,消费端去重&quot;]
+    D --&gt;|&quot;有唯一键&quot;| O&#123;&quot;乱序:有顺序依赖吗?&quot;&#125;
+    O --&gt;|&quot;有&quot;| O1[&quot;按业务键进同一队列;切换时先旧后新&quot;]
+    O --&gt;|&quot;无&quot;| L&#123;&quot;丢失:权威数据在哪?&quot;&#125;
+    L --&gt;|&quot;只靠通知&quot;| L1[&quot;P0:以数据库为准,定时对账补发&quot;]
+    L --&gt;|&quot;有对账&quot;| OK[&quot;通过这一维检查&quot;]</code></pre>
+
+<p>逐条的典型翻车（全部来自素材）：</p>
+<table>
+<thead>
+<tr>
+<th>四问</th>
+<th>典型翻车</th>
+<th>兜底手段</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>失败</strong></td>
+<td>大文件同步处理超时；解析失败返回 500；失败只发邮件</td>
+<td>改成异步任务并记状态（上传→解析→切块→向量化→完成&#x2F;失败），返回任务 ID；每个阶段可重试、可断点续传；告警接入监控系统</td>
+</tr>
+<tr>
+<td><strong>重复</strong></td>
+<td>消息重复导致重复入账、重复积分</td>
+<td>消费端按业务单号唯一键去重；加积分是”插流水 + 更新余额”同一事务</td>
+</tr>
+<tr>
+<td><strong>乱序</strong></td>
+<td>消息队列迁移时新旧交错；订单超时关闭与用户支付并发</td>
+<td>有序消息按业务键进同一队列；切换时先让旧队列消费完再让新队列接管；”用户支付”与”系统关闭”用条件更新 <code>待支付 → 已关闭</code>，更新失败说明已支付，不释放库存</td>
+</tr>
+<tr>
+<td><strong>丢失</strong></td>
+<td>依赖 Redis 过期事件做订单超时关闭——它不保证送达，服务重启期间的事件会丢</td>
+<td>用延迟队列或按（状态, 超时时间）索引的定时扫描作为权威，过期事件只做加速</td>
+</tr>
+</tbody></table>
+<p>还有一个典型的”异步 + 权限”组合坑：删除只删元数据、向量还在，”幽灵文档”会继续被检索到。修法是按文档 ID 和版本同步删除向量，先标记不可检索，再异步清理，并定期对账孤儿片段。</p>
+<h2 id="六、评审时怎么用这份清单"><a href="#六、评审时怎么用这份清单" class="headerlink" title="六、评审时怎么用这份清单"></a>六、评审时怎么用这份清单</h2><p>拿到一份方案，按四类信号扫一遍，比逐行细读更容易抓到 P0：</p>
+<ol>
+<li>**”查了再写”**：出现”先判断状态&#x2F;库存&#x2F;额度，再执行”时，要问”并发下两个请求同时通过怎么办”。</li>
+<li>**”两个存储”**：出现 DB + MQ、DB + 第三方、Redis + DB 时，要问”中间崩溃&#x2F;重复&#x2F;不一致怎么发现”。</li>
+<li>**”权限词”**：出现租户、角色、用户、导出、下载时，逐个过缓存、检索、日志、导出、接口五维。</li>
+<li>**”异步词”**：出现 MQ、回调、异步任务、过期事件时，逐条问失败、重复、乱序、丢失。</li>
+</ol>
+<p>扫完之后，把找到的问题按 P0&#x2F;P1&#x2F;P2 分级写成”问题 → 改法”，评审意见就不再是零散的”这里要注意一下”。</p>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><p><strong>误区一：评审只要看清主流程就行。</strong><br>P0 往往不在主流程，而在”崩溃之后””重复之后””主流程之外”。退款方案里先调支付还是先改状态、删除时向量有没有同步删、缓存键里有没有租户——这些才是致命点。</p>
+<p><strong>误区二：加锁就能解决并发问题。</strong><br><code>SETNX</code> + <code>EXPIRE</code> 两步不原子、释放时误删别人的锁、主从切换锁丢失，都是素材里的 P0&#x2F;P1。正确做法是单步原子命令 + 唯一值 + Lua 比对释放，并且<strong>最终正确性靠数据库唯一约束兜底，不靠锁</strong>。</p>
+<p><strong>误区三：用了 MQ 就天然解耦、天然可靠。</strong><br>MQ 引入的是四种新故障（失败、重复、乱序、丢失），每一种都要设计。而且消费端必须幂等——迁移期间消息重复几乎不可避免。</p>
+<p><strong>误区四：权限校验放在接口层就够了。</strong><br>缓存、检索、日志、导出、抓取入库都有各自的权限维度。任何一个漏掉，都是越权 P0。</p>
+<p><strong>误区五：P0&#x2F;P1&#x2F;P2 只是严重程度标签，不影响改法。</strong><br>分级决定修复优先级：资金、数据、越权问题（P0）必须先解决再往下评；线上故障类（P1）要有明确兜底；改进项（P2）可以排期。</p>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li><strong>评审按四类信号扫</strong>：先查再写 → 原子&#x2F;唯一约束；跨两个存储 → 对账、幂等、补偿；权限 → 全维度；异步 → 失败、重复、乱序、丢失。</li>
+<li><strong>并发下”检查 + 写入”必须合为一步</strong>：Lua 原子操作或数据库条件更新，再用唯一约束兜底。</li>
+<li><strong>跨存储要把中间件当不可靠</strong>：先落状态再调外部，本地消息表保原子，补偿任务和定期对账兜底。</li>
+<li><strong>权限要扫到缓存、检索、日志、导出、接口五个维度</strong>，尤其是检索阶段的元数据过滤。</li>
+<li><strong>异步要逐条回答四问</strong>：失败有重试上限和死信，重复有唯一键，乱序有业务键路由，丢失有权威数据和定期对账。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%B9%82%E7%AD%89/" rel="tag"># 幂等</a>
+              <a href="/tags/%E6%96%B9%E6%A1%88%E8%AF%84%E5%AE%A1/" rel="tag"># 方案评审</a>
+              <a href="/tags/%E6%9D%83%E9%99%90/" rel="tag"># 权限</a>
+              <a href="/tags/%E5%BC%82%E6%AD%A5/" rel="tag"># 异步</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%8A%A2%E7%BA%A2%E5%8C%85%E9%AB%98QPS/" rel="prev" title="1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作">
+                  <i class="fa fa-angle-left"></i> 1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%B9%82%E7%AD%89%E5%8E%BB%E9%87%8D%E8%A1%A8%E6%A8%A1%E5%BC%8F/" rel="next" title="幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故">
+                  幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

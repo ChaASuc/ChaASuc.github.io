@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查【实测】500 个正在 sleep 的虚拟线程（Virtual Thread），jstack 里名字以 vt- 开头的有 0 个，kill -3 的 dump 里也是 0 个；换成 jcmd &lt;pid&gt; Thread.dump_to_file -for">
+<meta property="og:type" content="article">
+<meta property="og:title" content="jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E8%99%9A%E6%8B%9F%E7%BA%BF%E7%A8%8B%E9%92%89%E4%BD%8F%E4%B8%8EJSON-dump/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查【实测】500 个正在 sleep 的虚拟线程（Virtual Thread），jstack 里名字以 vt- 开头的有 0 个，kill -3 的 dump 里也是 0 个；换成 jcmd &lt;pid&gt; Thread.dump_to_file -for">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="JDK 21">
+<meta property="article:tag" content="虚拟线程">
+<meta property="article:tag" content="线程Dump">
+<meta property="article:tag" content="钉住">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E8%99%9A%E6%8B%9F%E7%BA%BF%E7%A8%8B%E9%92%89%E4%BD%8F%E4%B8%8EJSON-dump/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E8%99%9A%E6%8B%9F%E7%BA%BF%E7%A8%8B%E9%92%89%E4%BD%8F%E4%B8%8EJSON-dump/","path":"2026/12/14/JVM故障排查-虚拟线程钉住与JSON-dump/","title":"jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#jstack-%E9%87%8C-0-%E4%B8%AA-vt-%E7%BA%BF%E7%A8%8B%E3%80%81synchronized-1083-ms%EF%BC%9AJDK-21-%E8%99%9A%E6%8B%9F%E7%BA%BF%E7%A8%8B%E9%92%89%E4%BD%8F%E4%B8%8E-JSON-dump-%E6%8E%92%E6%9F%A5"><span class="nav-number">1.</span> <span class="nav-text">jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%8E%B0%E8%B1%A1%EF%BC%9A%E4%B8%A4%E5%A4%84%E9%83%BD%E5%9D%8F%E5%9C%A8%E2%80%9D%E7%9C%8B%E4%B8%8D%E8%A7%81%E2%80%9D"><span class="nav-number">1.1.</span> <span class="nav-text">现象：两处都坏在”看不见”</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#5a-jstack-%E9%87%8C%E6%90%9C%E4%B8%8D%E5%88%B0-vt-%E7%BA%BF%E7%A8%8B"><span class="nav-number">1.1.1.</span> <span class="nav-text">5a jstack 里搜不到 vt- 线程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5b-%E5%B9%B6%E5%8F%91%E6%B2%A1%E6%8F%90%E5%8D%87%EF%BC%8C%E5%83%8F%E6%98%AF%E9%80%80%E5%9B%9E%E2%80%9D%E7%BA%BF%E7%A8%8B%E6%95%B0-CPU-%E6%A0%B8%E6%95%B0%E2%80%9D"><span class="nav-number">1.1.2.</span> <span class="nav-text">5b 并发没提升，像是退回”线程数 &#x3D; CPU 核数”</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E7%95%99%E7%8E%B0%E5%9C%BA%EF%BC%8C%E5%88%AB%E6%80%A5%E7%9D%80%E5%8A%A0%E7%BA%BF%E7%A8%8B"><span class="nav-number">1.2.</span> <span class="nav-text">止损：先留现场，别急着加线程</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%92%E6%9F%A5%EF%BC%9A%E4%BB%8E%E2%80%9D%E7%9C%8B%E4%B8%8D%E5%88%B0%E2%80%9D%E5%88%B0%E2%80%9D%E5%AE%9A%E4%BD%8D%E5%88%B0%E8%A1%8C%E2%80%9D"><span class="nav-number">1.3.</span> <span class="nav-text">排查：从”看不到”到”定位到行”</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-%E4%BC%A0%E7%BB%9F-dump-%E7%9C%8B%E8%BD%BD%E4%BD%93%E7%BA%BF%E7%A8%8B%EF%BC%9ACarrying-virtual-thread-%E6%9C%AC%E8%BA%AB%E5%B0%B1%E6%98%AF%E4%BF%A1%E5%8F%B7"><span class="nav-number">1.3.1.</span> <span class="nav-text">1. 传统 dump 看载体线程：Carrying virtual thread 本身就是信号</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-JSON-dump-%E6%89%BE%E5%87%BA%E2%80%9D%E5%B7%B2%E5%8D%B8%E8%BD%BD%E2%80%9D%E7%9A%84%E8%99%9A%E6%8B%9F%E7%BA%BF%E7%A8%8B"><span class="nav-number">1.3.2.</span> <span class="nav-text">2. JSON dump 找出”已卸载”的虚拟线程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-%E7%B2%BE%E7%AE%80-JRE-%E5%AE%B9%E5%99%A8%E6%B2%A1%E6%9C%89-jcmd"><span class="nav-number">1.3.3.</span> <span class="nav-text">3. 精简 JRE 容器没有 jcmd</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-%E9%92%89%E4%BD%8F%E7%9A%84%E5%AE%9A%E4%BD%8D%EF%BC%9A-Djdk-tracePinnedThreads-short-%E4%B8%8E-JFR"><span class="nav-number">1.3.4.</span> <span class="nav-text">4. 钉住的定位：-Djdk.tracePinnedThreads&#x3D;short 与 JFR</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%80%90%E6%9D%A1%E4%BF%AE%E6%B3%95"><span class="nav-number">1.4.</span> <span class="nav-text">逐条修法</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%89%8D%E5%90%8E%E9%AA%8C%E8%AF%81%EF%BC%9A%E5%90%8C%E4%B8%80%E5%AE%9E%E9%AA%8C%EF%BC%8C%E4%B8%A4%E4%B8%AA%E7%89%88%E6%9C%AC"><span class="nav-number">1.5.</span> <span class="nav-text">前后验证：同一实验，两个版本</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%98%E6%96%B9%E5%87%BA%E5%A4%84%EF%BC%88%E5%86%99%E4%BD%9C%E5%BD%93%E5%A4%A9%E6%A0%B8%E5%AE%9E%EF%BC%8C2026-12-14%EF%BC%89"><span class="nav-number">1.9.</span> <span class="nav-text">官方出处（写作当天核实，2026-12-14）</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E8%99%9A%E6%8B%9F%E7%BA%BF%E7%A8%8B%E9%92%89%E4%BD%8F%E4%B8%8EJSON-dump/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-14 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-14T00:00:00+08:00">2026-12-14</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="jstack-里-0-个-vt-线程、synchronized-1083-ms：JDK-21-虚拟线程钉住与-JSON-dump-排查"><a href="#jstack-里-0-个-vt-线程、synchronized-1083-ms：JDK-21-虚拟线程钉住与-JSON-dump-排查" class="headerlink" title="jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查"></a>jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查</h1><p>【实测】500 个正在 <code>sleep</code> 的虚拟线程（Virtual Thread），<code>jstack</code> 里名字以 <code>vt-</code> 开头的有 <strong>0</strong> 个，<code>kill -3</code> 的 dump 里也是 <strong>0</strong> 个；换成 <code>jcmd &lt;pid&gt; Thread.dump_to_file -format=json &lt;文件&gt;</code>，303 KB 的 JSON 里这 500 个线程连名字带栈全都在。另一组数字更直观：20 个虚拟线程各睡 100 ms、载体线程限 2 个，JDK 21.0.9 上 <code>synchronized</code> 用了 <strong>1,083 ms</strong>，<code>ReentrantLock</code> 只用 133 ms；到 JDK 25.0.3，<code>synchronized</code> 降到 122 ms。两件事撞在一起，就是 JDK 21 虚拟线程排查最容易懵的地方：传统 dump 看不见业务线程，而 <code>synchronized</code> 会把载体线程钉住（Pinning）。</p>
+<span id="more"></span>
+
+<blockquote>
+<p>证据等级：【实测】来自 findJ 43 号素材的本机实验；【推算】由实测数字按公式估算；【经验值】本批未复现的经验判断；【文档】写作当天（2026-12-14）在官方文档核实、附 URL；【待核实】官方资料查不到、暂按原文保留。本文要求的三项联网核实均有官方出处，没有遗留的【待核实】项；素材里明确【未测】的部分单独标注，不外推。</p>
+</blockquote>
+<h2 id="现象：两处都坏在”看不见”"><a href="#现象：两处都坏在”看不见”" class="headerlink" title="现象：两处都坏在”看不见”"></a>现象：两处都坏在”看不见”</h2><h3 id="5a-jstack-里搜不到-vt-线程"><a href="#5a-jstack-里搜不到-vt-线程" class="headerlink" title="5a jstack 里搜不到 vt- 线程"></a>5a <code>jstack</code> 里搜不到 <code>vt-</code> 线程</h3><p>【实测】启动 500 个名为 <code>vt-N</code>、在 <code>sleep</code> 的虚拟线程：<code>jstack</code> 里名字以 <code>vt-</code> 开头的线程数是 <strong>0</strong>；<code>kill -3</code>（Linux 容器）的 dump 里同样是 <strong>0</strong>。排查”请求卡住”时，翻遍 dump 也找不到业务线程，像是请求凭空消失。</p>
+<h3 id="5b-并发没提升，像是退回”线程数-CPU-核数”"><a href="#5b-并发没提升，像是退回”线程数-CPU-核数”" class="headerlink" title="5b 并发没提升，像是退回”线程数 &#x3D; CPU 核数”"></a>5b 并发没提升，像是退回”线程数 &#x3D; CPU 核数”</h3><p>【实测】改用虚拟线程后吞吐没涨，像是回到了平台线程（Platform Thread）按核数跑的水平。典型场景是虚拟线程在 <code>synchronized</code> 里执行阻塞操作：JDK 21~23 上，虚拟线程没法从 <code>synchronized</code> 方法或代码块里卸载（unmount），于是连着底层的载体线程（Carrier Thread）一起被占住。</p>
+<h2 id="止损：先留现场，别急着加线程"><a href="#止损：先留现场，别急着加线程" class="headerlink" title="止损：先留现场，别急着加线程"></a>止损：先留现场，别急着加线程</h2><ol>
+<li><strong>先抓两份现场</strong>：一份 JSON 格式的线程 dump（下一节给命令），加一份传统线程 dump。载体线程的信息只在传统 dump 里，JSON dump 补的是已卸载的虚拟线程，两边互补。</li>
+<li>卡住的路径先限流，或临时回退到平台线程池。</li>
+<li><strong>加大载体线程数不是解法</strong>：多线程数只能治标，线程一多就失去虚拟线程的意义，且掩盖了真正的钉住点。</li>
+</ol>
+<h2 id="排查：从”看不到”到”定位到行”"><a href="#排查：从”看不到”到”定位到行”" class="headerlink" title="排查：从”看不到”到”定位到行”"></a>排查：从”看不到”到”定位到行”</h2><p>先看一张总流程图，后面逐条展开。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[请求卡住 / 吞吐没提升] --&gt; B[抓传统 jstack 或 kill -3 dump]
+    B --&gt; C&#123;传统 dump 里有没有业务线程&#125;
+    C --&gt;|找不到 vt- 线程| D&#123;看 ForkJoinPool worker 标题&#125;
+    C --&gt;|看到 Carrying virtual thread| D
+    D --&gt;|全是 Carrying virtual thread| E[载体线程被占满&lt;br/&gt;怀疑被钉住]
+    D --&gt;|没有 Carrying| F[虚拟线程已卸载 park&lt;br/&gt;传统 dump 本就看不到]
+    F --&gt; G[jcmd Thread.dump_to_file -format=json&lt;br/&gt;找出已卸载的虚拟线程]
+    E --&gt; H[JDK 21-23: tracePinnedThreads=short&lt;br/&gt;或 JFR 事件 jdk.VirtualThreadPinned]
+    H --&gt; I[看到 reason:MONITOR + 业务行号&lt;br/&gt;定位到 synchronized]
+    G --&gt; J[拿到虚拟线程名字与完整栈]
+    I --&gt; K&#123;版本选型&#125;
+    J --&gt; K
+    K --&gt;|JDK 21-23| L[synchronized 改 ReentrantLock]
+    K --&gt;|JDK 24+| M[JEP 491 已去掉 synchronized 钉住&lt;br/&gt;查 native / 类初始化残留钉住]</code></pre>
+
+<h3 id="1-传统-dump-看载体线程：Carrying-virtual-thread-本身就是信号"><a href="#1-传统-dump-看载体线程：Carrying-virtual-thread-本身就是信号" class="headerlink" title="1. 传统 dump 看载体线程：Carrying virtual thread 本身就是信号"></a>1. 传统 dump 看载体线程：<code>Carrying virtual thread</code> 本身就是信号</h3><p>【实测】4 个虚拟线程在 <code>synchronized</code> 里睡眠、载体线程限制为 2 个时，两个 <code>ForkJoinPool-1-worker-N</code> 的标题下都是 <code>Carrying virtual thread #…</code>（<code>Carrying</code> 出现 <strong>2</strong> 次）。更常见的是这种标题：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">&quot;ForkJoinPool-1-worker-1&quot; #29 [.] daemon prio=5 ...</span><br><span class="line">   Carrying virtual thread #29</span><br><span class="line">        at jdk.internal.vm.Continuation.run(Continuation.java:...)</span><br><span class="line">        ...</span><br></pre></td></tr></table></figure>
+
+<p>要点：虚拟线程正在运行或被钉住时，会挂在载体线程上，传统 dump 的标题下有 <code>Carrying virtual thread #29</code>，但<strong>看不到虚拟线程的名字和栈帧</strong>，栈到 <code>Continuation.run</code> 为止。反过来用这条判读：只要所有 <code>ForkJoinPool-1-worker-N</code> 都显示 <code>Carrying virtual thread</code>，就说明载体线程被占满了——这本身就是判断载体线程被钉住占满的信号，不需要先看到虚拟线程名字。</p>
+<h3 id="2-JSON-dump-找出”已卸载”的虚拟线程"><a href="#2-JSON-dump-找出”已卸载”的虚拟线程" class="headerlink" title="2. JSON dump 找出”已卸载”的虚拟线程"></a>2. JSON dump 找出”已卸载”的虚拟线程</h3><p><strong>命令</strong>（JDK 21+）【文档】官方 JDK 21 文档给出的原文：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">jcmd &lt;pid&gt; Thread.dump_to_file -format=json &lt;文件&gt;</span><br></pre></td></tr></table></figure>
+
+<p>官方文档同时给出 <code>-format=text</code>，并说明”jcmd 线程转储列出所有线程，包括平台线程和虚拟线程”【文档】。我这边【实测】生成的 JSON 里有 <strong>500 个 <code>vt-</code> 线程</strong>，每个都有名字和完整的栈，文件 <strong>303 KB</strong>，样例片段：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">&quot;name&quot;: &quot;vt-1&quot;, &quot;stack&quot;: [ &quot;java.base/java.lang.VirtualThread.parkNanos&quot;, &quot;...Thread.sleep&quot;, &quot;JvmIncidents2.sleep&quot;, ... ]</span><br></pre></td></tr></table></figure>
+
+<p>关键边界：<strong>这只对”已卸载（park）”的虚拟线程成立</strong>。正在运行或被钉住的虚拟线程挂在载体线程上，传统 dump 只显示载体线程，栈到 <code>Continuation.run</code> 为止，看不到虚拟线程名字和栈帧。所以 JSON dump 和传统 dump 要对着看：前者负责”睡着的那一大批”，后者负责”还挂在载体上的那几个”。</p>
+<h3 id="3-精简-JRE-容器没有-jcmd"><a href="#3-精简-JRE-容器没有-jcmd" class="headerlink" title="3. 精简 JRE 容器没有 jcmd"></a>3. 精简 JRE 容器没有 <code>jcmd</code></h3><p>【实测】容器里的精简 JRE 没有 <code>jcmd</code>。两个替代办法：</p>
+<table>
+<thead>
+<tr>
+<th>办法</th>
+<th>做法</th>
+<th>证据状态</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>应用内诊断端点</td>
+<td><code>ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class).dumpThreads(path, ThreadDumpFormat.JSON)</code></td>
+<td>【文档】JDK 21 起提供（见下方出处）；素材里这个类的存在是审查者用 <code>javap</code> 核对的，<strong>作者没有运行它</strong>——不要当成已验证可用</td>
+</tr>
+<tr>
+<td>带 JDK 的旁路容器</td>
+<td><code>--pid=container:&lt;id&gt;</code> 执行 <code>jcmd</code></td>
+<td>【经验值】要求同 uid 且能访问目标容器的 <code>/tmp</code>，本批未实测</td>
+</tr>
+</tbody></table>
+<p>官方 Javadoc 证实：<code>HotSpotDiagnosticMXBean.dumpThreads(String outputFile, HotSpotDiagnosticMXBean.ThreadDumpFormat format)</code> 是 JDK 21 的默认方法，<code>ThreadDumpFormat</code> 枚举有 <code>JSON</code> 和 <code>TEXT_PLAIN</code> 两个常量（Since 21）。也就是说接口本身是 JDK 21 起的【文档】事实，但”在精简容器里从应用内落盘成功”这一步在素材里<strong>没有跑过</strong>。</p>
+<h3 id="4-钉住的定位：-Djdk-tracePinnedThreads-short-与-JFR"><a href="#4-钉住的定位：-Djdk-tracePinnedThreads-short-与-JFR" class="headerlink" title="4. 钉住的定位：-Djdk.tracePinnedThreads=short 与 JFR"></a>4. 钉住的定位：<code>-Djdk.tracePinnedThreads=short</code> 与 JFR</h3><p>开 <code>-Djdk.tracePinnedThreads=short</code> 让 JVM 在钉住时打印栈。【实测】输出：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">VirtualThread[#29]/runnable@ForkJoinPool-1-worker-1 reason:MONITOR</span><br><span class="line">    JvmIncidents2.lambda$vpin$7(JvmIncidents2.java:113) &lt;== monitors:1</span><br></pre></td></tr></table></figure>
+
+<p><code>reason:MONITOR</code> 加上业务代码行号，就能找到被钉住的 <code>synchronized</code>。<strong>这个选项对同一个栈只打印一次</strong>：20 个任务的实验里只打出 1 条，所以不能用输出行数估算钉住次数。生产环境更推荐常开 JFR 事件 <code>jdk.VirtualThreadPinned</code>（JDK 21 起就有，默认启用、阈值 20 ms）——素材【未测】它的实际输出，本文不替它下结论。</p>
+<p>下面这张图是把两条线合起来的判读路径：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[业务线程卡住] --&gt; B[jstack / kill -3 传统 dump]
+    B --&gt; C&#123;看得到 vt- 名字吗&#125;
+    C --&gt;|看不到| D[看载体线程标题&lt;br/&gt;Carrying virtual thread]
+    D --&gt; E&#123;全部 worker 都 Carrying&lt;br/&gt;栈停在 Continuation.run?&#125;
+    E --&gt;|是| F[载体线程被占满&lt;br/&gt;怀疑 synchronized 钉住]
+    E --&gt;|否| G[已卸载 park 的线程&lt;br/&gt;传统 dump 本就看不到]
+    G --&gt; H[jcmd Thread.dump_to_file -format=json&lt;br/&gt;或 MXBean dumpThreads]
+    H --&gt; I[按名字与栈定位业务线程]
+    F --&gt; J[-Djdk.tracePinnedThreads=short&lt;br/&gt;或 JFR jdk.VirtualThreadPinned]
+    J --&gt; K[reason:MONITOR 与业务行号]
+    K --&gt; L&#123;JDK 版本&#125;
+    L --&gt;|21 到 23| M[把 synchronized 改 ReentrantLock]
+    L --&gt;|24 及以上| N[JEP 491 已解决 monitor 钉住&lt;br/&gt;查 native 等剩余钉住]</code></pre>
+
+<h2 id="逐条修法"><a href="#逐条修法" class="headerlink" title="逐条修法"></a>逐条修法</h2><p><strong>修法一：JDK 21–23，把虚拟线程路径里的 <code>synchronized</code> 换成 <code>ReentrantLock</code>。</strong> 换的是”长时间持有、且里面会阻塞”的那一小段，短促的内存操作不必动。官方采纳指南给的就是这个改法【文档】：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">// 改前：在锁里做慢 I/O</span><br><span class="line">synchronized (lockObj) &#123;</span><br><span class="line">    frequentIO();</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">// 改后</span><br><span class="line">lock.lock();</span><br><span class="line">try &#123;</span><br><span class="line">    frequentIO();</span><br><span class="line">&#125; finally &#123;</span><br><span class="line">    lock.unlock();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>修法二：升级到 JDK 24 及以上。</strong> 联网核实结果：JEP 491 的精确标题是 <strong>JEP 491: Synchronize Virtual Threads without Pinning</strong>，交付版本是 <strong>JDK 24</strong>（状态 Closed &#x2F; Delivered，Created 2024-07-29，Updated 2025-11-27），官方描述是让在 <code>synchronized</code> 方法或语句中阻塞的虚拟线程释放底层平台线程，”eliminate nearly all cases of virtual threads being pinned to platform threads”。素材里”升级 JDK 24+”的说法与官方交付版本一致；作者本机只在 <strong>JDK 25</strong> 上验证有效，<strong>JDK 24 本身没测</strong>，这一条要按【未测】看待。</p>
+<p><strong>修法三：升级后也要管住剩余钉住。</strong> JEP 491【文档】列出仍会钉住的场景：通过 <code>native</code> 方法或 Foreign Function &amp; Memory API 调到本地代码、且回调 Java 后阻塞；类加载时阻塞；类初始化器里阻塞；等待别的线程完成类初始化。素材把它概括成”本地方法帧、类初始化里的阻塞仍会钉住”，标【经验值】，官方 JEP 的描述与之一致。</p>
+<p><strong>修法四：把可观测性补齐。</strong> 给虚拟线程起有意义的名字（<code>Thread.ofVirtual().name(...)</code>），JSON dump 里才找得到；生产镜像带 JDK 诊断工具或诊断端点；JDK 21 压测可开 <code>-Djdk.tracePinnedThreads</code>，生产更推荐 JFR 事件 <code>jdk.VirtualThreadPinned</code>。关于选项的版本变化，官方核实到的口径是：<code>jdk.tracePinnedThreads</code> 由 JEP 444（JDK 21）引入，值 <code>full</code> 打完整栈、<code>short</code> 只打问题帧；**JEP 491 在 JDK 24 把它移除，命令行再设置”no effect”**（JDK-8357406 也确认 24 起不再识别）。素材里”JDK 24+ 改为 JFR 事件”的说法，落到官方口径就是”属性移除、诊断转到被增强的 <code>jdk.VirtualThreadPinned</code> 事件”，两者不矛盾，但要把措辞说准。</p>
+<h2 id="前后验证：同一实验，两个版本"><a href="#前后验证：同一实验，两个版本" class="headerlink" title="前后验证：同一实验，两个版本"></a>前后验证：同一实验，两个版本</h2><p>20 个虚拟线程各睡 100 ms、每个用自己的锁（无竞争），载体线程限 2 个：<code>-Djdk.virtualThreadScheduler.parallelism=2 -Djdk.virtualThreadScheduler.maxPoolSize=2</code>。【实测】结果：</p>
+<table>
+<thead>
+<tr>
+<th>JDK</th>
+<th><code>synchronized</code></th>
+<th><code>ReentrantLock</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>21.0.9</td>
+<td>1,083 ms</td>
+<td>133 ms</td>
+</tr>
+<tr>
+<td>25.0.3</td>
+<td>122 ms</td>
+<td>120 ms</td>
+</tr>
+</tbody></table>
+<p>JDK 21 上 <code>synchronized</code> 多出来的约 1,000 ms，可以用 20÷2×100≈1,000 ms 解释【推算】：载体只有 2 个，钉住后每批只能跑 2 个，20 个任务被排成 10 批。JDK 25 上两种锁几乎持平，与 JEP 491 已交付相符（【文档】JEP 491 由 JDK 24 起交付；本机实测点是 25.0.3）。这是小规模短时实验，用来说明量级，不外推为生产 SLA。</p>
+<h2 id="防复发"><a href="#防复发" class="headerlink" title="防复发"></a>防复发</h2><ul>
+<li>JDK 21–23：代码评审清单里加一条”虚拟线程路径禁止在 <code>synchronized</code> 里做阻塞操作”；</li>
+<li>用 JFR 常开或按需录 <code>jdk.VirtualThreadPinned</code>，比盯 <code>-Djdk.tracePinnedThreads</code> 的输出更可靠；</li>
+<li>给虚拟线程命名，JSON dump 才可用；</li>
+<li>升级到 JDK 24+ 后，把检查重点从 monitor 钉住挪到 native &#x2F; FFM 回调这类剩余场景；</li>
+<li>明确 dump 分工：传统 dump 看载体线程与钉住信号，JSON dump 看已卸载的虚拟线程。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“<code>jstack</code> 里没有虚拟线程 &#x3D; 没用虚拟线程”</strong> —— 错。已卸载（park）的虚拟线程本就不出现在传统 dump 里；JSON dump 才有它们的名字和栈。</li>
+<li><strong>“<code>Carrying virtual thread #…</code> 是异常，要修掉”</strong> —— 它本身是信号：所有 <code>ForkJoinPool-1-worker-N</code> 都这么显示、栈停在 <code>Continuation.run</code>，说明载体线程被占满，正是 5b 的入口证据。</li>
+<li><strong>“加大载体线程数能治钉住”</strong> —— 治标不治本，线程数上来后虚拟线程的高并发优势就没了。</li>
+<li><strong>“<code>tracePinnedThreads</code> 打了 1 行就是只钉住 1 次”</strong> —— 同一栈只打印一次，20 个任务也只有 1 条，行数不能当次数。</li>
+<li><strong>“JDK 24+ 还得把 <code>synchronized</code> 全换成 <code>ReentrantLock</code>“</strong> —— JEP 491（JDK 24 交付）已经解决 monitor 钉住；只剩 native &#x2F; 类加载 &#x2F; 类初始化等场景，且 <code>-Djdk.tracePinnedThreads</code> 在 24 起已失效。</li>
+<li><strong>“MXBean 诊断端点已经在容器里跑通了”</strong> —— 素材里只做到用 <code>javap</code> 核对类存在，作者没有运行 <code>dumpThreads</code>；接口可用性有【文档】依据，但容器里落盘这一步仍是【未测】。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>现象分两类：500 个 <code>vt-N</code> 在 <code>jstack</code> &#x2F; <code>kill -3</code> 里是 0 个，JSON dump（JDK 21+ 的 <code>jcmd Thread.dump_to_file -format=json</code>）里 303 KB 全是；<code>synchronized</code> 钉住让 20 个任务在 JDK 21 上跑了 1,083 ms。</li>
+<li>判读靠对照：传统 dump 看载体线程的 <code>Carrying virtual thread</code> 与 <code>Continuation.run</code>，JSON dump 看已卸载线程；精简 JRE 的替代方案里，MXBean 端点作者未运行、旁路容器是【经验值】。</li>
+<li>逐条修法：JDK 21–23 把阻塞路径的 <code>synchronized</code> 换 <code>ReentrantLock</code>；升级 JDK 24+（JEP 491 交付版本，作者只在 JDK 25 验证）解决 monitor 钉住；剩余 native &#x2F; 类初始化钉住继续用 JFR 盯。</li>
+<li>版本口径按官方文档：<code>jdk.VirtualThreadPinned</code> 是 JDK 21 起就有的 JFR 事件，<code>-Djdk.tracePinnedThreads</code> 由 JEP 444 引入、JEP 491 在 JDK 24 移除。</li>
+<li>以上数字均为小规模短时【实测】，用于说明量级，不外推为生产 SLA；素材明确【未测】的有：IO 阻塞与 <code>Object.wait</code> 是否钉住、JDK 22–23 的行为（JDK 24 已由 JEP 491 官方确认交付，但本机没有测 24）、JFR <code>jdk.VirtualThreadPinned</code> 的实际输出、<code>jdk.ThreadDump</code> 事件是否包含虚拟线程。</li>
+</ol>
+<h2 id="官方出处（写作当天核实，2026-12-14）"><a href="#官方出处（写作当天核实，2026-12-14）" class="headerlink" title="官方出处（写作当天核实，2026-12-14）"></a>官方出处（写作当天核实，2026-12-14）</h2><ul>
+<li>JEP 491: Synchronize Virtual Threads without Pinning（Release 24，Closed&#x2F;Delivered；含 <code>jdk.tracePinnedThreads</code> 移除与 <code>jdk.VirtualThreadPinned</code> 增强的原文）：<a target="_blank" rel="noopener" href="https://openjdk.org/jeps/491">https://openjdk.org/jeps/491</a></li>
+<li>JEP 444: Virtual Threads（Release 21；<code>jdk.VirtualThreadPinned</code> 事件、<code>-Djdk.tracePinnedThreads=full/short</code> 说明）：<a target="_blank" rel="noopener" href="https://openjdk.org/jeps/444">https://openjdk.org/jeps/444</a></li>
+<li>Oracle JDK 21《Virtual Threads》— <code>jcmd &lt;PID&gt; Thread.dump_to_file -format=text/json &lt;file&gt;</code>、JFR 事件清单与采纳指南：<a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/21/core/virtual-threads.html">https://docs.oracle.com/en/java/javase/21/core/virtual-threads.html</a></li>
+<li><code>HotSpotDiagnosticMXBean.dumpThreads(String, ThreadDumpFormat)</code>（Since 21）：<a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/21/docs/api/jdk.management/com/sun/management/HotSpotDiagnosticMXBean.html">https://docs.oracle.com/en/java/javase/21/docs/api/jdk.management/com/sun/management/HotSpotDiagnosticMXBean.html</a></li>
+<li><code>HotSpotDiagnosticMXBean.ThreadDumpFormat</code>（枚举常量 <code>TEXT_PLAIN</code> &#x2F; <code>JSON</code>，Since 21）：<a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/21/docs/api/jdk.management/com/sun/management/HotSpotDiagnosticMXBean.ThreadDumpFormat.html">https://docs.oracle.com/en/java/javase/21/docs/api/jdk.management/com/sun/management/HotSpotDiagnosticMXBean.ThreadDumpFormat.html</a></li>
+<li>JDK-8357406（官方 bug：Java 24 经 JDK-8338383 移除 <code>jdk.tracePinnedThreads</code> 支持）：<a target="_blank" rel="noopener" href="https://bugs.openjdk.org/browse/JDK-8357406">https://bugs.openjdk.org/browse/JDK-8357406</a></li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/JDK-21/" rel="tag"># JDK 21</a>
+              <a href="/tags/%E8%99%9A%E6%8B%9F%E7%BA%BF%E7%A8%8B/" rel="tag"># 虚拟线程</a>
+              <a href="/tags/%E7%BA%BF%E7%A8%8BDump/" rel="tag"># 线程Dump</a>
+              <a href="/tags/%E9%92%89%E4%BD%8F/" rel="tag"># 钉住</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-computeIfAbsent%E9%80%92%E5%BD%92%E9%99%B7%E9%98%B1/" rel="prev" title="computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏">
+                  <i class="fa fa-angle-left"></i> computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AD%BB%E9%94%81%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%A5%A5%E9%A5%BF/" rel="next" title="死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流">
+                  死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

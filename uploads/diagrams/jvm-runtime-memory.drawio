@@ -1,0 +1,48 @@
+<mxGraphModel dx="1000" dy="560" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1100" pageHeight="640" math="0" shadow="0">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="title" value="JVM 运行时数据区：线程私有 vs 线程共享" style="text;html=1;align=center;verticalAlign=middle;fontSize=20;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+      <mxGeometry x="250" y="14" width="500" height="30" as="geometry"/>
+    </mxCell>
+    <mxCell id="sub" value="注意：这是“运行时数据区”，不是“Java 内存模型（JMM）”——两者是不同的概念" style="text;html=1;align=center;fontSize=12;fontColor=#64748B;" vertex="1" parent="1">
+      <mxGeometry x="200" y="44" width="600" height="22" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="private" value="线程私有（随线程生灭）" style="swimlane;startSize=30;html=1;rounded=1;fillColor=#EFF6FF;strokeColor=#2563EB;strokeWidth=2;fontColor=#1E3A8A;fontSize=17;fontStyle=1;collapsible=0;" vertex="1" parent="1">
+      <mxGeometry x="30" y="80" width="450" height="360" as="geometry"/>
+    </mxCell>
+    <mxCell id="pc" value="程序计数器（PC Register）&#10;记录当前线程执行的字节码指令地址&#10;唯一不会抛出 OOM 的区域" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#93C5FD;align=left;verticalAlign=top;spacing=8;spacingTop=5;fontSize=13;" vertex="1" parent="private">
+      <mxGeometry x="25" y="42" width="400" height="66" as="geometry"/>
+    </mxCell>
+    <mxCell id="stack" value="虚拟机栈（JVM Stack）&#10;每个方法执行创建一个栈帧，含：&#10;局部变量表 · 操作数栈 · 动态链接 · 方法返回地址&#10;栈深度超限 → StackOverflowError" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#93C5FD;align=left;verticalAlign=top;spacing=8;spacingTop=5;fontSize=13;" vertex="1" parent="private">
+      <mxGeometry x="25" y="122" width="400" height="100" as="geometry"/>
+    </mxCell>
+    <mxCell id="native" value="本地方法栈（Native Method Stack）&#10;服务于 native 方法，与虚拟机栈类似" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#93C5FD;align=left;verticalAlign=top;spacing=8;spacingTop=5;fontSize=13;" vertex="1" parent="private">
+      <mxGeometry x="25" y="236" width="400" height="80" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="shared" value="线程共享（全局唯一）" style="swimlane;startSize=30;html=1;rounded=1;fillColor=#F0FDF4;strokeColor=#16A34A;strokeWidth=2;fontColor=#166534;fontSize=17;fontStyle=1;collapsible=0;" vertex="1" parent="1">
+      <mxGeometry x="510" y="80" width="460" height="360" as="geometry"/>
+    </mxCell>
+    <mxCell id="method" value="方法区（Method Area）→ JDK 8 起：元空间&#10;存类元数据、常量池、静态变量；元空间使用本地内存" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#86EFAC;align=left;verticalAlign=top;spacing=8;spacingTop=5;fontSize=13;" vertex="1" parent="shared">
+      <mxGeometry x="25" y="42" width="410" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="heap" value="Java 堆（Heap）—— GC 主战场" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#86EFAC;align=left;verticalAlign=top;spacing=8;spacingTop=5;fontColor=#15803D;fontSize=14;fontStyle=1;" vertex="1" parent="shared">
+      <mxGeometry x="25" y="127" width="410" height="203" as="geometry"/>
+    </mxCell>
+    <mxCell id="young" value="新生代（约占堆 1/3）&#10;Eden : From : To = 8 : 1 : 1（80% / 10% / 10%）" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;align=left;verticalAlign=top;spacing=8;spacingTop=5;fontColor=#92400E;fontSize=13;" vertex="1" parent="heap">
+      <mxGeometry x="20" y="35" width="370" height="60" as="geometry"/>
+    </mxCell>
+    <mxCell id="old" value="老年代（约占堆 2/3）&#10;存放长期存活对象；空间不足触发 Full GC" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEE2E2;strokeColor=#DC2626;align=left;verticalAlign=top;spacing=8;spacingTop=5;fontColor=#991B1B;fontSize=13;" vertex="1" parent="heap">
+      <mxGeometry x="20" y="105" width="370" height="60" as="geometry"/>
+    </mxCell>
+    <mxCell id="heapnote" value="新生代 : 老年代 ≈ 1 : 2（-XX:NewRatio=2）；对象年龄 ≥ 15 晋升老年代" style="text;html=1;align=left;fontSize=11;fontColor=#475569;" vertex="1" parent="heap">
+      <mxGeometry x="20" y="172" width="370" height="24" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="evo" value="JDK 版本演进要点&#10;· JDK 7：永久代（PermGen）　· JDK 8：元空间（Metaspace）取代永久代，使用本地内存　· JDK 9+：结构延续，G1 成为默认 GC&#10;· “Java 内存模型（JMM）”是另一概念：主内存 / 工作内存 / happens-before，与线程可见性相关，勿与运行时数据区混淆" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="30" y="465" width="940" height="75" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>

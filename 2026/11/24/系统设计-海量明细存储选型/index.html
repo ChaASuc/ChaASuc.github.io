@@ -1,0 +1,678 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL日增 20 亿行、保留 180 天、总量约 3,600 亿行的明细，按压缩前约 80 字节算，180 天原始 28.8 TB、列存压缩后约 5.8 TB；MySQL 侧约 54 TB &#x2F; 3,600 亿行。这个容量落差决定了明细主库推荐 ClickHouse。但 ClickHouse">
+<meta property="og:type" content="article">
+<meta property="og:title" content="日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%98%8E%E7%BB%86%E5%AD%98%E5%82%A8%E9%80%89%E5%9E%8B/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL日增 20 亿行、保留 180 天、总量约 3,600 亿行的明细，按压缩前约 80 字节算，180 天原始 28.8 TB、列存压缩后约 5.8 TB；MySQL 侧约 54 TB &#x2F; 3,600 亿行。这个容量落差决定了明细主库推荐 ClickHouse。但 ClickHouse">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="ClickHouse">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="冷热分层">
+<meta property="article:tag" content="海量数据">
+<meta property="article:tag" content="存储选型">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%98%8E%E7%BB%86%E5%AD%98%E5%82%A8%E9%80%89%E5%9E%8B/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%98%8E%E7%BB%86%E5%AD%98%E5%82%A8%E9%80%89%E5%9E%8B/","path":"2026/11/24/系统设计-海量明细存储选型/","title":"日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E6%97%A5%E5%A2%9E-20-%E4%BA%BF%E3%80%81%E4%BF%9D%E7%95%99-180-%E5%A4%A9-3600-%E4%BA%BF%E8%A1%8C%EF%BC%9A%E6%98%8E%E7%BB%86%E4%B8%BB%E5%BA%93%E4%B8%BA%E4%BB%80%E4%B9%88%E9%80%89-ClickHouse-%E4%B8%8D%E9%80%89-MySQL"><span class="nav-number">1.</span> <span class="nav-text">日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E6%8A%8A%E6%9F%A5%E8%AF%A2%E5%BD%A2%E6%80%81%E9%97%AE%E6%B8%85%E6%A5%9A"><span class="nav-number">1.1.</span> <span class="nav-text">场景与约束：先把查询形态问清楚</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%B9%E9%87%8F%E8%B4%A6%EF%BC%9A28-8-TB%E3%80%815-8-TB%E3%80%8154-TB-%E5%88%86%E5%88%AB%E6%98%AF%E6%80%8E%E4%B9%88%E6%9D%A5%E7%9A%84"><span class="nav-number">1.2.</span> <span class="nav-text">容量账：28.8 TB、5.8 TB、54 TB 分别是怎么来的</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%BA%94%E6%9D%A1%E8%B7%AF%E7%9A%84%E5%8F%96%E8%88%8D"><span class="nav-number">1.3.</span> <span class="nav-text">方案对比：五条路的取舍</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%A8%E8%8D%90-ClickHouse-%E7%9A%84%E7%90%86%E7%94%B1%E2%80%94%E2%80%94%E4%BB%A5%E5%8F%8A%E5%AE%83%E4%B8%8D%E6%93%85%E9%95%BF%E4%BB%80%E4%B9%88"><span class="nav-number">1.4.</span> <span class="nav-text">推荐 ClickHouse 的理由——以及它不擅长什么</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E6%8E%A8%E8%8D%90%E5%AE%83%E5%81%9A%E6%98%8E%E7%BB%86%E4%B8%BB%E5%BA%93"><span class="nav-number">1.4.1.</span> <span class="nav-text">为什么推荐它做明细主库</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8F%8D%E9%9D%A2%E8%BE%B9%E7%95%8C%EF%BC%9A%E4%B8%8D%E8%83%BD%E5%8F%AA%E5%A4%B8"><span class="nav-number">1.4.2.</span> <span class="nav-text">反面边界：不能只夸</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0%EF%BC%9A%E8%A1%A8%E7%BB%93%E6%9E%84%E4%B8%8E%E4%B8%89%E6%9D%A1%E6%9F%A5%E8%AF%A2%E8%B7%AF%E5%BE%84"><span class="nav-number">1.5.</span> <span class="nav-text">关键实现：表结构与三条查询路径</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%98%8E%E7%BB%86%E8%A1%A8-DDL"><span class="nav-number">1.5.1.</span> <span class="nav-text">明细表 DDL</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%8C%89%E6%B6%88%E6%81%AF-ID-%E6%9F%A5%EF%BC%9A%E6%9F%A5%E6%89%BE%E8%A1%A8%EF%BC%8C%E4%B8%8D%E7%94%A8-bloom-filter"><span class="nav-number">1.5.2.</span> <span class="nav-text">按消息 ID 查：查找表，不用 bloom_filter</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9B%9E%E6%89%A7%E6%99%9A%E5%88%B0%EF%BC%9A%E8%BF%BD%E5%8A%A0%E4%BA%8B%E4%BB%B6-%E6%8A%98%E5%8F%A0"><span class="nav-number">1.5.3.</span> <span class="nav-text">回执晚到：追加事件 + 折叠</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%88%86%E5%B1%82%E4%B8%8E%E6%9F%A5%E8%AF%A2%E8%B7%AF%E5%BE%84%E6%80%BB%E8%A7%88"><span class="nav-number">1.6.</span> <span class="nav-text">分层与查询路径总览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%8C%E4%BB%A5%E5%8F%8A%E9%98%B2%E5%A4%8D%E5%8F%91%E6%B8%85%E5%8D%95"><span class="nav-number">1.7.</span> <span class="nav-text">没测到的，以及防复发清单</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%98%8E%E7%BB%86%E5%AD%98%E5%82%A8%E9%80%89%E5%9E%8B/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>9 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="日增-20-亿、保留-180-天-3600-亿行：明细主库为什么选-ClickHouse-不选-MySQL"><a href="#日增-20-亿、保留-180-天-3600-亿行：明细主库为什么选-ClickHouse-不选-MySQL" class="headerlink" title="日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL"></a>日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL</h1><p>日增 20 亿行、保留 180 天、总量约 3,600 亿行的明细，按压缩前约 80 字节算，180 天原始 28.8 TB、列存压缩后约 5.8 TB；MySQL 侧约 54 TB &#x2F; 3,600 亿行。这个容量落差决定了明细主库推荐 ClickHouse。<strong>但 ClickHouse 的高并发点查不是强项，mutation 代价大，需要额外一层 HBase 热数据和一套”追加事件 + 查询折叠”的回执方案来补</strong>。先声明：本篇不做实验，所有容量数字是【推算】，压缩比 5 倍是【经验值】，不能当成实测 SLA。</p>
+<span id="more"></span>
+
+<h2 id="场景与约束：先把查询形态问清楚"><a href="#场景与约束：先把查询形态问清楚" class="headerlink" title="场景与约束：先把查询形态问清楚"></a>场景与约束：先把查询形态问清楚</h2><p>题面是短信平台的明细记录（<strong>不含短信正文</strong>，正文另存）：日增 20 亿条，保留 180 天，要支持”按手机号 + 时间范围查”（客服查投诉）和”按消息 ID 查回执”，写入以追加为主、回执晚到会更新状态。</p>
+<p>选型之前必须问清五件事，它们直接决定能不能用分析型数据库：</p>
+<ul>
+<li><strong>查询形态与并发</strong>：客服 &#x2F; 运营查询是每秒几十次，还是对外开放 API 的每秒几千次点查？这决定了要不要加一层 HBase 热层。</li>
+<li><strong>一次查询返回多少行</strong>：一个手机号 180 天内通常几十到几百条【假设】；”按客户导出”是另一种形态，不该直接查明细。</li>
+<li><strong>一致性与延迟</strong>：写入后多久必须能查到，秒级是否可接受？</li>
+<li><strong>更新频率</strong>：明细是追加为主，但回执晚到会更新状态——更新有多频繁？</li>
+<li><strong>合规</strong>：手机号是个人信息，要不要脱敏存储、能不能按用户删除？具体条文【需法务确认】，本文不展开删除流程。</li>
+</ul>
+<p>统一假设【假设】：日增 <strong>20 亿条</strong>（日均约 2.3 万条 &#x2F; 秒，峰值按 3 倍约 7 万条 &#x2F; 秒），保留 <strong>180 天</strong>（约 <strong>3,600 亿行</strong>），每行字段为手机号（存 HMAC 哈希）、提交时间、消息 ID、客户、模板、通道、状态、分段数、错误码，列存压缩前约 <strong>80 字节</strong>。</p>
+<h2 id="容量账：28-8-TB、5-8-TB、54-TB-分别是怎么来的"><a href="#容量账：28-8-TB、5-8-TB、54-TB-分别是怎么来的" class="headerlink" title="容量账：28.8 TB、5.8 TB、54 TB 分别是怎么来的"></a>容量账：28.8 TB、5.8 TB、54 TB 分别是怎么来的</h2><p>先把数字摆出来，并标清性质——这是本篇最容易被误用的部分：</p>
+<table>
+<thead>
+<tr>
+<th>数字</th>
+<th>性质</th>
+<th>口径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>20 亿 × 80 B &#x3D; 160 GB &#x2F; 天</td>
+<td>【推算】</td>
+<td>80 B 为场景【假设】，不含正文</td>
+</tr>
+<tr>
+<td>180 天原始约 <strong>28.8 TB</strong></td>
+<td>【推算】</td>
+<td>160 GB × 180</td>
+</tr>
+<tr>
+<td>列存压缩后约 <strong>5.8 TB</strong>（单副本）</td>
+<td>【推算】</td>
+<td>压缩比取 5 倍，是【经验值】不是实测</td>
+</tr>
+<tr>
+<td>2 副本约 11.5 TB &#x2F; 3 副本约 17 TB</td>
+<td>【推算】</td>
+<td>5.8 TB × 副本数</td>
+</tr>
+<tr>
+<td>MySQL 300 GB &#x2F; 天、180 天约 <strong>54 TB、3,600 亿行</strong></td>
+<td>【推算】</td>
+<td>行 + 主键 + 一个二级索引按 150 B 算，<strong>这是下限</strong>：行头、事务字段、页填充率都没算</td>
+</tr>
+<tr>
+<td>约 27 个实例，留 30% 余量约 39 个分片</td>
+<td>【推算&#x2F;经验值】</td>
+<td>按单实例 2 TB 算；单表过几亿行、单实例过 2 TB 后备份&#x2F;DDL&#x2F;主从恢复都变痛苦是【经验值】</td>
+</tr>
+<tr>
+<td>查找表 30 天约 1.2 TB</td>
+<td>【推算】</td>
+<td>压缩后约 19~20 B&#x2F;行 × 600 亿行</td>
+</tr>
+</tbody></table>
+<p>这张表要读出两层意思：其一，<strong>28.8 TB → 5.8 TB 的落差来自列存压缩，而 5 倍是经验值</strong>，真实压缩比取决于字段分布，必须用自己的样本验证；其二，MySQL 那 54 TB 用的是 150 B 下限，实际只会更大。容量之外的痛点是运维：按 2 TB &#x2F; 实例算要 27 个分片、留余量约 39 个，分片、扩容、DDL 的成本会长期压在团队身上。</p>
+<h2 id="方案对比：五条路的取舍"><a href="#方案对比：五条路的取舍" class="headerlink" title="方案对比：五条路的取舍"></a>方案对比：五条路的取舍</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>写入</th>
+<th>点查 &#x2F; 范围查</th>
+<th>更新</th>
+<th>运维</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>MySQL 分库分表</strong></td>
+<td>单表几千到一两万行&#x2F;秒量级【经验值】，要几十个分片</td>
+<td>好（按分片键）</td>
+<td>好</td>
+<td>分片、扩容、DDL 都重</td>
+<td>容量太大，不选；规模小一个数量级可选</td>
+</tr>
+<tr>
+<td><strong>ClickHouse（推荐）</strong></td>
+<td>批量写入极快（单节点每秒几十万行量级【经验值】）</td>
+<td>主键前缀范围查很快（稀疏索引）；<strong>高并发点查不是强项</strong>——每查询都要多线程、至少读一个颗粒（8,192 行），单查询开销高</td>
+<td>异步 mutation，<strong>代价大</strong>，要避免频繁</td>
+<td>压缩好、成本低；分片 + 副本自己规划</td>
+<td><strong>明细主库</strong></td>
+</tr>
+<tr>
+<td>HBase &#x2F; Cassandra</td>
+<td>极高</td>
+<td>按 rowkey 点查和范围查延迟低、并发高</td>
+<td>按 key 覆盖写好</td>
+<td>运维复杂（HBase 依赖 HDFS &#x2F; ZK）</td>
+<td>对外高并发点查时作为<strong>补充</strong></td>
+</tr>
+<tr>
+<td>TiDB（分布式 MySQL）</td>
+<td>好</td>
+<td>好，MySQL 兼容</td>
+<td>好</td>
+<td>成本高于 ClickHouse，3,600 亿行要不少节点</td>
+<td>要事务和强一致、预算足时选</td>
+</tr>
+<tr>
+<td>Elasticsearch</td>
+<td>好</td>
+<td>检索灵活，但存储成本高（倒排 + 副本 + 正文）</td>
+<td>好</td>
+<td>磁盘占用大</td>
+<td>做正文 &#x2F; 内容检索，不做明细主库</td>
+</tr>
+</tbody></table>
+<p>结论是按查询形态分工：</p>
+<ul>
+<li><strong>明细主库用 ClickHouse</strong>，按 <code>(手机号哈希, 提交时间)</code> 作为排序键，客服类查询（每秒几十次）直接查；</li>
+<li><strong>对外高并发点查</strong>（开放平台每秒几千次按消息 ID &#x2F; 手机号查）加一层<strong>近 7 天的热数据放 HBase</strong>，超过 7 天走 ClickHouse 慢路径；不放 Redis：7 天 × 20 亿 &#x3D; <strong>140 亿条</strong>，按每条约 100 B 计，一种 key 约 1.4 TB 内存，两种 key 加副本好几 TB【推算】，Redis 只缓存最近几分钟到几小时；</li>
+<li><strong>回执晚到不更新明细</strong>，而是追加一条状态事件，查询时折叠取最新；</li>
+<li><strong>按消息 ID 查</strong>用 <code>msg_id → (phone_hash, ts)</code> 查找表，不依赖明细表上的跳数索引。</li>
+</ul>
+<p>按查询并发选择路径的决策过程：</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;日增 20 亿 / 180 天 3600 亿行&quot;] --&gt; B&#123;&quot;查询并发与形态?&quot;&#125;
+  B --&gt;|&quot;客服几十 QPS, 手机号 + 时间范围&quot;| C[&quot;ClickHouse 明细主库&lt;br/&gt;排序键 phone_hash + ts&quot;]
+  B --&gt;|&quot;开放 API 几千 QPS 点查&quot;| D[&quot;近 7 天热数据放 HBase&lt;br/&gt;超过 7 天走 ClickHouse 慢路径&quot;]
+  C --&gt; E&#123;&quot;写入批次大小?&quot;&#125;
+  E --&gt;|&quot;批量追加&quot;| F[&quot;稀疏索引 + 列存压缩&lt;br/&gt;吞吐高 / 成本低&quot;]
+  E --&gt;|&quot;频繁小批量&quot;| G[&quot;攒批或 async_insert&lt;br/&gt;否则 too many parts&quot;]
+  D --&gt; H[&quot;按 msg_id 查: 查找表&lt;br/&gt;不要依赖 bloom_filter&quot;]
+  F --&gt; I[&quot;回执晚到: 追加状态事件&lt;br/&gt;查询折叠, 不更新明细&quot;]
+  classDef ok fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef warn fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class C,F,I ok;
+  class D,G,H warn;</code></pre>
+
+<h2 id="推荐-ClickHouse-的理由——以及它不擅长什么"><a href="#推荐-ClickHouse-的理由——以及它不擅长什么" class="headerlink" title="推荐 ClickHouse 的理由——以及它不擅长什么"></a>推荐 ClickHouse 的理由——以及它不擅长什么</h2><h3 id="为什么推荐它做明细主库"><a href="#为什么推荐它做明细主库" class="headerlink" title="为什么推荐它做明细主库"></a>为什么推荐它做明细主库</h3><ol>
+<li><strong>稀疏索引为海量行而生</strong>。ClickHouse 官方文档写明：<code>primary.idx</code> 每第 N 行存一个主键值，N 即 <code>index_granularity</code>，<strong>通常 N &#x3D; 8192</strong>，索引常驻内存；数据按排序键有序存放，查一个范围时先定位颗粒，再按 <code>marks</code> 算出读取偏移。这样单台服务器就能维护万亿级行，而索引不占用显著内存【已核查：clickhouse.com 官方架构文档】。</li>
+<li><strong>批量写入极快</strong>，列存 + 压缩让 5.8 TB 的单副本容量和成本都远低于 MySQL 的 54 TB【经验值 + 推算】。</li>
+<li><strong>删除和迁移以分区为单位</strong>。按天分区、TTL 表达式用”天的起点”，整个分区同时过期，配合 <code>ttl_only_drop_parts</code> 就能整 part 丢弃，而不是逐行重写。</li>
+<li><strong>冷热分层内建</strong>。TTL 的 <code>TO VOLUME</code> 可以把数据搬到热&#x2F;温&#x2F;冷卷【已核查：clickhouse.com 官方 TTL 文档】，冷卷还可以是 S3 对象存储——MergeTree 表引擎支持 <code>s3</code> 类型磁盘，可以配置”本地 SSD → S3”的分层策略，把长尾数据放在便宜的对象存储上【已核查：clickhouse.com 官方 S3 集成文档】。注意 <strong>ClickHouse Cloud 不支持这种手动冷热分层</strong>（官方明确说明），自建集群才适用。</li>
+</ol>
+<h3 id="反面边界：不能只夸"><a href="#反面边界：不能只夸" class="headerlink" title="反面边界：不能只夸"></a>反面边界：不能只夸</h3><p>几条边界需要留意：</p>
+<ul>
+<li><strong>高并发点查不是强项（官方原文口径）</strong>：ClickHouse 官方架构文档直说”<strong>ClickHouse is not suitable for a high load of simple point queries</strong>“，因为每个键都要读取包含 <code>index_granularity</code> 行的整个范围，每一列都要解压整个压缩块。本例查 30 天要读 30 个以上分区 × 每分区的 part 数，约几十到几百个颗粒、数十万到数百万行，只为拿 100 条结果【推算】。客服每秒几十次可以接受，开放 API 每秒几千次就不行——这正是要加 HBase 热层的原因。</li>
+<li><strong>稀疏主键不唯一</strong>：官方明确主键稀疏、在 INSERT 时不检查键是否已存在，表里可以有多行相同的键。所以 <code>ReplacingMergeTree</code> 只是<strong>兜底</strong>（后台合并时去重，冷卷不再合并），查询侧仍要用 <code>FINAL</code> 或 <code>argMax</code> 自行去重，不能指望它是强保证。</li>
+<li><strong>更新是异步 mutation，代价大</strong>：<code>ALTER TABLE ... UPDATE/DELETE</code> 是类似合并的<strong>异步后台进程</strong>，对 MergeTree 表会<strong>重写整个数据 part</strong>、没有原子性，且是 <strong>I&#x2F;O 密集</strong>操作；提交后立即返回，进度用 <code>system.mutations</code> 跟踪，提交后无法回滚（只能 <code>KILL MUTATION</code>）【已核查：clickhouse.com 官方 ALTER &#x2F; Updates 文档】。高频更新回执会拖垮集群，所以要改成追加事件。</li>
+<li><strong>写入要批量</strong>：频繁的小批量插入会产生大量小 part，合并跟不上会报 <code>too many parts</code>；官方也说明每秒插入几行可以，每秒上千次插入不理想（可用 <code>async_insert</code> 缓解）【已核查：clickhouse.com 官方架构文档】。</li>
+<li><strong>分片路由必须与写入路由完全一致</strong>：<code>Distributed</code> 表的分片键与消费者直写本地表用的函数、取模方式、分片顺序和权重只要有一项不同，开启 <code>optimize_skip_unused_shards</code> 后按手机号查会<strong>静默返回空</strong>。更隐蔽的是：以后加分片会改变取模结果、老数据不会搬，skip 会跳过真正存数据的分片而漏数据——要么全量重分布，要么新旧集群分开并在扩分片期间关闭 skip。</li>
+</ul>
+<h2 id="关键实现：表结构与三条查询路径"><a href="#关键实现：表结构与三条查询路径" class="headerlink" title="关键实现：表结构与三条查询路径"></a>关键实现：表结构与三条查询路径</h2><h3 id="明细表-DDL"><a href="#明细表-DDL" class="headerlink" title="明细表 DDL"></a>明细表 DDL</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> sms_detail (</span><br><span class="line">  phone_hash  FixedString(<span class="number">16</span>),              <span class="comment">-- HMAC-SHA256 取 128 位；不存明文。用 128 位是因为 64 位在十亿级号码下冲突概率不可忽略</span></span><br><span class="line">  ts          DateTime,</span><br><span class="line">  msg_id      UInt64,                       <span class="comment">-- 雪花 ID，高位含时间戳</span></span><br><span class="line">  tenant_id   UInt32, template_id UInt32,</span><br><span class="line">  channel     LowCardinality(String), segs UInt8,</span><br><span class="line">  state       UInt8, err_code UInt16</span><br><span class="line">) ENGINE <span class="operator">=</span> ReplicatedReplacingMergeTree(<span class="string">&#x27;/clickhouse/tables/&#123;shard&#125;/sms_detail&#x27;</span>, <span class="string">&#x27;&#123;replica&#125;&#x27;</span>) <span class="comment">-- 第一次就建成 Replacing：建表后不能换引擎</span></span><br><span class="line"><span class="keyword">PARTITION</span> <span class="keyword">BY</span> toYYYYMMDD(ts)                 <span class="comment">-- 按天分区，删除/迁移以分区为单位</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> (phone_hash, ts, msg_id)           <span class="comment">-- 稀疏主键，按手机号 + 时间范围查只读命中颗粒</span></span><br><span class="line">TTL toStartOfDay(ts) <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="number">7</span>  <span class="keyword">DAY</span> <span class="keyword">TO</span> VOLUME <span class="string">&#x27;warm&#x27;</span>,</span><br><span class="line">    toStartOfDay(ts) <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="number">90</span> <span class="keyword">DAY</span> <span class="keyword">TO</span> VOLUME <span class="string">&#x27;cold&#x27;</span>,</span><br><span class="line">    toStartOfDay(ts) <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="number">180</span> <span class="keyword">DAY</span> <span class="keyword">DELETE</span></span><br><span class="line">SETTINGS index_granularity <span class="operator">=</span> <span class="number">8192</span>, ttl_only_drop_parts <span class="operator">=</span> <span class="number">1</span>, storage_policy <span class="operator">=</span> <span class="string">&#x27;tiered&#x27;</span>;</span><br><span class="line"><span class="comment">-- 分层 TTL 与 storage_policy 必须在建表时一起定义，否则数据只会在热盘空间低于 move_factor 时才被挤到下一层</span></span><br></pre></td></tr></table></figure>
+
+<p>几个设计取舍：</p>
+<ul>
+<li><strong>排序键用 <code>(phone_hash, ts, msg_id)</code> 而不是时间打头</strong>：查询几乎都带手机号；时间在前会让同一手机号的数据分散到全表，每次查询读很多颗粒。时间用分区剪枝解决。</li>
+<li><strong>手机号哈希用 128 位</strong>：生日问题下，n &#x3D; 10⁹ 个号码、64 位哈希的冲突概率约 <code>n² / 2⁶⁵ ≈ 2.7%</code>，n &#x3D; 2×10⁹ 约 10.8%【推算】，不是”极低”。一旦冲突，映射表主键插入失败，一个人注销还会屏蔽另一个人的数据。另外别指望”查询结果里比较密文”——AES-GCM 每次用随机 IV，同一号码两次加密结果不同。</li>
+<li><strong>TTL 按 7 &#x2F; 90 &#x2F; 180 天分热、温、冷并删除</strong>：官方说明 TTL 事件在合并时触发，默认 <code>merge_with_ttl_timeout</code> 为 14,400 秒（4 小时），所以过期不是即时的【已核查：clickhouse.com 官方 TTL 文档】；分区粒度与 TTL 表达式对齐才能整分区丢弃。</li>
+<li><strong>分布式表分片键用整数表达式</strong>：<code>FixedString</code> 不能直接做分片键，取哈希前 8 字节：</li>
+</ul>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> sms_detail_all <span class="keyword">AS</span> sms_detail</span><br><span class="line">ENGINE <span class="operator">=</span> Distributed(cluster, db, sms_detail, reinterpretAsUInt64(<span class="built_in">substring</span>(phone_hash, <span class="number">1</span>, <span class="number">8</span>)));</span><br></pre></td></tr></table></figure>
+
+<p>让”按手机号查只访问一个分片”需要 <code>optimize_skip_unused_shards = 1</code> 且 <code>WHERE</code> 带分片键等值条件【文档】。每个分片 2 副本（<code>ReplicatedMergeTree</code> + ClickHouse Keeper），<code>internal_replication = true</code> 是 <code>remote_servers</code> 里<strong>每个分片</strong>的配置，不是写入时才设。副本间异步复制，读到落后副本可能缺最近数据；Keeper 不可用时 Replicated 表会变只读。</p>
+<h3 id="按消息-ID-查：查找表，不用-bloom-filter"><a href="#按消息-ID-查：查找表，不用-bloom-filter" class="headerlink" title="按消息 ID 查：查找表，不用 bloom_filter"></a>按消息 ID 查：查找表，不用 bloom_filter</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> sms_msg_lookup (msg_id UInt64, phone_hash FixedString(<span class="number">16</span>), ts DateTime)</span><br><span class="line">ENGINE <span class="operator">=</span> ReplicatedMergeTree(<span class="string">&#x27;/clickhouse/tables/&#123;shard&#125;/sms_msg_lookup&#x27;</span>, <span class="string">&#x27;&#123;replica&#125;&#x27;</span>)</span><br><span class="line"><span class="keyword">PARTITION</span> <span class="keyword">BY</span> toYYYYMMDD(ts) <span class="keyword">ORDER</span> <span class="keyword">BY</span> msg_id</span><br><span class="line">TTL toStartOfDay(ts) <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="number">30</span> <span class="keyword">DAY</span> <span class="keyword">DELETE</span> SETTINGS ttl_only_drop_parts <span class="operator">=</span> <span class="number">1</span>, storage_policy <span class="operator">=</span> <span class="string">&#x27;tiered&#x27;</span>;</span><br><span class="line"><span class="keyword">CREATE</span> MATERIALIZED <span class="keyword">VIEW</span> sms_msg_lookup_mv <span class="keyword">TO</span> sms_msg_lookup <span class="keyword">AS</span></span><br><span class="line"><span class="keyword">SELECT</span> msg_id, phone_hash, ts <span class="keyword">FROM</span> sms_detail;</span><br></pre></td></tr></table></figure>
+
+<p>为什么不用 <code>bloom_filter</code> 跳数索引按 <code>msg_id</code> 查？【推算】数据按 <code>phone_hash</code> 排序，每个颗粒里的 <code>msg_id</code> 是随机的，<code>ts</code> 条件只能把范围剪到”天”；bloom_filter（误判率 0.01）每个元素约 9.6 bit，一天 20 亿行的索引约 2.4 GB、180 天约 430 GB，而且比特位接近随机、压缩不了；查一个 <code>msg_id</code> 要读当天所有分片上的 bloom 数据，1% 误判意味着约 610 个索引块、约 2,000 万行要真正检查【推算，口径见下】。<code>msg_id</code> 也决定不了分片，查询要扇出到全部分片。所以用查找表。</p>
+<p>查找表只保留 30 天：每行约 28 B，<code>msg_id</code> 和 <code>ts</code> 压缩得很好，但 16 B 随机 <code>phone_hash</code> 压不动，压缩后约 19~20 B&#x2F;行，180 天约 7 TB（比明细还大），30 天约 1.2 TB【推算】。物化视图还有一个坑：默认 <code>deduplicate_blocks_in_dependent_materialized_views = 0</code> 时，源表那一块被判定重复，MV 那一路也会被跳过——第一次插入源表成功、写查找表失败，重试就会永久缺这一批。写入会话要设 <code>deduplicate_blocks_in_dependent_materialized_views = 1</code>，并按小时对账行数【配置项名按版本核对】。</p>
+<h3 id="回执晚到：追加事件-折叠"><a href="#回执晚到：追加事件-折叠" class="headerlink" title="回执晚到：追加事件 + 折叠"></a>回执晚到：追加事件 + 折叠</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> sms_status_event (</span><br><span class="line">  msg_id UInt64, phone_hash FixedString(<span class="number">16</span>),</span><br><span class="line">  event_ts DateTime64(<span class="number">3</span>), state UInt8</span><br><span class="line">) ENGINE <span class="operator">=</span> ReplicatedMergeTree(...)       <span class="comment">-- 路径按实际集群替换</span></span><br><span class="line"><span class="keyword">PARTITION</span> <span class="keyword">BY</span> toYYYYMMDD(event_ts) <span class="keyword">ORDER</span> <span class="keyword">BY</span> (msg_id, event_ts)  <span class="comment">-- msg_id 打头，否则 msg_id IN (...) 会全扫</span></span><br><span class="line">TTL toStartOfDay(event_ts) <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="number">180</span> <span class="keyword">DAY</span> <span class="keyword">DELETE</span> SETTINGS ttl_only_drop_parts <span class="operator">=</span> <span class="number">1</span>;</span><br><span class="line"><span class="comment">-- DateTime64(3)：回执和提交落在同一秒很常见，只到秒会让 argMax 并列时取错</span></span><br><span class="line"><span class="comment">-- 折叠：同一毫秒并列时取状态码更大的（约定终态状态码大于中间态）</span></span><br><span class="line"><span class="keyword">SELECT</span> msg_id, argMax(state, (event_ts, state)) <span class="keyword">AS</span> latest_state</span><br><span class="line"><span class="keyword">FROM</span> sms_status_event <span class="keyword">WHERE</span> phone_hash <span class="operator">=</span> ? <span class="keyword">AND</span> msg_id <span class="keyword">IN</span> (...) <span class="keyword">AND</span> event_ts <span class="operator">&gt;=</span> ? <span class="keyword">GROUP</span> <span class="keyword">BY</span> msg_id;</span><br></pre></td></tr></table></figure>
+
+<p>明细不更新，因为那是异步 mutation、要重写数据块，高频更新会拖垮集群；改为追加事件 + <code>argMax</code> 折叠。量大的话可以用 <code>AggregatingMergeTree</code> + <code>argMaxState</code> 物化视图预折叠。状态事件表带 <code>phone_hash</code> 并按它分片，查询时条件里带上 <code>phone_hash</code> 才能用 skip 只访问一个分片，在本地完成折叠。</p>
+<h2 id="分层与查询路径总览"><a href="#分层与查询路径总览" class="headerlink" title="分层与查询路径总览"></a>分层与查询路径总览</h2><p>写入侧两条独立消费组、查询侧冷热两条路径，合起来看：</p>
+<pre><code class="highlight mermaid">flowchart LR
+  subgraph 写入侧
+    W1[&quot;Kafka / MQ 消费&quot;] --&gt; W2[&quot;批量写 ClickHouse 明细&quot;]
+    W2 --&gt; W3[&quot;物化视图写 msg_id 查找表&quot;]
+    W1 --&gt; W4[&quot;独立消费组写 HBase 近 7 天热层&quot;]
+    W5[&quot;回执事件&quot;] --&gt; W6[&quot;追加 sms_status_event&quot;]
+  end
+  subgraph 查询侧
+    Q1[&quot;客服 / 运营查询&quot;] --&gt; Q2&#123;&quot;是否近 7 天?&quot;&#125;
+    Q2 --&gt;|&quot;是&quot;| Q3[&quot;HBase 短 scan&quot;]
+    Q2 --&gt;|&quot;否&quot;| Q4[&quot;ClickHouse 按排序键前缀查&quot;]
+    Q4 --&gt; Q5[&quot;折叠状态事件取最新&quot;]
+    Q6[&quot;按 msg_id 查&quot;] --&gt; Q7[&quot;查找表定位 phone_hash 与 ts&quot;]
+    Q7 --&gt; Q4
+    Q3 -.-&gt;|&quot;未命中回落&quot;| Q4
+  end
+  classDef hot fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef cold fill:#e3f2fd,stroke:#1565c0,color:#0d47a1;
+  class W4,Q3 hot;
+  class W2,W3,W6,Q4,Q5,Q7 cold;</code></pre>
+
+<p>HBase 热层的 rowkey：手机号查询用 <code>phone_hash(16B) + (Long.MAX_VALUE - ts)</code>，哈希本身均匀，不需要额外 salt 或反转；<code>Long.MAX - ts</code> 让最新排在前面，查最近 N 条就是一次短 scan。消息 ID 查询另建一张 <code>rowkey = msg_id</code> 的二级索引表。**cell 时间戳要显式设成事件时间 <code>ts</code>**（默认取写入时间，回放或补数据时会多留 7 天）。两个消费组（ClickHouse &#x2F; HBase）lag 不同会短暂不一致：监控两边 lag、按小时对账，HBase 未命中回落 ClickHouse，跨 7 天边界的查询要合并两边结果并去重。</p>
+<h2 id="没测到的，以及防复发清单"><a href="#没测到的，以及防复发清单" class="headerlink" title="没测到的，以及防复发清单"></a>没测到的，以及防复发清单</h2><ul>
+<li><strong>本篇不做实验</strong>，DDL、SQL、命令都没有在本机运行过，请按自己的集群版本验证；配置项名是常见写法，版本不同可能有差异。</li>
+<li><strong>28.8 TB、5.8 TB、54 TB、3,600 亿行、查找表 1.2 TB 全是容量推算</strong>；压缩比 5 倍是【经验值】，必须用真实样本重新测压缩比，再重算分片数。</li>
+<li><strong>bloom_filter 的 9.6 bit&#x2F;元素、2.4 GB&#x2F;天、430 GB&#x2F;180 天、610 个索引块、2,000 万行是【推算】</strong>，且”610 块”隐含 <code>GRANULARITY 4</code>（244,140 颗粒 ÷ 4 × 1%），<strong>新版本默认已是 1，数字会不同——标【待核实】，按实际版本重算</strong>。</li>
+<li><strong>64 位哈希冲突 2.7% &#x2F; 10.8% 是【推算】</strong>；4 ms 写入耗时、1.5~2 倍压测、2 TB&#x2F;实例等属【假设】或【经验值】。</li>
+<li><strong>too many parts、分区过多、数据倾斜是已知边界</strong>：按天分区 180 个可以、按小时会变成 4,000+ 导致元数据压力大；个别测试号 &#x2F; 企业号记录超多会在哈希分片上聚集，要监控分片大小。</li>
+<li><strong>合规部分</strong>：短信记录的法定保存期限与个人信息删除义务可能冲突【需法务确认】，本文只讨论存储与查询，不替法务下结论。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”明细当然存 MySQL，分库分表就行”**——3,600 亿行、54 TB 起、约 39 个分片，备份 &#x2F; DDL &#x2F; 扩容成本会长期吃掉团队精力。</li>
+<li>**”ClickHouse 既快又省，什么问题都能上”**——官方明确它不适合高负载简单点查；每秒几千次点查要加 HBase 热层，不能硬上。</li>
+<li>**”ReplacingMergeTree 能保证去重”**——它只在后台合并时去重，冷卷不再合并，查询侧必须 <code>FINAL</code> &#x2F; <code>argMax</code> 兜底；稀疏主键本身也不唯一。</li>
+<li>**”回执晚到就 UPDATE 明细”**——那是异步 mutation、重写整个 part、I&#x2F;O 密集，高频更新会拖垮集群；用追加事件 + 折叠。</li>
+<li>**”按 msg_id 查在明细表上加 bloom_filter 就行”**——msg_id 随机分布、索引压缩不了、还要扇出全部分片；用查找表。</li>
+<li>**”加分片只要改配置”**——取模变了老数据不搬，skip 会静默漏数据；要么全量重分布，要么新旧集群分开并临时关 skip。</li>
+<li>**”冷热分层随便 ALTER 一下 TTL 就会搬”**——必须建表时定好 <code>storage_policy</code> 和分层 TTL，TTL 事件在合并时触发（默认至少 4 小时），且分区粒度要与 TTL 表达式对齐才能整 part 丢弃；ClickHouse Cloud 不支持手动分层。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>容量账决定量级：160 GB&#x2F;天 → 28.8 TB 原始 → 5.8 TB 列存压缩（5 倍是【经验值】），MySQL 侧约 54 TB &#x2F; 3,600 亿行 &#x2F; 约 39 分片——<strong>全部是推算，不是实测</strong>。</li>
+<li>明细主库推荐 ClickHouse：稀疏索引 <code>index_granularity = 8192</code>、按 <code>(phone_hash, ts)</code> 排序、按天分区 + TTL 冷热分层 + S3 对象存储承载冷数据，批量写入快、压缩好、成本低。</li>
+<li><strong>反面边界同样重要</strong>：高并发点查不是强项（官方口径）、稀疏主键不唯一、mutation 异步重写 part 且 I&#x2F;O 密集、写入要批量、分片路由不一致会静默漏数据。</li>
+<li>三条查询路径按需分工：手机号 + 时间范围走 ClickHouse 排序键前缀；按 msg_id 走 30 天查找表；开放 API 高并发点查走 HBase 近 7 天热层，未命中回落 ClickHouse。</li>
+<li>回执用追加状态事件 + <code>argMax</code> 折叠取最新，不更新明细；物化视图重试要开 <code>deduplicate_blocks_in_dependent_materialized_views = 1</code> 并按小时对账，expired 数据靠分区级 TTL 整 part 丢弃。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/ClickHouse/" rel="tag"># ClickHouse</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%86%B7%E7%83%AD%E5%88%86%E5%B1%82/" rel="tag"># 冷热分层</a>
+              <a href="/tags/%E6%B5%B7%E9%87%8F%E6%95%B0%E6%8D%AE/" rel="tag"># 海量数据</a>
+              <a href="/tags/%E5%AD%98%E5%82%A8%E9%80%89%E5%9E%8B/" rel="tag"># 存储选型</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%B0%83%E5%BA%A6%E6%BC%8F%E8%B7%91%E4%B8%8E%E6%B0%B4%E4%BD%8D%E8%A1%A5%E8%B7%91/" rel="prev" title="调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑">
+                  <i class="fa fa-angle-left"></i> 调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%87%83%E7%83%A7%E7%8E%87%E5%91%8A%E8%AD%A6%E7%9B%B2%E5%8C%BA/" rel="next" title="失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区">
+                  失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案按官方文档写了一个标准的 retriever.rrf 混合检索请求，本地 ES 8.15.0 直接回了一个 HTTP 403：current license is non-compliant for [Reciprocal Rank Fusion (RRF)]。查下来是许可门禁：免费 basic 许可不包含 RRF 排序能力。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-RRF%E8%AE%B8%E5%8F%AF%E4%B8%8E%E6%B7%B7%E5%90%88%E6%A3%80%E7%B4%A2/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案按官方文档写了一个标准的 retriever.rrf 混合检索请求，本地 ES 8.15.0 直接回了一个 HTTP 403：current license is non-compliant for [Reciprocal Rank Fusion (RRF)]。查下来是许可门禁：免费 basic 许可不包含 RRF 排序能力。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="Elasticsearch">
+<meta property="article:tag" content="混合检索">
+<meta property="article:tag" content="RRF">
+<meta property="article:tag" content="向量检索">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-RRF%E8%AE%B8%E5%8F%AF%E4%B8%8E%E6%B7%B7%E5%90%88%E6%A3%80%E7%B4%A2/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-RRF%E8%AE%B8%E5%8F%AF%E4%B8%8E%E6%B7%B7%E5%90%88%E6%A3%80%E7%B4%A2/","path":"2026/11/24/AI工程-RRF许可与混合检索/","title":"RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#RRF-%E5%9C%A8-ES-basic-%E8%AE%B8%E5%8F%AF%E4%B8%8B%E8%BF%94%E5%9B%9E-403%EF%BC%9A%E6%B7%B7%E5%90%88%E6%A3%80%E7%B4%A2%E7%9A%84%E5%85%8D%E8%B4%B9%E6%9B%BF%E4%BB%A3%E6%96%B9%E6%A1%88"><span class="nav-number">1.</span> <span class="nav-text">RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E4%B8%80%E4%B8%AA%E6%A0%87%E5%87%86%E7%9A%84-RRF-%E8%AF%B7%E6%B1%82%E8%BF%94%E5%9B%9E-403"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：一个标准的 RRF 请求返回 403</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%A0%B9%E5%9B%A0%EF%BC%9ARRF-%E6%B7%B7%E5%90%88%E6%8E%92%E5%BA%8F%E5%B1%9E%E4%BA%8E%E4%BB%98%E8%B4%B9%E8%AE%B8%E5%8F%AF%E8%83%BD%E5%8A%9B"><span class="nav-number">1.2.</span> <span class="nav-text">二、根因：RRF 混合排序属于付费许可能力</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%A4%8D%E7%8E%B0%E4%B8%8E%E5%86%B3%E7%AD%96%EF%BC%9A403-%E4%B9%8B%E5%90%8E%E6%80%8E%E4%B9%88%E8%B5%B0"><span class="nav-number">1.3.</span> <span class="nav-text">三、复现与决策：403 之后怎么走</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%96%B9%E6%A1%88%EF%BC%9A%E4%B8%A4%E6%9D%A1%E5%9C%A8-basic-%E8%AE%B8%E5%8F%AF%E4%B8%8B%E5%8F%AF%E7%94%A8%E7%9A%84%E5%B9%B3%E6%9B%BF%E8%B7%AF%E5%BE%84"><span class="nav-number">1.4.</span> <span class="nav-text">四、方案：两条在 basic 许可下可用的平替路径</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%B7%AF%E5%BE%84%E4%B8%80%EF%BC%9A%E5%90%8C%E8%AF%B7%E6%B1%82-query-knn%EF%BC%8C%E5%88%86%E6%95%B0%E7%9B%B8%E5%8A%A0"><span class="nav-number">1.4.1.</span> <span class="nav-text">路径一：同请求 query + knn，分数相加</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%B7%AF%E5%BE%84%E4%BA%8C%EF%BC%9A%E5%BA%94%E7%94%A8%E5%B1%82%E8%87%AA%E5%B7%B1%E5%81%9A-RRF"><span class="nav-number">1.4.2.</span> <span class="nav-text">路径二：应用层自己做 RRF</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%89%E7%A7%8D%E8%9E%8D%E5%90%88%E6%96%B9%E5%BC%8F%E7%9A%84%E8%AE%A1%E7%AE%97%E6%9C%BA%E5%88%B6%E5%AF%B9%E6%AF%94"><span class="nav-number">1.4.3.</span> <span class="nav-text">三种融合方式的计算机制对比</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#Q54-%E7%9A%84%E9%80%89%E5%9E%8B%E7%BB%93%E8%AE%BA%EF%BC%9A%E5%85%88%E6%B5%8B%E5%86%8D%E5%AE%9A"><span class="nav-number">1.4.4.</span> <span class="nav-text">Q54 的选型结论：先测再定</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%95%88%E6%9E%9C%E5%AF%B9%E6%AF%94%EF%BC%9A%E7%B4%A0%E6%9D%90%E9%87%8C%E6%B2%A1%E6%9C%89%E7%BB%93%E8%AE%BA"><span class="nav-number">1.5.</span> <span class="nav-text">五、效果对比：素材里没有结论</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-RRF%E8%AE%B8%E5%8F%AF%E4%B8%8E%E6%B7%B7%E5%90%88%E6%A3%80%E7%B4%A2/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="RRF-在-ES-basic-许可下返回-403：混合检索的免费替代方案"><a href="#RRF-在-ES-basic-许可下返回-403：混合检索的免费替代方案" class="headerlink" title="RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案"></a>RRF 在 ES basic 许可下返回 403：混合检索的免费替代方案</h1><p>按官方文档写了一个标准的 <code>retriever.rrf</code> 混合检索请求，本地 ES 8.15.0 直接回了一个 <strong>HTTP 403</strong>：<code>current license is non-compliant for [Reciprocal Rank Fusion (RRF)]</code>。查下来是许可门禁：免费 basic 许可不包含 RRF 排序能力。这件事容易让人误以为”免费版做不了混合检索”，其实不然：同一个请求里同时放 <code>query</code>（BM25）和 <code>knn</code> 让分数相加、或者把 RRF 搬到应用层自己算，都能在 basic 许可下跑通。本文把 403 的复现、许可边界、两条免费平替路径的代码，以及”哪种融合更好”这个<strong>素材里没有结论</strong>的问题讲清楚。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字与证据性质声明</strong>：403 与”两条平替路径可用”是素材在 <strong>ES 8.15.0 单节点、免费 basic 许可、WSL2 + Docker、2 万篇 384 维合成向量、200 个查询单线程</strong>（延迟取响应 <code>took</code>）上的<strong>实测</strong>；许可边界与融合公式已用 Elastic 官方文档联网核查（截至 2026-11）。但素材明确写明：<strong>四种融合方式的”目标文档进前 20”比例是 1.0 &#x2F; 0.99 &#x2F; 1.0 &#x2F; 1.0，合成数据太容易、没有区分度，不能据此说混合检索更好</strong>。本文不把它当效果结论；未做并发压测、中文分词插件评测与更大数据量测试的地方，会标「待核实」。</p>
+</blockquote>
+<h2 id="一、问题现象：一个标准的-RRF-请求返回-403"><a href="#一、问题现象：一个标准的-RRF-请求返回-403" class="headerlink" title="一、问题现象：一个标准的 RRF 请求返回 403"></a>一、问题现象：一个标准的 RRF 请求返回 403</h2><p>题设是 Q54：300 万条文档、每天更新 1 万条、要<strong>元数据过滤 + 关键词 + 向量混合检索</strong>，团队已有 PostgreSQL 和 ES。按官方文档的 retriever 写法发一个 RRF 混合检索：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span><span class="attr">&quot;retriever&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span><span class="attr">&quot;rrf&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span><span class="attr">&quot;retrievers&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span></span><br><span class="line">  <span class="punctuation">&#123;</span><span class="attr">&quot;standard&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span><span class="attr">&quot;query&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span><span class="attr">&quot;match&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span><span class="attr">&quot;title&quot;</span><span class="punctuation">:</span> <span class="string">&quot;mountain lake&quot;</span><span class="punctuation">&#125;</span><span class="punctuation">&#125;</span><span class="punctuation">&#125;</span><span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="punctuation">&#123;</span><span class="attr">&quot;knn&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span><span class="attr">&quot;field&quot;</span><span class="punctuation">:</span> <span class="string">&quot;title_vector&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;query_vector&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="number">0.1</span><span class="punctuation">,</span> <span class="number">3.2</span><span class="punctuation">,</span> <span class="number">2.1</span><span class="punctuation">]</span><span class="punctuation">,</span> <span class="attr">&quot;k&quot;</span><span class="punctuation">:</span> <span class="number">10</span><span class="punctuation">,</span> <span class="attr">&quot;num_candidates&quot;</span><span class="punctuation">:</span> <span class="number">100</span><span class="punctuation">&#125;</span><span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">]</span><span class="punctuation">&#125;</span><span class="punctuation">&#125;</span><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>返回：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">HTTP 403  current license is non-compliant for [Reciprocal Rank Fusion (RRF)]</span><br></pre></td></tr></table></figure>
+
+<p>同时 <code>GET /_license</code> 显示许可类型是 <code>basic</code>。所以这不是请求体写错，也不是字段类型问题，而是<strong>许可门禁</strong>。</p>
+<h2 id="二、根因：RRF-混合排序属于付费许可能力"><a href="#二、根因：RRF-混合排序属于付费许可能力" class="headerlink" title="二、根因：RRF 混合排序属于付费许可能力"></a>二、根因：RRF 混合排序属于付费许可能力</h2><p>联网核查 Elastic 官方资料（截至 2026-11）可以确认这条边界：</p>
+<table>
+<thead>
+<tr>
+<th>能力</th>
+<th>basic &#x2F; standard 许可</th>
+<th>Platinum 许可</th>
+<th>Enterprise 许可</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>创建、存储、搜索 dense vector（向量数据库能力）</td>
+<td>包含</td>
+<td>包含</td>
+<td>包含</td>
+</tr>
+<tr>
+<td>第三方 LLM 生成的 embedding、BM25 关键词检索</td>
+<td>包含</td>
+<td>包含</td>
+<td>包含</td>
+</tr>
+<tr>
+<td>用 RRF 做<strong>混合排序</strong>（combine ranking with RRF）</td>
+<td><strong>不包含</strong></td>
+<td><strong>不包含</strong></td>
+<td>包含（属 ESRE 全套能力的一部分）</td>
+</tr>
+<tr>
+<td>30 天试用</td>
+<td>可申请（接受许可条款）</td>
+<td>可申请</td>
+<td>可申请</td>
+</tr>
+</tbody></table>
+<p>Elastic 官方搜索实验室的博客也写明：RRF 排序需要商业许可（Enterprise），<strong>没有该许可时仍可用”CC scoring”（即 <code>query</code> + <code>knn</code> 分数相加）做混合检索，或用试用许可体验完整功能</strong>。这正是素材实测到的两条免费路径之一，官方说法与实测一致。</p>
+<h2 id="三、复现与决策：403-之后怎么走"><a href="#三、复现与决策：403-之后怎么走" class="headerlink" title="三、复现与决策：403 之后怎么走"></a>三、复现与决策：403 之后怎么走</h2><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;发起 retriever.rrf 混合检索&quot;] --&gt; B&#123;&quot;ES 许可类型？&quot;&#125;
+    B -- &quot;basic（免费）&quot; --&gt; C[&quot;HTTP 403&lt;br/&gt;non-compliant for RRF&quot;]
+    B -- &quot;Platinum&quot; --&gt; C2[&quot;HTTP 403&lt;br/&gt;Platinum 不含 RRF&quot;]
+    B -- &quot;Enterprise&quot; --&gt; D[&quot;RRF retriever 正常执行&quot;]
+    C --&gt; E&#123;&quot;选择平替路径&quot;&#125;
+    C2 --&gt; E
+    E --&gt; F[&quot;1. 同请求 query + knn&lt;br/&gt;分数相加（可设 boost）&quot;]
+    E --&gt; G[&quot;2. 应用层自己做 RRF&lt;br/&gt;1/(60+rank) 融合&quot;]
+    E --&gt; H[&quot;3. 启动 30 天试用&lt;br/&gt;不建议生产依赖&quot;]
+    F --&gt; I[&quot;basic 许可下可用（实测）&quot;]
+    G --&gt; I</code></pre>
+
+<p>关键判断：403 只挡住了 RRF 排序，混合检索仍有免费实现路径；不必为此专门买许可或长期依赖试用。先把需求拆开——你要的是”关键词和向量两路结果合并排序”，而 RRF 只是实现这一目标的<strong>其中一种算法</strong>。</p>
+<h2 id="四、方案：两条在-basic-许可下可用的平替路径"><a href="#四、方案：两条在-basic-许可下可用的平替路径" class="headerlink" title="四、方案：两条在 basic 许可下可用的平替路径"></a>四、方案：两条在 basic 许可下可用的平替路径</h2><h3 id="路径一：同请求-query-knn，分数相加"><a href="#路径一：同请求-query-knn，分数相加" class="headerlink" title="路径一：同请求 query + knn，分数相加"></a>路径一：同请求 <code>query</code> + <code>knn</code>，分数相加</h3><p>ES 允许在<strong>同一个 <code>_search</code> 请求</strong>里同时给出 <code>query</code>（BM25）与 <code>knn</code>，两者结果以”并集（类似 <code>bool.should</code>）”方式合并，命中分数是 <strong><code>query</code> 分数 + <code>knn</code> 分数</strong>，两边都能用 <code>boost</code> 调权重。这是 Elastic 官方文档明确记录的机制，素材也实测可用：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">POST /docs/_search</span><br><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;query&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;match&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;title&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;query&quot;</span><span class="punctuation">:</span> <span class="string">&quot;mountain lake&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;boost&quot;</span><span class="punctuation">:</span> <span class="number">0.9</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;knn&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;field&quot;</span><span class="punctuation">:</span> <span class="string">&quot;title_vector&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;query_vector&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="number">0.1</span><span class="punctuation">,</span> <span class="number">3.2</span><span class="punctuation">,</span> <span class="number">2.1</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;k&quot;</span><span class="punctuation">:</span> <span class="number">10</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;num_candidates&quot;</span><span class="punctuation">:</span> <span class="number">100</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;boost&quot;</span><span class="punctuation">:</span> <span class="number">0.1</span></span><br><span class="line">  <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;size&quot;</span><span class="punctuation">:</span> <span class="number">10</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>按官方公式，上例分数为 <code>score = 0.9 × match_score + 0.1 × knn_score</code>。</p>
+<p><strong>注意两个坑</strong>：① 这个加法是<strong>非线性分数尺度</strong>的直接相加，BM25 分数与向量相似度分数分布差异很大，<code>boost</code> 需要按你的数据调，不能照搬示例值；② <strong>两路都必须写过滤，缺一路就越权</strong>。</p>
+<p>这里有个非常容易写错的地方：顶层 <code>query</code> 与顶层 <code>knn</code> 是<strong>并集（OR）</strong>关系，两路各管各的过滤——<code>query.bool.filter</code> 只约束 <strong>BM25 分支</strong>，<code>knn.filter</code> 只约束 <strong>kNN 分支</strong>。素材实测：只在 <code>knn</code> 之外加顶层 <code>query.bool.filter: &#123;term: &#123;category: 7&#125;&#125;</code>，返回的 10 条<strong>全部不满足过滤条件</strong>（<code>total</code> 正好是过滤命中数 + 10 条 kNN 结果）——因为顶层 filter 管不到 kNN 分支。</p>
+<p>但反过来，<strong>只把过滤写进 <code>knn.filter</code>、删掉 query 侧过滤，是同样危险的另一半错误</strong>：BM25 分支的 <code>match</code> 将不受任何条件约束，照样能把别人的数据返回出去。拿混合检索做<strong>租户&#x2F;权限隔离</strong>时，两路必须带同一份过滤条件：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;query&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;bool&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">      <span class="attr">&quot;must&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="punctuation">&#123;</span> <span class="attr">&quot;match&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;title&quot;</span><span class="punctuation">:</span> <span class="string">&quot;mountain lake&quot;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">      <span class="attr">&quot;filter&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="punctuation">&#123;</span> <span class="attr">&quot;term&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;tenant_id&quot;</span><span class="punctuation">:</span> <span class="number">42</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span><span class="punctuation">]</span></span><br><span class="line">    <span class="punctuation">&#125;</span></span><br><span class="line">  <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;knn&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;field&quot;</span><span class="punctuation">:</span> <span class="string">&quot;title_vector&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;query_vector&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="number">0.1</span><span class="punctuation">,</span> <span class="number">3.2</span><span class="punctuation">,</span> <span class="number">2.1</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;k&quot;</span><span class="punctuation">:</span> <span class="number">10</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;num_candidates&quot;</span><span class="punctuation">:</span> <span class="number">100</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;filter&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="punctuation">&#123;</span> <span class="attr">&quot;term&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;tenant_id&quot;</span><span class="punctuation">:</span> <span class="number">42</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span><span class="punctuation">]</span></span><br><span class="line">  <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;size&quot;</span><span class="punctuation">:</span> <span class="number">10</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>两个 <code>filter</code> 缺一不可：<code>query.bool.filter</code> 护住 BM25 分支，<code>knn.filter</code> 护住 kNN 分支（在 HNSW 搜索过程中过滤）。也可以把过滤下推到<strong>索引别名</strong>上统一约束，但那样要确保两路查询走的都是过滤后的别名。</p>
+<h3 id="路径二：应用层自己做-RRF"><a href="#路径二：应用层自己做-RRF" class="headerlink" title="路径二：应用层自己做 RRF"></a>路径二：应用层自己做 RRF</h3><p>RRF 算法本身不复杂，搬到应用层即可绕过许可门禁。官方公式是 <code>score += 1.0 / (k + rank)</code>，其中 <code>rank</code> 从 1 开始、<code>k</code> 默认 60（<code>rank_constant</code>），<code>rank_window_size</code> 默认等于请求 <code>size</code>。素材用”各取前 50 名、k&#x3D;60”实测可用：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">rrf_fuse</span>(<span class="params">bm25_top, knn_top, k=<span class="number">60</span>, window=<span class="number">50</span></span>):</span><br><span class="line">    <span class="string">&quot;&quot;&quot;按 RRF 公式融合两路召回结果。</span></span><br><span class="line"><span class="string">    bm25_top / knn_top: 各自按相关性降序排列的文档 ID 列表。</span></span><br><span class="line"><span class="string">    返回: [(doc_id, score), ...] 按分数降序。</span></span><br><span class="line"><span class="string">    &quot;&quot;&quot;</span></span><br><span class="line">    score = &#123;&#125;</span><br><span class="line">    <span class="keyword">for</span> ranked <span class="keyword">in</span> (bm25_top[:window], knn_top[:window]):</span><br><span class="line">        <span class="keyword">for</span> rank, doc_id <span class="keyword">in</span> <span class="built_in">enumerate</span>(ranked, start=<span class="number">1</span>):</span><br><span class="line">            score[doc_id] = score.get(doc_id, <span class="number">0.0</span>) + <span class="number">1.0</span> / (k + rank)</span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">sorted</span>(score.items(), key=<span class="keyword">lambda</span> item: item[<span class="number">1</span>], reverse=<span class="literal">True</span>)</span><br><span class="line"></span><br><span class="line"><span class="comment"># 用法：两路分别检索，再融合</span></span><br><span class="line"><span class="comment"># bm25 = es.search(query=&#123;&quot;match&quot;: &#123;&quot;title&quot;: &quot;mountain lake&quot;&#125;&#125;, size=50)</span></span><br><span class="line"><span class="comment"># knn  = es.search(knn=&#123;&quot;field&quot;: &quot;title_vector&quot;, &quot;query_vector&quot;: vec, &quot;k&quot;: 50&#125;, size=50)</span></span><br><span class="line"><span class="comment"># final = rrf_fuse([h[&quot;_id&quot;] for h in bm25[&quot;hits&quot;][&quot;hits&quot;]],</span></span><br><span class="line"><span class="comment">#                  [h[&quot;_id&quot;] for h in knn[&quot;hits&quot;][&quot;hits&quot;]])[:10]</span></span><br></pre></td></tr></table></figure>
+
+<p>这条路径的好处是<strong>算法与许可解耦</strong>：换 ES 版本、换检索引擎都不受影响；代价是两路检索要发两次请求（或自己合并），并且要自己维护窗口大小、去重和排序。</p>
+<h3 id="三种融合方式的计算机制对比"><a href="#三种融合方式的计算机制对比" class="headerlink" title="三种融合方式的计算机制对比"></a>三种融合方式的计算机制对比</h3><pre><code class="highlight mermaid">flowchart LR
+    Q[&quot;用户查询&quot;] --&gt; B[&quot;BM25 一路&lt;br/&gt;得到文档分数/排名&quot;]
+    Q --&gt; K[&quot;kNN 一路&lt;br/&gt;得到向量相似度/排名&quot;]
+    B --&gt; S[&quot;加法融合&lt;br/&gt;score = a×BM25 + b×kNN&quot;]
+    K --&gt; S
+    B --&gt; R[&quot;RRF 融合&lt;br/&gt;score = Σ 1/(60+rank)&quot;]
+    K --&gt; R
+    B --&gt; RR[&quot;ES retriever.rrf&lt;br/&gt;服务端 RRF（需付费许可）&quot;]
+    K --&gt; RR
+    S --&gt; O1[&quot;basic 可用&quot;]
+    R --&gt; O2[&quot;basic 可用（应用层）&quot;]
+    RR --&gt; O3[&quot;HTTP 403（basic）&quot;]</code></pre>
+
+<p>两条平替路径与付费 RRF 的取舍：</p>
+<table>
+<thead>
+<tr>
+<th>方式</th>
+<th>basic 许可</th>
+<th>是否调参</th>
+<th>主要代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>query</code> + <code>knn</code> 分数相加</td>
+<td>可用（实测）</td>
+<td>需要调 <code>boost</code></td>
+<td>分数尺度不一致，权重难调；两路都要写同一份过滤</td>
+</tr>
+<tr>
+<td>应用层 RRF <code>1/(60+rank)</code></td>
+<td>可用（实测）</td>
+<td>基本免调参</td>
+<td>两次请求 + 应用层融合代码；窗口大小自定</td>
+</tr>
+<tr>
+<td>ES <code>retriever.rrf</code></td>
+<td><strong>403</strong></td>
+<td><code>rank_constant</code>&#x2F;<code>rank_window_size</code></td>
+<td>需要 Enterprise 许可（Platinum 不含）；不支持 sort&#x2F;scroll&#x2F;rescore</td>
+</tr>
+</tbody></table>
+<h3 id="Q54-的选型结论：先测再定"><a href="#Q54-的选型结论：先测再定" class="headerlink" title="Q54 的选型结论：先测再定"></a>Q54 的选型结论：先测再定</h3><p>素材的答案是——<strong>先在真实评测集上对比「ES（<code>knn.filter</code> + 应用层 RRF）」和「pgvector（迭代扫描）」的召回与延迟，再决定</strong>，而不是因为”ES 有向量功能”就直接选它。ES 的实测优势是同一个请求能同时做关键词、向量和过滤，<code>knn.filter</code> 在 1% 与 10% 过滤下都拿满 10 条，别名切换零停机；代价是内存与调优要自己管，且免费许可不含部分能力（如 RRF retriever，8.15 实测 403）。注意素材的过滤字段与向量簇相关，Lucene 在过滤集合较小时回退成精确搜索，所以那组”召回 1.0”<strong>不是 HNSW 边搜边过滤的效果</strong>，过滤集合较大时的召回要另测。</p>
+<h2 id="五、效果对比：素材里没有结论"><a href="#五、效果对比：素材里没有结论" class="headerlink" title="五、效果对比：素材里没有结论"></a>五、效果对比：素材里没有结论</h2><p>素材明确写道：合成数据太容易，BM25、kNN、相加、客户端 RRF 的”目标文档进前 20”比例分别是 <strong>1.0、0.99、1.0、1.0，没有区分度</strong>，因此<strong>不能据此说混合检索更好</strong>。这一点要特别说明：</p>
+<ul>
+<li>“混合检索一定比单一检索好”是<strong>未经证明</strong>的假设；融合方式的优劣必须用<strong>你自己的评测集</strong>验证。</li>
+<li>路径一&#x2F;路径二回答的是”<strong>basic 许可下能不能做</strong>“；至于”<strong>哪种效果更好</strong>“，要靠业务指标（点击、转化）和标注评测集来回答。</li>
+</ul>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li>**”403 是请求写错了”**：不是。错误文案明确是许可不合规（<code>non-compliant for [RRF]</code>），<code>GET /_license</code> 显示 basic；RRF 混合排序属于付费能力。</li>
+<li>**”免费版做不了混合检索”**：错。同请求 <code>query</code> + <code>knn</code> 分数相加、或应用层 RRF 都能在 basic 下跑通（实测）。</li>
+<li><strong>“顶层 <code>query.bool.filter</code> 能约束 kNN 结果”<strong>：大错。顶层 <code>query</code> 与 <code>knn</code> 取并集，<code>query.bool.filter</code> 只管 BM25 分支、约束不到 kNN 分支，素材实测返回的全部文档都不满足过滤条件——所以</strong>必须再补一个 <code>knn.filter</code><strong>。反过来也别走极端：</strong>只写 <code>knn.filter</code> 而删掉 query 侧过滤，BM25 分支就完全不受约束、照样越权</strong>。做租户&#x2F;权限隔离时两路必须带同一份过滤。</li>
+<li>**”加法融合的 <code>boost</code> 照抄官方示例”**：不妥。BM25 与向量分数尺度不同，示例里的 0.9&#x2F;0.1 只是演示，必须按你的数据调。</li>
+<li>**”四种方式前 20 命中都接近 1.0，所以随便选”**：错。那组合成数据太容易、无区分度，不能支撑”混合更好”或”哪种更好”的结论；要用自己的评测集重测。</li>
+<li>**”生产上先开 30 天试用凑合”**：不建议。试用要接受许可条款，素材也没做；把它当临时验证可以，长期依赖是隐患。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li><code>retriever.rrf</code> 在 ES 8.15.0 免费 basic 许可下返回 <strong>403</strong>（<code>non-compliant for [RRF]</code>）是实测结果，根因是 RRF 混合排序属付费许可能力，官方定价 FAQ 与搜索实验室文档均证实。</li>
+<li>两条 basic 可用的平替：① 同请求 <code>query</code>（BM25）+ <code>knn</code>，分数相加并各自 <code>boost</code>；② 应用层自己算 <code>Σ 1/(60 + rank)</code> 的 RRF。两条都实测可用。</li>
+<li><strong>过滤必须两路都写</strong>：<code>query.bool.filter</code> 管 BM25 分支、<code>knn.filter</code> 管 kNN 分支，因并集语义二者互不覆盖；只写一路都会越权泄露。</li>
+<li>融合方式”谁更好”在本素材里<strong>没有结论</strong>（四种方式进前 20 比例 1.0&#x2F;0.99&#x2F;1.0&#x2F;1.0，无区分度）；要用自己的评测集与业务指标定。</li>
+<li>Q54 的选型建议是在真实评测集上对比”ES（<code>knn.filter</code> + 应用层 RRF）”与”pgvector（迭代扫描）”的召回与延迟；不要长期依赖试用许可。</li>
+</ol>
+<p><strong>待核实</strong>：① 素材实测为 ES 8.15.0 单节点、2 万篇 384 维合成向量、200 查询单线程、basic 许可；更高版本（如 9.x）的许可策略与默认量化类型需按官方最新文档再确认。② 加法融合的 <code>boost</code> 取值、应用层 RRF 的 <code>k</code>&#x2F;<code>window</code> 须在自己的数据上调。③ <code>knn.filter</code> 在过滤集合较大、走近似搜索时的召回未量化。④ 中文分词插件（IK&#x2F;smartcn）、并发压测、<code>script_score</code> 精排、ES 与 pgvector&#x2F;Qdrant 同批数据横向对比均未在本素材实测。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/Elasticsearch/" rel="tag"># Elasticsearch</a>
+              <a href="/tags/%E6%B7%B7%E5%90%88%E6%A3%80%E7%B4%A2/" rel="tag"># 混合检索</a>
+              <a href="/tags/RRF/" rel="tag"># RRF</a>
+              <a href="/tags/%E5%90%91%E9%87%8F%E6%A3%80%E7%B4%A2/" rel="tag"># 向量检索</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-SSE%E6%B5%81%E5%BC%8F%E9%97%AE%E7%AD%94%E8%AE%BE%E8%AE%A1/" rel="prev" title="SSE 流式问答的断线、取消与续传：一个 POST 接口的设计细节">
+                  <i class="fa fa-angle-left"></i> SSE 流式问答的断线、取消与续传：一个 POST 接口的设计细节
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-prompt%E5%9B%9E%E5%BD%92%E9%98%B2%E7%BA%BF/" rel="next" title="prompt 改一句话，另一个场景悄悄变差：工程化的四道防线">
+                  prompt 改一句话，另一个场景悄悄变差：工程化的四道防线 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

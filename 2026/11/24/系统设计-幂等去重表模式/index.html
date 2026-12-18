@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故接口超时重试、MQ 至少一次投递、支付渠道回调重发、用户手抖双击——同一笔业务会换着”身份”重复到达服务端。很多人的第一反应是 SETNX：处理前占个键，处理完让它过期。问题是 Redis 和数据库不在同一个事务里，进程在两者之间崩溃，就会留下”标记已处理、业务没做”的空洞，重试反而被当成重复请求丢掉。 真正要回答的不是一个技术问">
+<meta property="og:type" content="article">
+<meta property="og:title" content="幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%B9%82%E7%AD%89%E5%8E%BB%E9%87%8D%E8%A1%A8%E6%A8%A1%E5%BC%8F/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故接口超时重试、MQ 至少一次投递、支付渠道回调重发、用户手抖双击——同一笔业务会换着”身份”重复到达服务端。很多人的第一反应是 SETNX：处理前占个键，处理完让它过期。问题是 Redis 和数据库不在同一个事务里，进程在两者之间崩溃，就会留下”标记已处理、业务没做”的空洞，重试反而被当成重复请求丢掉。 真正要回答的不是一个技术问">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="幂等">
+<meta property="article:tag" content="去重表">
+<meta property="article:tag" content="并发控制">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%B9%82%E7%AD%89%E5%8E%BB%E9%87%8D%E8%A1%A8%E6%A8%A1%E5%BC%8F/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%B9%82%E7%AD%89%E5%8E%BB%E9%87%8D%E8%A1%A8%E6%A8%A1%E5%BC%8F/","path":"2026/11/24/系统设计-幂等去重表模式/","title":"幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%B9%82%E7%AD%89%E4%B8%8D%E6%98%AF%E5%8A%A0%E4%B8%AA-SETNX-%E5%B0%B1%E5%AE%8C%E4%BA%86%EF%BC%9A%E5%8E%BB%E9%87%8D%E8%A1%A8%E7%9A%84%E4%B8%A4%E7%A7%8D%E6%A8%A1%E5%BC%8F%EF%BC%8C%E9%80%89%E9%94%99%E5%B0%B1%E6%98%AF%E7%BA%BF%E4%B8%8A%E4%BA%8B%E6%95%85"><span class="nav-number">1.</span> <span class="nav-text">幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E6%90%9E%E6%B8%85%E6%A5%9A%E2%80%9D%E9%87%8D%E5%A4%8D%E2%80%9D%E4%BB%8E%E5%93%AA%E6%9D%A5"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先搞清楚”重复”从哪来</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E9%87%8F%E7%BA%A7%E6%8E%A8%E7%AE%97%EF%BC%9A%E5%8E%BB%E9%87%8D%E8%A1%A8%E5%88%B0%E5%BA%95%E8%A6%81%E5%AD%98%E5%A4%9A%E5%B0%91"><span class="nav-number">1.2.</span> <span class="nav-text">二、量级推算：去重表到底要存多少</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94%EF%BC%9A%E5%88%AB%E6%8A%8A%E4%BA%94%E7%A7%8D%E4%B8%9C%E8%A5%BF%E6%B7%B7%E4%B8%BA%E4%B8%80%E8%B0%88"><span class="nav-number">1.3.</span> <span class="nav-text">三、方案对比：别把五种东西混为一谈</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%8E%BB%E9%87%8D%E8%A1%A8%E7%9A%84%E5%85%AC%E5%85%B1%E7%BB%93%E6%9E%84%E4%B8%8E%E6%A8%A1%E5%BC%8F-A%EF%BC%9A%E5%90%8C%E4%BA%8B%E5%8A%A1"><span class="nav-number">1.4.</span> <span class="nav-text">四、去重表的公共结构与模式 A：同事务</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E8%A1%A8%E7%BB%93%E6%9E%84%EF%BC%88%E4%B8%A4%E7%A7%8D%E6%A8%A1%E5%BC%8F%E5%85%B1%E7%94%A8%EF%BC%89"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 表结构（两种模式共用）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E6%A8%A1%E5%BC%8F-A%EF%BC%9A%E5%8D%A0%E4%BD%8D%E4%B8%8E%E4%B8%9A%E5%8A%A1%E5%90%8C%E7%94%9F%E5%85%B1%E6%AD%BB"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 模式 A：占位与业务同生共死</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%A8%A1%E5%BC%8F-B%EF%BC%9A%E7%8B%AC%E7%AB%8B%E7%9F%AD%E4%BA%8B%E5%8A%A1%E5%8D%A0%E4%BD%8D-%E7%A7%9F%E7%BA%A6%E6%8E%A5%E7%AE%A1"><span class="nav-number">1.5.</span> <span class="nav-text">五、模式 B：独立短事务占位 + 租约接管</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%87%A0%E4%B8%AA%E9%AB%98%E9%A2%91%E5%9C%BA%E6%99%AF%E7%9A%84%E8%90%BD%E5%9C%B0%E7%BB%86%E8%8A%82"><span class="nav-number">1.6.</span> <span class="nav-text">六、几个高频场景的落地细节</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#6-1-%E6%94%AF%E4%BB%98%E5%9B%9E%E8%B0%83%EF%BC%9A%E5%85%88%E9%AA%8C%E7%AD%BE%EF%BC%8C%E5%86%8D%E7%8A%B6%E6%80%81%E6%9C%BA-%E9%87%91%E9%A2%9D%E6%A0%A1%E9%AA%8C"><span class="nav-number">1.6.1.</span> <span class="nav-text">6.1 支付回调：先验签，再状态机 + 金额校验</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6-2-MQ-%E6%B6%88%E8%B4%B9%E5%B9%82%E7%AD%89%EF%BC%9A%E7%94%A8%E4%B8%9A%E5%8A%A1%E9%94%AE%EF%BC%8C%E4%B8%8D%E8%A6%81%E7%94%A8-msgId"><span class="nav-number">1.6.2.</span> <span class="nav-text">6.2 MQ 消费幂等：用业务键，不要用 msgId</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6-3-%E6%89%B9%E9%87%8F%E6%8E%A5%E5%8F%A3%EF%BC%9A%E5%B9%82%E7%AD%89%E9%94%AE%E7%BB%86%E5%8C%96%E5%88%B0%E6%AF%8F%E4%B8%80%E6%9D%A1"><span class="nav-number">1.6.3.</span> <span class="nav-text">6.3 批量接口：幂等键细化到每一条</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6-4-%E5%8E%BB%E9%87%8D%E8%A1%A8%E6%B8%85%E7%90%86%EF%BC%9A%E4%B8%A4%E6%9D%A1%E8%B7%AF%EF%BC%8C%E5%88%AB%E8%B5%B0%E9%94%99"><span class="nav-number">1.6.4.</span> <span class="nav-text">6.4 去重表清理：两条路，别走错</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.7.</span> <span class="nav-text">七、没测到的与防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">八、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">九、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%B9%82%E7%AD%89%E5%8E%BB%E9%87%8D%E8%A1%A8%E6%A8%A1%E5%BC%8F/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>9 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="幂等不是加个-SETNX-就完了：去重表的两种模式，选错就是线上事故"><a href="#幂等不是加个-SETNX-就完了：去重表的两种模式，选错就是线上事故" class="headerlink" title="幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故"></a>幂等不是加个 SETNX 就完了：去重表的两种模式，选错就是线上事故</h1><p>接口超时重试、MQ 至少一次投递、支付渠道回调重发、用户手抖双击——同一笔业务会换着”身份”重复到达服务端。很多人的第一反应是 <code>SETNX</code>：处理前占个键，处理完让它过期。问题是 Redis 和数据库不在同一个事务里，进程在两者之间崩溃，就会留下”标记已处理、业务没做”的空洞，重试反而被当成重复请求丢掉。</p>
+<p>真正要回答的不是一个技术问题，而是一个事务边界问题：<strong>去重记录和业务写入要不要同生共死？</strong> 这一个决定，把去重表劈成两条完全不同的实现路径——模式 A 同事务，模式 B 独立短事务占位。选错的代价不是”偶尔多处理一次”，而是重复发货或请求丢失。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字性质声明</strong>：题干场景（接口重试、MQ 重投、回调重发）为【假设】；去重表存储估算（日 1,000 万条、每条约 200 字节、3～4 GB&#x2F;天、7 天 20～28 GB）为【推算】，其中页填充率 50%～70% 为【经验值】；租约 30 秒为【假设】，工程上必须取”业务所有下游超时之和 + 余量”。MySQL&#x2F;InnoDB 的唯一键冲突只回滚当前语句、死锁回滚整个事务、<code>innodb_lock_wait_timeout</code> 默认 50 秒，以及 Stripe 幂等键保存首次响应（含失败）、RocketMQ 建议用业务键去重，均已联网核查官方文档（截至 2026-11）。MySQL 8.0+ 的 <code>SELECT ... FOR SHARE</code>（5.7 用等价的 <code>LOCK IN SHARE MODE</code>）、Spring <code>rollback-only</code>、PostgreSQL 约束冲突后的事务状态、一致性读读视图时机为【文档，本篇未实测】，按所用版本为准。</p>
+</blockquote>
+<h2 id="一、场景与约束：先搞清楚”重复”从哪来"><a href="#一、场景与约束：先搞清楚”重复”从哪来" class="headerlink" title="一、场景与约束：先搞清楚”重复”从哪来"></a>一、场景与约束：先搞清楚”重复”从哪来</h2><p>幂等设计最忌讳一上来就写 <code>SETNX</code>。先把四个问题问清楚，后面选模式才有依据。</p>
+<p><strong>重复从哪里来？</strong> 至少有五个来源，且它们会同时存在：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    S[&quot;同一笔业务的重复到达&quot;] --&gt; C1[&quot;客户端超时重试&quot;]
+    S --&gt; C2[&quot;网关 / 服务间重试&quot;]
+    S --&gt; C3[&quot;MQ 至少一次投递&lt;br/&gt;消费成功但 ack 丢失&quot;]
+    S --&gt; C4[&quot;第三方回调重发&lt;br/&gt;支付 / 物流 / 渠道&quot;]
+    S --&gt; C5[&quot;用户双击&quot;]
+
+    C1 --&gt; D&#123;&quot;重复的后果有多严重?&quot;&#125;
+    C2 --&gt; D
+    C3 --&gt; D
+    C4 --&gt; D
+    C5 --&gt; D
+
+    D --&gt;|&quot;钱、库存、发货&quot;| P[&quot;持久层裁决&lt;br/&gt;唯一键 / 状态机 / 去重表&quot;]
+    D --&gt;|&quot;防双击、弱风险&quot;| R[&quot;Redis Token / SETNX&lt;br/&gt;弱幂等&quot;]
+
+    P --&gt; Q&#123;&quot;业务过程含外部调用?&quot;&#125;
+    Q --&gt;|&quot;否，全是本地 DB 写&quot;| A[&quot;模式 A：同事务&quot;]
+    Q --&gt;|&quot;是，如调支付渠道&quot;| B[&quot;模式 B：独立短事务占位&quot;]</code></pre>
+
+<p><strong>后果越严重，去重越要落在持久层。</strong> 重复扣款、重复发货这类场景，缓存层的一致性窗口完全不够看；只有数据库唯一索引提供的”裁决”是可信的。反过来，”防用户双击”只是操作层面的防重复提交，Redis Token 就够了——它和幂等是两件要同时具备的事，不能互相替代。</p>
+<p><strong>去重的”重复窗口”多长？</strong> 客户端最长重试多久、MQ 最大重投多久、第三方回调最长持续多久（支付渠道常常是 24 小时）。去重记录至少要覆盖这个窗口，否则窗口一过，重复请求就大摇大摆地穿过去了。</p>
+<p><strong>处理过程里有没有外部调用？</strong> 这是模式 A 和模式 B 的分水岭。原因是事务边界：本地事务里可以”业务写入失败就一起回滚，去重记录也消失，重试能重做”；但调用外部支付渠道这种动作<strong>无法回滚</strong>——你不可能因为本地提交失败就让银行把钱退回。所以含外部调用的业务必须把”占位”先独立提交，再用租约管理后续。</p>
+<h2 id="二、量级推算：去重表到底要存多少"><a href="#二、量级推算：去重表到底要存多少" class="headerlink" title="二、量级推算：去重表到底要存多少"></a>二、量级推算：去重表到底要存多少</h2><p>去重表常被低估成”一张小表”，但它的清理策略直接受数据量影响。以日 1,000 万条幂等请求为例【假设】：</p>
+<ul>
+<li>不存响应体时，每条约 200 字节（含主键与 <code>idx_expire</code> 索引）【推算】；</li>
+<li>InnoDB 随机主键写入的页填充率常在 50%～70%【经验值】，实际占用约为理论值的 1.5～2 倍；</li>
+<li>于是每天约 <strong>3～4 GB</strong>【推算】，保留 7 天约 <strong>20～28 GB</strong>【推算】；</li>
+<li>如果要在 <code>resp</code> 里保存最多 2,000 字节的首次响应，就得按平均响应大小重新算，不能套上面的数字。</li>
+</ul>
+<p>这组数字的意义不在精确，而在提醒两件事：一是 <code>expire_at</code> 索引必须建，否则清理会变成全表扫描；二是<strong>去重表不能按 <code>expire_at</code> 做 MySQL 分区</strong>——MySQL 要求分区键出现在所有唯一键里，把主键改成 <code>(idem_key, expire_at)</code> 联合键后，同一个 <code>idem_key</code> 就能插入两次，去重本身失效。清理只能走”按索引分批删除”或”按天分表”，后者还有额外前提，见第六节。</p>
+<h2 id="三、方案对比：别把五种东西混为一谈"><a href="#三、方案对比：别把五种东西混为一谈" class="headerlink" title="三、方案对比：别把五种东西混为一谈"></a>三、方案对比：别把五种东西混为一谈</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>适用</th>
+<th>局限</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>唯一业务键 + 唯一索引</strong></td>
+<td>订单号 &#x2F; 支付流水号建唯一索引，重复插入直接冲突</td>
+<td>创建类操作（下单、入账）</td>
+<td>只能防重复”创建”，不能防重复”修改”</td>
+</tr>
+<tr>
+<td><strong>状态机 + 条件更新</strong></td>
+<td><code>UPDATE ... SET status=&#39;PAID&#39; WHERE id=? AND status=&#39;UNPAID&#39;</code>，受影响行数为 0 说明已处理</td>
+<td>状态流转（支付成功、发货）</td>
+<td>需要明确的状态模型；<code>n==0</code> 不能直接当”已处理”</td>
+</tr>
+<tr>
+<td><strong>去重表 · 模式 A：同事务</strong></td>
+<td>去重记录与业务写入在<strong>同一个本地事务</strong>，崩溃一起回滚</td>
+<td>业务全是本地数据库写</td>
+<td>业务里不能有外部调用；慢业务会让同 key 并发请求挂很久</td>
+</tr>
+<tr>
+<td><strong>去重表 · 模式 B：先占位、后更新</strong></td>
+<td>先在<strong>独立短事务</strong>提交 <code>status=0（处理中）</code>，再做业务（可含外部调用），最后回写结果</td>
+<td>业务含外部调用</td>
+<td>要处理”处理中卡死”的接管，且业务本身必须可重做</td>
+</tr>
+<tr>
+<td><strong>请求 Token</strong></td>
+<td>下单页先申请 token，提交时校验并删除（Redis 原子操作）</td>
+<td>防用户双击</td>
+<td>token 在 Redis，不是持久保证</td>
+</tr>
+<tr>
+<td><strong>Redis <code>SETNX</code> 做去重</strong></td>
+<td>处理前 <code>SET key NX EX</code></td>
+<td>弱幂等、低风险场景</td>
+<td><strong>键过期即失效；与数据库不同事务</strong>，崩溃时可能”标记已处理但业务没做”</td>
+</tr>
+<tr>
+<td><strong>分布式事务 &#x2F; 全局事务 ID</strong></td>
+<td>每个参与方各自幂等，上游带全局事务 ID</td>
+<td>跨服务一致性</td>
+<td>太重，一般不为幂等单独上</td>
+</tr>
+</tbody></table>
+<p><strong>核心结论</strong>：幂等的本质是”至少一次投递 + 去重”。不要指望一种机制打天下：创建类靠唯一索引，状态流转靠状态机，跨投递渠道的”效果只有一次”靠去重表，防双击靠 Token。</p>
+<h2 id="四、去重表的公共结构与模式-A：同事务"><a href="#四、去重表的公共结构与模式-A：同事务" class="headerlink" title="四、去重表的公共结构与模式 A：同事务"></a>四、去重表的公共结构与模式 A：同事务</h2><h3 id="4-1-表结构（两种模式共用）"><a href="#4-1-表结构（两种模式共用）" class="headerlink" title="4.1 表结构（两种模式共用）"></a>4.1 表结构（两种模式共用）</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> idem_record (</span><br><span class="line">  idem_key    <span class="type">VARCHAR</span>(<span class="number">96</span>)  <span class="keyword">NOT NULL</span>,            <span class="comment">-- 来源 + 业务类型 + 业务键，如 &#x27;mq:order-paid:&#123;单号&#125;&#x27;</span></span><br><span class="line">  req_hash    <span class="type">CHAR</span>(<span class="number">64</span>)     <span class="keyword">NULL</span>,                <span class="comment">-- 请求体指纹：同 key 但请求体不同要报错（对外开放 API 用）</span></span><br><span class="line">  status      TINYINT      <span class="keyword">NOT NULL</span>,            <span class="comment">-- 0 处理中（仅模式 B） 1 成功 2 失败（可重试）</span></span><br><span class="line">  owner       <span class="type">VARCHAR</span>(<span class="number">40</span>)  <span class="keyword">NULL</span>,                <span class="comment">-- 模式 B：当前持有处理权的请求标识；回写结果必须校验它</span></span><br><span class="line">  lease_until DATETIME(<span class="number">3</span>)  <span class="keyword">NULL</span>,                <span class="comment">-- 模式 B：处理租约到期，必须 &gt; 所有下游超时之和 + 余量</span></span><br><span class="line">  resp        <span class="type">VARCHAR</span>(<span class="number">2000</span>) <span class="keyword">NULL</span>,               <span class="comment">-- 成功时保存结果，重复请求直接返回</span></span><br><span class="line">  created_at  DATETIME(<span class="number">3</span>)  <span class="keyword">NOT NULL</span>,</span><br><span class="line">  expire_at   DATETIME     <span class="keyword">NOT NULL</span>,            <span class="comment">-- 至少覆盖最长重复窗口，如 7 天</span></span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (idem_key), KEY idx_expire (expire_at)</span><br><span class="line">) ENGINE<span class="operator">=</span>InnoDB;</span><br></pre></td></tr></table></figure>
+
+<h3 id="4-2-模式-A：占位与业务同生共死"><a href="#4-2-模式-A：占位与业务同生共死" class="headerlink" title="4.2 模式 A：占位与业务同生共死"></a>4.2 模式 A：占位与业务同生共死</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 思路代码：业务全是本地 DB 写，占位与业务写入在同一个事务</span></span><br><span class="line"><span class="meta">@Transactional</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">Result</span> <span class="title function_">handle</span><span class="params">(String key, Command cmd)</span> &#123;</span><br><span class="line">    <span class="keyword">try</span> &#123;</span><br><span class="line">        jdbc.update(<span class="string">&quot;INSERT INTO idem_record(idem_key,status,created_at,expire_at) VALUES(?,1,NOW(3),?)&quot;</span>,</span><br><span class="line">                    key, expireAt);                          <span class="comment">// 占位，与下面的业务写入同事务</span></span><br><span class="line">    &#125; <span class="keyword">catch</span> (DuplicateKeyException e) &#123;</span><br><span class="line">        <span class="keyword">return</span> loadSavedResult(key);                         <span class="comment">// 已处理成功：返回当时保存的结果</span></span><br><span class="line">    &#125;</span><br><span class="line">    <span class="type">Result</span> <span class="variable">res</span> <span class="operator">=</span> doBusiness(cmd);                            <span class="comment">// 业务失败 → 事务回滚 → 占位记录一起消失</span></span><br><span class="line">    <span class="keyword">if</span> (!res.ok()) &#123;                                         <span class="comment">// 返回式失败也必须回滚，否则失败结果被当成首次成功落库，重试再也不重做</span></span><br><span class="line">        TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();</span><br><span class="line">        <span class="keyword">return</span> res;</span><br><span class="line">    &#125;</span><br><span class="line">    jdbc.update(<span class="string">&quot;UPDATE idem_record SET resp=? WHERE idem_key=?&quot;</span>, res.toJson(), key);</span><br><span class="line">    <span class="keyword">return</span> res;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>模式 A 的一个反直觉优点是：**它不存在”处理中卡死”**。占位记录和业务一起提交或一起回滚，崩溃后什么都不留下，重试可以干净地重做。代价藏在并发行为里，而且比想象中复杂：</p>
+<ul>
+<li><strong>后到的同 key 请求会阻塞</strong>。第二个请求的 <code>INSERT</code> 会挂在第一个事务未提交的唯一记录上，直到对方提交（报冲突，返回已保存结果）或回滚（自己插入成功）。最长等 <code>innodb_lock_wait_timeout</code>，默认 <strong>50 秒</strong>【文档，MySQL 8.0】。所以业务越慢，同 key 的并发重复请求挂得越久——这一点在设计接口超时时必须算进去。</li>
+<li><strong>冲突后只读结果，不要再更新这条记录</strong>。冲突时 InnoDB 会在已有记录上加共享锁，两个冲突者如果又都去更新同一行，可能形成 S→X 死锁。</li>
+<li><strong><code>INSERT</code> 本身也会死锁</strong>。MySQL 手册的经典例子：同一个 key 有三个及以上并发请求，第一个事务回滚（业务失败）时，排队的两个 <code>INSERT</code> 会同时拿到共享锁、又都要排他锁，报 1213；等锁超时报 1205。Spring 把它们翻译成 <code>DeadlockLoserDataAccessException</code> &#x2F; <code>CannotAcquireLockException</code>，<strong>不是</strong> <code>DuplicateKeyException</code>，上面的 <code>catch</code> 接不住；Spring 6.0.3+ 建议直接捕父类 <code>PessimisticLockingFailureException</code>（已标记 <code>@Deprecated</code> 的 <code>DeadlockLoserDataAccessException</code> 由它覆盖，可同时接住死锁与锁等待）。这两类要当作”可重试”返回调用方——MQ 场景就是稍后重新消费。</li>
+<li><strong>约束冲突后事务能不能继续查，取决于数据库和调用方式</strong>。MySQL&#x2F;InnoDB 下唯一键冲突只回滚当前语句，<strong>不会让整个事务失效</strong>，用 <code>JdbcTemplate</code> 直接调用时捕获后可以继续在同一事务里查询【文档】；但如果 <code>INSERT</code> 经过另一个带 <code>@Transactional</code> 的代理（例如 Spring Data repository 的 <code>save</code>），异常穿过代理会把共享事务标为 rollback-only，提交时抛 <code>UnexpectedRollbackException</code>；JPA&#x2F;Hibernate 的 Session 在约束冲突后也不能继续用【文档，本篇未实测】。PostgreSQL 更严格：事务进入失败状态，要用 <code>INSERT ... ON CONFLICT DO NOTHING</code> 或 <code>SAVEPOINT</code>【文档】。</li>
+<li><strong>可重复读下能否看到对方刚提交的记录，取决于本事务此前有没有做过一致性读</strong>。读视图在第一次一致性读时建立：如果 <code>INSERT</code> 是第一条语句就能看到，否则读不到并抛 <code>EmptyResultDataAccessException</code>【文档，本篇未实测】。要稳妥就改用当前读：MySQL 8.0+ 用 <code>SELECT ... FOR SHARE</code>，MySQL 5.7 用等价的 <code>SELECT ... LOCK IN SHARE MODE</code>（5.7 执行 <code>FOR SHARE</code> 会语法报错）。</li>
+</ul>
+<h2 id="五、模式-B：独立短事务占位-租约接管"><a href="#五、模式-B：独立短事务占位-租约接管" class="headerlink" title="五、模式 B：独立短事务占位 + 租约接管"></a>五、模式 B：独立短事务占位 + 租约接管</h2><p>业务里一旦有外部调用，模式 A 就不成立了——你没法把”调支付渠道”塞进本地事务里一起回滚。模式 B 的做法是把”占位”变成一个<strong>独立且立刻提交</strong>的短事务。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 思路代码：1) 独立短事务占位，立刻提交</span></span><br><span class="line"><span class="comment">// me = 本次请求唯一标识（UUID）；LEASE 必须大于所有下游超时之和 + 余量</span></span><br><span class="line"><span class="keyword">try</span> &#123;</span><br><span class="line">    jdbc.update(<span class="string">&quot;INSERT INTO idem_record(idem_key,req_hash,status,owner,lease_until,created_at,expire_at) &quot;</span></span><br><span class="line">              + <span class="string">&quot;VALUES(?,?,0,?,NOW(3)+INTERVAL ? SECOND,NOW(3),?)&quot;</span>,</span><br><span class="line">                key, hash, me, LEASE, expireAt);</span><br><span class="line">&#125; <span class="keyword">catch</span> (DuplicateKeyException e) &#123;</span><br><span class="line">    <span class="type">IdemRecord</span> <span class="variable">r</span> <span class="operator">=</span> load(key);</span><br><span class="line">    <span class="keyword">if</span> (!Objects.equals(r.reqHash, hash)) <span class="keyword">return</span> Result.error(<span class="number">422</span>, <span class="string">&quot;同一个幂等键对应了不同的请求&quot;</span>);</span><br><span class="line">    <span class="keyword">if</span> (r.status == <span class="number">1</span>) <span class="keyword">return</span> Result.from(r.resp);          <span class="comment">// 已成功：返回首次结果</span></span><br><span class="line">    <span class="comment">// 只有&quot;失败(2)&quot;或&quot;租约已过期的处理中(0)&quot;才能接管；接管同时改状态、换属主、换租约</span></span><br><span class="line">    <span class="type">int</span> <span class="variable">n</span> <span class="operator">=</span> jdbc.update(<span class="string">&quot;UPDATE idem_record SET status=0, owner=?, lease_until=NOW(3)+INTERVAL ? SECOND &quot;</span></span><br><span class="line">                      + <span class="string">&quot;WHERE idem_key=? AND (status=2 OR (status=0 AND lease_until &lt; NOW(3)))&quot;</span>,</span><br><span class="line">                        me, LEASE, key);</span><br><span class="line">    <span class="keyword">if</span> (n == <span class="number">0</span>) <span class="keyword">return</span> Result.processing(<span class="number">409</span>);              <span class="comment">// 别人还在处理 / 刚被接管：让客户端稍后重试</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 2) 做业务：可含外部调用；外部调用也要带同一个幂等键</span></span><br><span class="line">Result res;</span><br><span class="line"><span class="keyword">try</span> &#123; res = doBusiness(cmd); &#125; <span class="keyword">catch</span> (Exception ex) &#123; res = Result.failed(ex); &#125;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 3) 回写结果必须校验属主，防止&quot;被误判超时的原请求&quot;覆盖接管者的结果（失败覆盖成功）</span></span><br><span class="line"><span class="type">int</span> <span class="variable">w</span> <span class="operator">=</span> jdbc.update(<span class="string">&quot;UPDATE idem_record SET status=?, resp=? WHERE idem_key=? AND owner=? AND status=0&quot;</span>,</span><br><span class="line">                    res.ok() ? <span class="number">1</span> : <span class="number">2</span>, res.toJson(), key, me);</span><br><span class="line"><span class="keyword">if</span> (w == <span class="number">0</span>) <span class="keyword">return</span> Result.processing(<span class="number">409</span>);                  <span class="comment">// 已被接管：本次结果不落库，靠接管者产出最终结果</span></span><br><span class="line"><span class="keyword">return</span> res;</span><br></pre></td></tr></table></figure>
+
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant C as 同 key 请求
+    participant DB as idem_record
+    participant EXT as 外部渠道（不可回滚）
+
+    C-&gt;&gt;DB: 独立短事务插入 status=0, owner=me, lease_until
+    alt 插入成功
+        DB--&gt;&gt;C: 占位成功（已提交）
+        C-&gt;&gt;EXT: 调用业务，携带同一个幂等键
+        EXT--&gt;&gt;C: 返回结果
+        C-&gt;&gt;DB: UPDATE status=1/2 WHERE owner=me AND status=0
+        DB--&gt;&gt;C: 回写成功
+    else 唯一键冲突
+        DB--&gt;&gt;C: 已存在记录
+        C-&gt;&gt;DB: 读取 req_hash / status / lease_until
+        alt status=1 成功
+            DB--&gt;&gt;C: 返回首次保存的结果
+        else status=2 或租约已过期
+            C-&gt;&gt;DB: 条件更新抢占：换 owner、续租约、状态回 0
+            Note over C,DB: 抢占成功者重做业务；外部调用必须可重做
+        else 租约未到，别人仍在处理
+            DB--&gt;&gt;C: 返回 409，请稍后重试
+        end
+    end</code></pre>
+
+<p>这里有三个不能省的细节：</p>
+<ol>
+<li>**租约起点不是 <code>created_at</code>**。<code>lease_until</code> 必须表示”处理权的到期时间”，且大于业务所有下游超时之和 + 余量。设短了，就会接管一个还活着的请求，两个请求同时打外部渠道，直接重复扣款。</li>
+<li>**回写要校验 <code>owner</code>**。原请求可能只是被误判超时，它的结果晚到了；如果不校验属主，它的失败结果会覆盖接管者已经写好的成功结果。</li>
+<li><strong><code>req_hash</code> 是给开放 API 用的</strong>。同一个 <code>Idempotency-Key</code> 却带了不同请求体，必须报错而不是返回首次结果。Stripe 的做法是把首次响应（<strong>包括失败响应</strong>）保存下来，键至少保留 24 小时；API v2 的语义则有调整，会尽量把失败&#x2F;部分失败的工作重试到完成【文档，截至 2026-11】。我们的模式 B 选择”失败可重试”，这是业务语义差异，不是谁对谁错。</li>
+</ol>
+<p><strong>模式 B 才有”处理中卡死”<strong>：实例在步骤 2 崩溃，记录永远是 <code>status=0</code>。解法就是上面的”租约到期 + 条件更新抢占”，并且接管者会</strong>重做业务</strong>——所以业务本身（包括外部调用）必须能用同一个幂等键重做，这是模式 B 隐藏的硬约束。</p>
+<h2 id="六、几个高频场景的落地细节"><a href="#六、几个高频场景的落地细节" class="headerlink" title="六、几个高频场景的落地细节"></a>六、几个高频场景的落地细节</h2><h3 id="6-1-支付回调：先验签，再状态机-金额校验"><a href="#6-1-支付回调：先验签，再状态机-金额校验" class="headerlink" title="6.1 支付回调：先验签，再状态机 + 金额校验"></a>6.1 支付回调：先验签，再状态机 + 金额校验</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> (!verifySignature(request)) <span class="keyword">return</span> <span class="string">&quot;FAIL&quot;</span>;   <span class="comment">// 1. 验签，必要时主动向渠道查单确认</span></span><br><span class="line"><span class="type">int</span> <span class="variable">n</span> <span class="operator">=</span> jdbc.update(<span class="string">&quot;UPDATE pay_order SET status=&#x27;PAID&#x27;, paid_at=NOW(3), channel_trade_no=? &quot;</span></span><br><span class="line">                  + <span class="string">&quot;WHERE order_no=? AND status=&#x27;UNPAID&#x27; AND amount=?&quot;</span>, tradeNo, orderNo, amount);</span><br><span class="line"><span class="keyword">if</span> (n == <span class="number">1</span>) &#123;</span><br><span class="line">    <span class="comment">// 首次处理：发货、加积分。发消息用事务消息或本地消息表，</span></span><br><span class="line">    <span class="comment">// 本地消息表的写入要和上面的状态更新放在同一个事务里，而不是自动提交</span></span><br><span class="line">&#125; <span class="keyword">else</span> &#123;</span><br><span class="line">    <span class="type">PayOrder</span> <span class="variable">o</span> <span class="operator">=</span> load(orderNo);</span><br><span class="line">    <span class="keyword">if</span> (o.status == PAID) <span class="keyword">return</span> <span class="string">&quot;SUCCESS&quot;</span>;                       <span class="comment">// 重复回调</span></span><br><span class="line">    <span class="keyword">if</span> (o.status == CLOSED || o.status == CANCELLED) &#123; <span class="comment">/* 钱已扣但订单已关：自动退款或重开，并告警 */</span> &#125;</span><br><span class="line">    <span class="keyword">else</span> <span class="keyword">if</span> (o.amount != amount) &#123; <span class="comment">/* 金额不符：告警，不发货 */</span> &#125;</span><br><span class="line">    <span class="keyword">return</span> <span class="string">&quot;SUCCESS&quot;</span>;   <span class="comment">// 对第三方一律返回成功，否则它会一直重发；异常走告警和人工处理</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>关键点：<code>n==0</code> **不能一律当作”已处理”**。它可能是重复回调，也可能是”超时关单抢在回调前面”、”金额不符”等异常状态，必须查出当前状态分别处理。</p>
+<h3 id="6-2-MQ-消费幂等：用业务键，不要用-msgId"><a href="#6-2-MQ-消费幂等：用业务键，不要用-msgId" class="headerlink" title="6.2 MQ 消费幂等：用业务键，不要用 msgId"></a>6.2 MQ 消费幂等：用业务键，不要用 msgId</h3><p>消费者以业务唯一键（订单号等）作为 <code>idem_key</code> 走模式 A 或 B，**不要只用 <code>msgId</code>**。RocketMQ 客户端内部重试会复用同一个 msgId，但业务代码超时后重新构造消息再发会得到新的 msgId；官方最佳实践也明确说：实践中同一条消息可能出现两个不同 msgId（消费端主动重投、客户端重投机制等），对重复敏感的业务要用消息内容里的唯一字段（如订单号）在数据库里去重【文档，截至 2026-11】。</p>
+<h3 id="6-3-批量接口：幂等键细化到每一条"><a href="#6-3-批量接口：幂等键细化到每一条" class="headerlink" title="6.3 批量接口：幂等键细化到每一条"></a>6.3 批量接口：幂等键细化到每一条</h3><p>一次请求包含多条记录、部分成功部分失败时，幂等键要细化到”<code>请求ID + 序号</code>“，并返回逐条结果。只给整批一个 key，重试时无法区分哪几条已经成功。</p>
+<h3 id="6-4-去重表清理：两条路，别走错"><a href="#6-4-去重表清理：两条路，别走错" class="headerlink" title="6.4 去重表清理：两条路，别走错"></a>6.4 去重表清理：两条路，别走错</h3><p>前面说过不能按 <code>expire_at</code> 分区，那么清理只有两条路：</p>
+<ul>
+<li><strong>按 <code>idx_expire</code> 分批删除</strong>：每批 1,000 行，批间短暂休眠，监控主从延迟；</li>
+<li><strong>按天分表</strong>（<code>idem_record_20261124</code>）：<strong>只有表名能由 <code>idem_key</code> 本身确定时才可行</strong>——例如由业务单号或首次请求自带的日期决定，保证同一个 key 永远落到同一张表。如果按”今天的日期”分表，跨零点的重试或 24 小时内的支付回调会写进新表而不冲突，去重直接失效；这种情况下只能用分批删除。</li>
+</ul>
+<h2 id="七、没测到的与防复发"><a href="#七、没测到的与防复发" class="headerlink" title="七、没测到的与防复发"></a>七、没测到的与防复发</h2><p>这篇里的 SQL 与 Java 是<strong>思路代码，未在真实库上跑过</strong>；以下结论都明确标了来源，不要当成实测 SLA：</p>
+<ul>
+<li>【文档】MySQL 唯一键冲突只回滚语句、死锁回滚整个事务、<code>innodb_lock_wait_timeout</code> 默认 50 秒；【文档】Stripe 保存首次响应含失败、键至少保留 24 小时；【文档】RocketMQ 建议用业务键去重；</li>
+<li>【文档，本篇未实测】Spring 代理下的 rollback-only、JPA Session 冲突后不可用、PostgreSQL 事务失败状态、一致性读读视图建立时机；</li>
+<li>【推算 &#x2F; 经验值】存储估算与页填充率；【假设】租约 30 秒、日 1,000 万条。</li>
+</ul>
+<p>防复发的三个动作：</p>
+<ol>
+<li><strong>上线前压测同 key 并发</strong>：分别构造 2 个和 5 个以上并发请求，观察阻塞时长、1213&#x2F;1205 错误码和重试行为，验证异常分类是否接得住；</li>
+<li><strong>故障注入崩溃点</strong>：在模式 B 的步骤 2 前后强杀进程，验证租约接管是否只产生一个最终结果；</li>
+<li><strong>监控三个指标</strong>：同 key 冲突率、锁等待时长、<code>status=0</code> 且 <code>lease_until</code> 已过期仍未接管的记录数——最后一个非零就该告警。</li>
+</ol>
+<h2 id="八、常见误区澄清"><a href="#八、常见误区澄清" class="headerlink" title="八、常见误区澄清"></a>八、常见误区澄清</h2><ol>
+<li><strong>“幂等就是 SETNX”。</strong> SETNX 与数据库不在同一事务，崩溃时可能”标记已处理但业务没做”，重复请求被误丢。涉及钱和库存必须用数据库唯一键裁决。</li>
+<li><strong>“冲突后把结果 UPDATE 回去就行”。</strong> 冲突者已经持有共享锁，再去更新同一行可能死锁；冲突后只读结果，不要再写。</li>
+<li><strong>“状态机里 <code>n==0</code> 就是已处理”。</strong> 还可能是订单已关闭、金额不符、状态异常。先查当前状态再决定，异常要告警。</li>
+<li><strong>“模式 B 的租约用 <code>created_at</code> 或固定 30 秒就够了”。</strong> 租约必须大于所有下游超时之和 + 余量，否则会接管还活着的请求，造成重复外部调用。</li>
+<li><strong>“按时间分表就能自动清理”。</strong> 只有表名能由 <code>idem_key</code> 确定时才成立；按”今天”分表会让跨零点的重试写进新表，去重失效。</li>
+<li><strong>“防重复提交 &#x3D; 幂等”。</strong> 前者是用户操作层（Token、按钮置灰），后者是服务端对相同请求保证效果一致，两者要同时具备。</li>
+</ol>
+<h2 id="九、小结"><a href="#九、小结" class="headerlink" title="九、小结"></a>九、小结</h2><ol>
+<li>幂等的本质是”至少一次投递 + 去重”；创建类用唯一索引，状态流转用状态机，跨渠道的”效果只有一次”用去重表，防双击用 Token。</li>
+<li><strong>模式 A（同事务）</strong>：占位与业务同生共死、无”处理中卡死”，但慢业务会让同 key 并发请求阻塞到锁超时，且必须正确处理死锁与 lock wait 异常分类。</li>
+<li><strong>模式 B（独立占位）</strong>：先把 <code>status=0</code> 独立提交，再执行可含外部调用的业务，最后校验 <code>owner</code> 回写；靠”租约到期 + 条件更新抢占”接管卡死请求，因此业务必须可用同一个幂等键重做。</li>
+<li>去重记录要覆盖最长重复窗口；清理不能按 <code>expire_at</code> 分区，按天分表的前提是表名能由 key 本身确定。</li>
+<li>数据库约束冲突后的事务行为因数据库与调用方式而异（InnoDB &#x2F; PostgreSQL &#x2F; Spring 代理各不相同），上线前务必用你锁定的版本做并发与崩溃点实测。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%B9%82%E7%AD%89/" rel="tag"># 幂等</a>
+              <a href="/tags/%E5%8E%BB%E9%87%8D%E8%A1%A8/" rel="tag"># 去重表</a>
+              <a href="/tags/%E5%B9%B6%E5%8F%91%E6%8E%A7%E5%88%B6/" rel="tag"># 并发控制</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%B9%E6%A1%88%E8%AF%84%E5%AE%A1%E9%9A%90%E8%97%8F%E6%B8%85%E5%8D%95/" rel="prev" title="方案评审的隐藏清单：看到&quot;先查再写&quot;就想起原子操作">
+                  <i class="fa fa-angle-left"></i> 方案评审的隐藏清单：看到"先查再写"就想起原子操作
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%A7%E6%A8%A1%E5%9E%8B%E6%89%B9%E9%87%8F%E6%A0%87%E6%B3%A8%E9%99%90%E6%B5%81/" rel="next" title="大模型批量标注 200 万条：72% 数据被静默丢弃的限流重试设计">
+                  大模型批量标注 200 万条：72% 数据被静默丢弃的限流重试设计 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

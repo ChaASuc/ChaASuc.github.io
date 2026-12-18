@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="Redis 凭什么做缓存首选？五种数据结构 + keys&#x2F;scan 避坑全解面试里被问”Redis 凭什么比数据库快十倍”，多数人只答”因为它在内存里”。可同样基于内存的 Memcached，为什么没成为复杂场景的首选？差别就藏在数据结构与命令模型里。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Redis 凭什么做缓存首选？五种数据结构 + keys&#x2F;scan 避坑全解">
+<meta property="og:url" content="https://chaasuc.github.io/2019/06/10/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3Redi--Redis%E5%9F%BA%E6%9C%AC%E4%BB%8B%E7%BB%8D/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="Redis 凭什么做缓存首选？五种数据结构 + keys&#x2F;scan 避坑全解面试里被问”Redis 凭什么比数据库快十倍”，多数人只答”因为它在内存里”。可同样基于内存的 Memcached，为什么没成为复杂场景的首选？差别就藏在数据结构与命令模型里。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://chaasuc.github.io/uploads/diagrams/redis-data-types.svg">
+<meta property="article:published_time" content="2019-06-10T13:48:47.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="redis">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://chaasuc.github.io/uploads/diagrams/redis-data-types.svg">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/06/10/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3Redi--Redis%E5%9F%BA%E6%9C%AC%E4%BB%8B%E7%BB%8D/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/06/10/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3Redi--Redis%E5%9F%BA%E6%9C%AC%E4%BB%8B%E7%BB%8D/","path":"2019/06/10/深入理解Redi--Redis基本介绍/","title":"Redis 凭什么做缓存首选？五种数据结构 + keys/scan 避坑全解"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>Redis 凭什么做缓存首选？五种数据结构 + keys/scan 避坑全解 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Redis-%E5%87%AD%E4%BB%80%E4%B9%88%E5%81%9A%E7%BC%93%E5%AD%98%E9%A6%96%E9%80%89%EF%BC%9F%E4%BA%94%E7%A7%8D%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84-keys-scan-%E9%81%BF%E5%9D%91%E5%85%A8%E8%A7%A3"><span class="nav-number">1.</span> <span class="nav-text">Redis 凭什么做缓存首选？五种数据结构 + keys&#x2F;scan 避坑全解</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BC%95%E8%A8%80"><span class="nav-number">1.1.</span> <span class="nav-text">引言</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81Redis-%E4%B8%8E-Memcached-%E7%9A%84%E5%8C%BA%E5%88%AB"><span class="nav-number">1.2.</span> <span class="nav-text">一、Redis 与 Memcached 的区别</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81Redis-%E5%9F%BA%E6%9C%AC%E6%95%B0%E6%8D%AE%E7%B1%BB%E5%9E%8B"><span class="nav-number">1.3.</span> <span class="nav-text">二、Redis 基本数据类型</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-String"><span class="nav-number">1.3.1.</span> <span class="nav-text">1. String</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-List"><span class="nav-number">1.3.2.</span> <span class="nav-text">2. List</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-Hash"><span class="nav-number">1.3.3.</span> <span class="nav-text">3. Hash</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-Set"><span class="nav-number">1.3.4.</span> <span class="nav-text">4. Set</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-ZSet"><span class="nav-number">1.3.5.</span> <span class="nav-text">5. ZSet</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6-%E4%BA%94%E7%A7%8D%E7%B1%BB%E5%9E%8B%E6%A8%AA%E5%90%91%E5%AF%B9%E6%AF%94"><span class="nav-number">1.3.6.</span> <span class="nav-text">6. 五种类型横向对比</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#7-%E5%BA%95%E5%B1%82%E7%BB%93%E6%9E%84%E7%9A%84%E6%BC%94%E8%BF%9B%EF%BC%9Aziplist-%E2%86%92-listpack"><span class="nav-number">1.3.7.</span> <span class="nav-text">7. 底层结构的演进：ziplist → listpack</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#8-%E7%89%88%E6%9C%AC%E8%A7%86%E9%87%8E%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.3.8.</span> <span class="nav-text">8. 版本视野（截至 2026-11）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81Redis-%E5%91%BD%E4%BB%A4%E6%B3%A8%E6%84%8F%E7%82%B9%EF%BC%9Akeys-%E4%B8%8E-scan"><span class="nav-number">1.4.</span> <span class="nav-text">三、Redis 命令注意点：keys 与 scan</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/06/10/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3Redi--Redis%E5%9F%BA%E6%9C%AC%E4%BB%8B%E7%BB%8D/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="Redis 凭什么做缓存首选？五种数据结构 + keys&#x2F;scan 避坑全解 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Redis 凭什么做缓存首选？五种数据结构 + keys/scan 避坑全解
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-06-10 21:48:47" itemprop="dateCreated datePublished" datetime="2019-06-10T21:48:47+08:00">2019-06-10</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E4%B8%AD%E9%97%B4%E4%BB%B6/" itemprop="url" rel="index"><span itemprop="name">中间件</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="Redis-凭什么做缓存首选？五种数据结构-keys-scan-避坑全解"><a href="#Redis-凭什么做缓存首选？五种数据结构-keys-scan-避坑全解" class="headerlink" title="Redis 凭什么做缓存首选？五种数据结构 + keys&#x2F;scan 避坑全解"></a>Redis 凭什么做缓存首选？五种数据结构 + keys&#x2F;scan 避坑全解</h1><p>面试里被问”Redis 凭什么比数据库快十倍”，多数人只答”因为它在内存里”。可同样基于内存的 Memcached，为什么没成为复杂场景的首选？差别就藏在数据结构与命令模型里。</p>
+<span id="more"></span>
+
+<h2 id="引言"><a href="#引言" class="headerlink" title="引言"></a>引言</h2><p>本篇回答三个问题：<strong>Redis 是什么、凭什么能做缓存首选、有哪些数据结构</strong>。持久化、集群等能力会在后续篇章展开。</p>
+<p><strong>Redis</strong>（Remote Dictionary Server，远程字典服务）是一个基于<strong>内存</strong>的高性能 key-value 数据库，读写速度非常快，被广泛应用于缓存方向，也常用来做分布式锁。它提供了丰富的数据类型支持不同业务场景，此外还支持事务、持久化、Lua 脚本、LRU 淘汰策略以及多种集群方案。</p>
+<p>全文主线：<strong>内存存储 → 丰富数据结构 → 单线程命令模型</strong>。五种基础类型的差异，本质只在 <strong>value 的组织方式</strong>——所有结构都以唯一的 key 字符串命名。这一句是理解后文所有底层结构的锚点。</p>
+<p><img src="/uploads/diagrams/redis-data-types.svg" alt="Redis 五种基础数据结构"></p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;五种数据类型&quot;] --&gt; B[&quot;差异只在 value 的组织方式&quot;]
+    B --&gt; C[&quot;String → SDS&quot;]
+    B --&gt; D[&quot;List → quicklist&quot;]
+    B --&gt; E[&quot;Hash → listpack / hashtable&quot;]
+    B --&gt; F[&quot;Set → intset / hashtable&quot;]
+    B --&gt; G[&quot;ZSet → listpack / skiplist+hashtable&quot;]
+    C --&gt; H[&quot;场景: 整对象缓存&quot;]
+    D --&gt; I[&quot;场景: 异步队列&quot;]
+    E --&gt; J[&quot;场景: 字段级部分获取&quot;]
+    F --&gt; K[&quot;场景: 去重/抽奖&quot;]
+    G --&gt; L[&quot;场景: 排行榜/时间排序&quot;]</code></pre>
+
+<h2 id="一、Redis-与-Memcached-的区别"><a href="#一、Redis-与-Memcached-的区别" class="headerlink" title="一、Redis 与 Memcached 的区别"></a>一、Redis 与 Memcached 的区别</h2><ol>
+<li><strong>持久性</strong>：Redis 可将内存中的数据保存到磁盘，重启时再次加载使用，保证数据持久性；Memcached 将数据全部放在内存中，进程重启后数据即全部丢失，且存储上限受制于物理内存。</li>
+<li><strong>数据类型</strong>：Redis 支持的数据类型丰富得多，不仅支持简单的 k&#x2F;v，还提供 String、List、Set、Hash、Sorted Set 等结构；Memcached 只支持简单数据类型，复杂对象需客户端自己处理。</li>
+<li><strong>存储键值大小</strong>：Redis 单个 value 的<strong>默认</strong>上限约 <strong>512MB</strong>（String 类型，由 <code>proto-max-bulk-len</code> 控制，可配置）；Memcached 默认单 item 上限约 1MB。</li>
+</ol>
+<p>需要强调：512MB 是协议层的默认 bulk 上限，不是编译期硬限制；生产环境通常也不会让单个 value 逼近这个值，否则大 key 会拖慢网络传输与删除回收。</p>
+<h2 id="二、Redis-基本数据类型"><a href="#二、Redis-基本数据类型" class="headerlink" title="二、Redis 基本数据类型"></a>二、Redis 基本数据类型</h2><p>五种类型的差异，本质只在 <strong>value 的组织方式</strong>——所有结构都以唯一的 key 字符串命名。下面逐一看每种结构怎么组织 value，以及为什么这样设计。</p>
+<h3 id="1-String"><a href="#1-String" class="headerlink" title="1. String"></a>1. String</h3><p>字符串是 Redis 最简单的数据结构。字符串结构使用非常广泛，一个常见用途是<strong>缓存用户信息</strong>：将用户信息结构体用 JSON 序列化成字符串放进 Redis，取出时再反序列化。</p>
+<ul>
+<li>底层实现：<strong>SDS（Simple Dynamic String，简单动态字符串）</strong>。相比 C 字符串，SDS 记录了长度，取长度是 O(1)，二进制安全（可存图片、序列化对象），并且通过预分配与惰性释放减少内存重分配次数。</li>
+<li>value 默认上限约 512MB（由 <code>proto-max-bulk-len</code> 控制，可配置）。</li>
+</ul>
+<h3 id="2-List"><a href="#2-List" class="headerlink" title="2. List"></a>2. List</h3><p>Redis 的列表相当于 Java 的 LinkedList——以链表为基础，因此<strong>头尾</strong>的插入删除很快（O(1)），但<strong>索引定位很慢</strong>（O(n)）。当列表弹出最后一个元素后，该数据结构自动删除、内存回收。</p>
+<ul>
+<li>底层实现：现代 Redis 使用 <strong>quicklist</strong>（双向链表 + 压缩列表&#x2F;listpack 的组合），在时间和空间上取得平衡。</li>
+<li>设计动机：ziplist 省内存，但大列表插入要搬移元素；双向链表插入快，但每个节点的指针开销大。quicklist 用链表串起多个 listpack 节点，取二者折中。</li>
+<li>常见用途：<strong>异步队列</strong>——将需要延后处理的任务序列化后塞进列表，另一个线程轮询处理。</li>
+<li>复杂度限定：只有头尾的推入&#x2F;弹出是 O(1)，任意位置的插入、删除、按索引访问都是 O(n)。</li>
+</ul>
+<h3 id="3-Hash"><a href="#3-Hash" class="headerlink" title="3. Hash"></a>3. Hash</h3><p>Redis 的字典相当于 Java 的 HashMap，是无序字典。它适合存储对象：不同于 String 一次性序列化整个对象，Hash 可以对对象每个字段单独存储，需要时<strong>部分获取</strong>，节省网络流量。</p>
+<ul>
+<li>底层实现：小对象用 <strong>listpack</strong>（7.0+，此前为 ziplist），大对象用 <strong>hashtable</strong>（数组 + 链表）。</li>
+<li>权衡：Hash 的存储开销高于单个 String，选 Hash 还是 String 需按实际情况权衡——字段需要单独读写时选 Hash，整体读写时选 String。</li>
+</ul>
+<h3 id="4-Set"><a href="#4-Set" class="headerlink" title="4. Set"></a>4. Set</h3><p>Redis 的集合相当于 Java 的 HashSet，内部键值对无序、唯一。它的内部实现相当于一个特殊字典，字典中所有 value 都是 NULL。当集合最后一个元素移除后，数据结构自动删除、内存回收。</p>
+<ul>
+<li>底层实现：<strong>hashtable</strong> 或 <strong>intset</strong>（整数集合，小整数场景更省空间）。</li>
+<li>常见用途：去重、共同好友、抽奖。</li>
+</ul>
+<h3 id="5-ZSet"><a href="#5-ZSet" class="headerlink" title="5. ZSet"></a>5. ZSet</h3><p>zset 类似于 Java 的 SortedSet 和 HashMap 的结合体：一方面它是 set，保证 value 唯一；另一方面它给每个 value 赋予一个 score 作为排序权重。</p>
+<ul>
+<li>底层实现：<strong>小对象用 listpack（7.0+，此前为 ziplist），大对象用 skiplist（跳跃表）+ hashtable（字典）</strong>。字典负责 O(1) 定位成员，跳表负责 O(logN) 的按 score 范围查询与排序。</li>
+<li>常见用途：<ul>
+<li>存粉丝列表：value 是粉丝 ID，score 是关注时间，可按关注时间排序；</li>
+<li>存学生成绩：value 是学生 ID，score 是考试成绩，可按分数排名。</li>
+</ul>
+</li>
+</ul>
+<h3 id="6-五种类型横向对比"><a href="#6-五种类型横向对比" class="headerlink" title="6. 五种类型横向对比"></a>6. 五种类型横向对比</h3><table>
+<thead>
+<tr>
+<th>类型</th>
+<th>value 组织方式</th>
+<th>底层结构（7.0+）</th>
+<th>典型场景</th>
+<th>关键复杂度</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>String</td>
+<td>字节串</td>
+<td>SDS</td>
+<td>整对象 JSON 缓存、计数器</td>
+<td>GET&#x2F;SET O(1)</td>
+</tr>
+<tr>
+<td>List</td>
+<td>有序序列</td>
+<td>quicklist（listpack 节点 + 双向链表）</td>
+<td>异步队列、时间线</td>
+<td>头尾 O(1)，按索引 O(n)</td>
+</tr>
+<tr>
+<td>Hash</td>
+<td>字段-值表</td>
+<td>小 listpack &#x2F; 大 hashtable</td>
+<td>对象字段部分获取</td>
+<td>HGET O(1)</td>
+</tr>
+<tr>
+<td>Set</td>
+<td>无序唯一集</td>
+<td>intset &#x2F; hashtable</td>
+<td>去重、共同好友、抽奖</td>
+<td>SADD&#x2F;SISMEMBER O(1)</td>
+</tr>
+<tr>
+<td>ZSet</td>
+<td>成员 + score</td>
+<td>小 listpack &#x2F; 大 skiplist + hashtable</td>
+<td>排行榜、按时间排序</td>
+<td>ZADD O(logN)</td>
+</tr>
+</tbody></table>
+<h3 id="7-底层结构的演进：ziplist-→-listpack"><a href="#7-底层结构的演进：ziplist-→-listpack" class="headerlink" title="7. 底层结构的演进：ziplist → listpack"></a>7. 底层结构的演进：ziplist → listpack</h3><p>listpack 不是凭空出现的：早期小对象用 ziplist 省内存，但它的每个 entry 要记录 <code>previous_entry_length</code>，插入或删除可能触发连锁的编码长度变化（级联更新），最坏情况下退化成 O(n²)。Redis 7.0 起全面用自描述长度的 listpack 取代 ziplist，彻底消除了这个问题。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    Z[&quot;ziplist 省内存&quot;] --&gt; P[&quot;问题: previous_entry_length 级联更新&quot;]
+    P --&gt; L[&quot;listpack: entry 自描述长度&quot;]
+    L --&gt; O[&quot;消除级联更新, 7.0+ 全面取代 ziplist&quot;]</code></pre>
+
+<h3 id="8-版本视野（截至-2026-11）"><a href="#8-版本视野（截至-2026-11）" class="headerlink" title="8. 版本视野（截至 2026-11）"></a>8. 版本视野（截至 2026-11）</h3><p>需要注意，Redis 6.0 起引入多线程网络 I&#x2F;O（命令执行仍是单线程），同时带来客户端缓存、ACL、RESP3；7.0 完成 listpack 全面替代 ziplist，并引入 Multi-Part AOF、Functions、分片槽迁移优化；7.2&#x2F;7.4 陆续补上 Hash 字段级过期与内存、性能改进。</p>
+<p>更重要的是：截至 2026-11，Redis 8.0（2025 GA，免费版更名 Redis Open Source）已把 JSON、时间序列、向量集（beta）以及 Bloom filter、Cuckoo filter、count-min sketch、top-k、t-digest 共 8 种新数据结构纳入内核。本文讲的五大数据类型仍是底层基石，但”Redis 只有五种类型”已是过时说法。</p>
+<h2 id="三、Redis-命令注意点：keys-与-scan"><a href="#三、Redis-命令注意点：keys-与-scan" class="headerlink" title="三、Redis 命令注意点：keys 与 scan"></a>三、Redis 命令注意点：keys 与 scan</h2><p>尽量不要用 <strong>keys</strong> 做模糊查询，而应使用 <strong>scan</strong>。</p>
+<p><strong>理由</strong>：</p>
+<ol>
+<li>Redis 命令执行是单线程，如果 key 有上千万个，用 <code>keys</code> 做模糊匹配单次耗时长，会阻塞线程，其他命令无法执行，降低性能。</li>
+<li>使用 <code>scan 0 match &lt;关键字&gt; count &lt;数量&gt;</code> 可根据关键字获取规定数量的键值，可多次迭代获取全部数据，每次执行时间短，不会过多阻塞其他线程。</li>
+</ol>
+<pre><code class="highlight mermaid">flowchart TD
+    Q[&quot;模糊查询需求&quot;] --&gt; K[&quot;KEYS pattern&quot;]
+    Q --&gt; S[&quot;SCAN cursor MATCH pattern COUNT n&quot;]
+    K --&gt; KB[&quot;单线程全库遍历, 长时间阻塞&quot;]
+    KB --&gt; KX[&quot;其他命令排队, 线上卡顿&quot;]
+    S --&gt; SB[&quot;每次只扫一批桶, 短耗时&quot;]
+    SB --&gt; SX[&quot;多次迭代 + 客户端去重&quot;]</code></pre>
+
+<p><strong>实战复盘</strong>：某业务在千万级 key 的实例上执行了一次 <code>keys *</code>，单线程全库遍历阻塞数秒，期间所有在线读写请求排队，前端大面积超时。这类事故的根因不是 <code>keys</code> 写得不对，而是它和单线程命令模型天然冲突。</p>
+<p><strong>正确用法要点</strong>：</p>
+<ul>
+<li><code>COUNT</code> 只是”每次遍历的字典桶数提示”，不是返回条数上限，实际返回可能多也可能少。</li>
+<li><code>SCAN</code> 用游标迭代，迭代期间如果有 key 增删，可能重复返回或遗漏，客户端要按 key 去重。</li>
+<li>生产环境还可以用 <code>--scan --pattern</code> 配合 <code>redis-cli</code>，或直接在从库&#x2F;离线节点做全量扫描。</li>
+</ul>
+<p>Redis 6.0 起网络 I&#x2F;O 改成多线程，但命令执行仍是单线程，<code>keys</code> 阻塞的本质问题不变，生产环境依然应避免。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”Redis 因为单线程所以慢”**：恰恰相反，单线程让所有数据结构无需加锁，避免锁竞争与上下文切换；快的瓶颈在内存与网络，不在 CPU。而且 6.0+ 只是网络 I&#x2F;O 多线程，命令执行依旧单线程。</li>
+<li>**”String 的 512MB 是写死的硬限制”**：它是 <code>proto-max-bulk-len</code> 的默认协议上限，可配置；生产上更该担心的是大 key 带来的网络与回收问题，而不是这个上限本身。</li>
+<li>**”scan 的 COUNT 是多少就返回多少条”**：<code>COUNT</code> 是每次扫描的桶数提示，返回量不保证；迭代期间数据变动还会导致重复或遗漏，必须客户端去重。</li>
+<li>**”Redis 只有五种数据类型”**：那是旧口径。截至 2026-11，Redis 8.0 已内置 8 种新数据结构，五种基础类型是基石而非全部。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>Redis 快 &#x3D; 内存运算 + SDS&#x2F;quicklist 等高效结构 + 单线程无锁开销；6.0+ 网络 I&#x2F;O 多线程，命令执行仍单线程。</li>
+<li>五种基础结构（String&#x2F;List&#x2F;Hash&#x2F;Set&#x2F;ZSet）的差异只在 value 的组织方式：SDS、quicklist、listpack&#x2F;hashtable、intset&#x2F;hashtable、listpack&#x2F;skiplist+hashtable。</li>
+<li>小对象从 ziplist 迁移到 listpack（7.0+）消除了级联更新；ZSet 大对象才是 skiplist + hashtable。</li>
+<li>生产环境避免 <code>keys</code>，改用 <code>scan</code> 分批迭代；<code>COUNT</code> 只是桶数提示，且需客户端去重。</li>
+<li>截至 2026-11，Redis 8.0 已新增 8 种数据结构，但五种基础类型仍是理解底层的基石。</li>
+</ol>
+<p>下一篇，我们将深入 Redis 的三大核心原理——单线程为何快、数据如何不丢、内存满了怎么办。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/redis/" rel="tag"># redis</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/05/23/Security%E7%AC%94%E8%AE%B0-%E5%9F%BA%E6%9C%AC%E5%8E%9F%E7%90%86%E5%8F%8A%E8%AE%A4%E8%AF%81%E6%B5%81%E7%A8%8B/" rel="prev" title="一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链">
+                  <i class="fa fa-angle-left"></i> 一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/06/12/%E6%B7%B1%E5%85%A5%E4%BA%86%E8%A7%A3Redis-Redis%E6%A0%B8%E5%BF%83%E5%8E%9F%E7%90%86/" rel="next" title="Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰">
+                  Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账订单事件要发给 5 个下游，目标 2 万 TPS，同一业务键有序，能回溯 7 天，团队只有 3 个运维。本文用 Kafka 3.8 单节点的实测数据逐条对这四项需求：单生产者跑到 17,886 条&#x2F;秒是服务端瓶颈还是客户端先到顶？5 个消费组各收全量时慢下游会不会拖累别人？按时间戳回溯 7 天到底要多大磁盘？哪些">
+<meta property="og:type" content="article">
+<meta property="og:title" content="订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%AE%A2%E5%8D%95%E4%BA%8B%E4%BB%B6Kafka%E9%80%89%E5%9E%8B/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账订单事件要发给 5 个下游，目标 2 万 TPS，同一业务键有序，能回溯 7 天，团队只有 3 个运维。本文用 Kafka 3.8 单节点的实测数据逐条对这四项需求：单生产者跑到 17,886 条&#x2F;秒是服务端瓶颈还是客户端先到顶？5 个消费组各收全量时慢下游会不会拖累别人？按时间戳回溯 7 天到底要多大磁盘？哪些">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Kafka">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="消息队列">
+<meta property="article:tag" content="选型">
+<meta property="article:tag" content="消费组">
+<meta property="article:tag" content="实测">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%AE%A2%E5%8D%95%E4%BA%8B%E4%BB%B6Kafka%E9%80%89%E5%9E%8B/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%AE%A2%E5%8D%95%E4%BA%8B%E4%BB%B6Kafka%E9%80%89%E5%9E%8B/","path":"2026/11/24/系统设计-订单事件Kafka选型/","title":"订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E8%AE%A2%E5%8D%95%E4%BA%8B%E4%BB%B6%E5%8F%91-5-%E4%B8%AA%E4%B8%8B%E6%B8%B8%E3%80%812-%E4%B8%87-TPS%E3%80%81%E5%9B%9E%E6%BA%AF-7-%E5%A4%A9%EF%BC%9AKafka-%E9%80%89%E5%9E%8B%E5%AE%9E%E6%B5%8B%E8%B4%A6"><span class="nav-number">1.</span> <span class="nav-text">订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%9C%80%E6%B1%82%E4%B8%8E%E9%AA%8C%E8%AF%81%E5%8F%A3%E5%BE%84"><span class="nav-number">1.1.</span> <span class="nav-text">需求与验证口径</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94%EF%BC%9A%E6%94%BE%E5%BC%83%E4%BB%80%E4%B9%88%E8%A6%81%E8%AF%B4%E6%B8%85"><span class="nav-number">1.2.</span> <span class="nav-text">方案对比：放弃什么要说清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%9E%E6%B5%8B%E8%B4%A6"><span class="nav-number">1.3.</span> <span class="nav-text">实测账</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-%E5%90%9E%E5%90%90%EF%BC%9A17-886-%E6%9D%A1-%E7%A7%92%EF%BC%8C%E4%BD%86%E7%93%B6%E9%A2%88%E5%BE%88%E5%8F%AF%E8%83%BD%E5%9C%A8%E5%AE%A2%E6%88%B7%E7%AB%AF"><span class="nav-number">1.3.1.</span> <span class="nav-text">1. 吞吐：17,886 条&#x2F;秒，但瓶颈很可能在客户端</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-%E6%9C%89%E5%BA%8F-%E5%A4%9A%E4%B8%8B%E6%B8%B8%EF%BC%9A5-%E7%BB%84%E5%90%84%E6%94%B6%E5%85%A8%E9%87%8F%EF%BC%8C%E6%85%A2%E4%B8%8B%E6%B8%B8%E4%B8%8D%E6%8B%96%E7%B4%AF%E5%88%AB%E4%BA%BA"><span class="nav-number">1.3.2.</span> <span class="nav-text">2. 有序 + 多下游：5 组各收全量，慢下游不拖累别人</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-%E5%9B%9E%E6%BA%AF%EF%BC%9A%E6%8C%89%E6%97%B6%E9%97%B4%E6%88%B3%E8%83%BD%E5%AE%9A%E4%BD%8D%EF%BC%8C7-%E5%A4%A9%E5%AE%B9%E9%87%8F%E8%A6%81%E6%8C%89%E7%9C%9F%E5%AE%9E%E6%B6%88%E6%81%AF%E4%BD%93%E7%A7%AF%E7%AE%97"><span class="nav-number">1.3.3.</span> <span class="nav-text">3. 回溯：按时间戳能定位，7 天容量要按真实消息体积算</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-%E5%9B%9E%E6%BA%AF%E6%B5%81%E7%A8%8B%E7%9A%84%E6%97%B6%E5%BA%8F"><span class="nav-number">1.3.4.</span> <span class="nav-text">4. 回溯流程的时序</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8F%AF%E9%9D%A0%E6%80%A7%E9%85%8D%E5%A5%97%EF%BC%9A%E9%80%89%E5%9E%8B%E9%A2%98%E4%B9%9F%E4%B8%8D%E8%83%BD%E6%BC%8F%E6%8E%89"><span class="nav-number">1.4.</span> <span class="nav-text">可靠性配套：选型题也不能漏掉</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%8C%E4%BB%A5%E5%8F%8A%E4%B8%8D%E8%83%BD%E5%A4%96%E6%8E%A8%E7%9A%84%E9%83%A8%E5%88%86"><span class="nav-number">1.5.</span> <span class="nav-text">没测到的，以及不能外推的部分</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%AE%A2%E5%8D%95%E4%BA%8B%E4%BB%B6Kafka%E9%80%89%E5%9E%8B/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="订单事件发-5-个下游、2-万-TPS、回溯-7-天：Kafka-选型实测账"><a href="#订单事件发-5-个下游、2-万-TPS、回溯-7-天：Kafka-选型实测账" class="headerlink" title="订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账"></a>订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账</h1><p>订单事件要发给 5 个下游，目标 2 万 TPS，同一业务键有序，能回溯 7 天，团队只有 3 个运维。本文用 Kafka 3.8 单节点的实测数据逐条对这四项需求：单生产者跑到 <strong>17,886 条&#x2F;秒</strong>是服务端瓶颈还是客户端先到顶？5 个消费组各收全量时慢下游会不会拖累别人？按时间戳回溯 7 天到底要多大磁盘？哪些测了、哪些没测，也一并写清。</p>
+<span id="more"></span>
+
+<h2 id="需求与验证口径"><a href="#需求与验证口径" class="headerlink" title="需求与验证口径"></a>需求与验证口径</h2><p>拿到选型题，先把需求翻译成可验证的指标：</p>
+<table>
+<thead>
+<tr>
+<th>需求</th>
+<th>对应的机制</th>
+<th>验证方式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>同一业务键有序</td>
+<td>按订单号做分区键，同 key 进同分区</td>
+<td>每组单消费者消费，检查同订单号是否乱序</td>
+</tr>
+<tr>
+<td>2 万 TPS</td>
+<td>生产者吞吐</td>
+<td>单生产者线程压测，记录条&#x2F;秒</td>
+</tr>
+<tr>
+<td>5 个下游各收全量、互不拖累</td>
+<td>消费组彼此独立</td>
+<td>每组订阅全量，故意让一个下游变慢</td>
+</tr>
+<tr>
+<td>回溯 7 天</td>
+<td>消息保留期 + 按时间戳定位位点</td>
+<td><code>offsets_for_times</code> 回到过去某时刻重消费</td>
+</tr>
+<tr>
+<td>只有 3 个运维</td>
+<td>运维复杂度</td>
+<td>这是<strong>判断</strong>，不是测量</td>
+</tr>
+</tbody></table>
+<p>还要先问清：消息体实际多大？7 天是”必须保留 7 天”还是”回溯窗口最长 7 天”？下游能不能接受重复（消费端幂等）？这些会改变容量和可靠性设计。</p>
+<h2 id="方案对比：放弃什么要说清"><a href="#方案对比：放弃什么要说清" class="headerlink" title="方案对比：放弃什么要说清"></a>方案对比：放弃什么要说清</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>优势</th>
+<th>代价 &#x2F; 放弃什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Kafka</strong></td>
+<td>分区并行吞吐高；按 key 分区保序；消息保留期长、可按时间戳回溯；消费组机制天然支持多下游各收全量</td>
+<td>运维复杂度中等；多副本要配 <code>min.insync.replicas</code>、关注 ISR 与选主；无原生延迟消息</td>
+</tr>
+<tr>
+<td>RocketMQ</td>
+<td>顺序消息与延迟消息开箱即用；国内资料多</td>
+<td>单项吞吐实测见其他素材，本场景没做横向对比；回溯窗口与 Kafka 语义不同</td>
+</tr>
+<tr>
+<td>Pulsar</td>
+<td>架构先进（存算分离）、多租户友好</td>
+<td>运维组件多，3 人团队的运维成本要单独评估</td>
+</tr>
+<tr>
+<td>数据库表 + 轮询</td>
+<td>简单、事务一致</td>
+<td>5 个下游各自轮询等于 5 倍读压力；吞吐与回溯都撑不住</td>
+</tr>
+</tbody></table>
+<p><strong>结论</strong>：选 Kafka，但要用实测数据逐条验证它是否满足这四项需求。</p>
+<p>整体拓扑如下。同一个订单号落到同一个分区；<strong>5 个消费组各自收到全量</strong>，组与组之间独立，慢下游只拖自己：</p>
+<pre><code class="highlight mermaid">flowchart LR
+  P[&quot;订单服务&lt;br/&gt;key = 订单号&quot;] --&gt; T[&quot;Kafka Topic&lt;br/&gt;6 分区 / 单节点 / Kafka 3.8&lt;br/&gt;同 key → 同分区 → 分区内有序&quot;]
+  T --&gt; G1[&quot;消费组 1: 下游 A&lt;br/&gt;24 秒读完 12 万条&quot;]
+  T --&gt; G2[&quot;消费组 2: 下游 B&lt;br/&gt;24 秒读完&quot;]
+  T --&gt; G3[&quot;消费组 3: 下游 C&lt;br/&gt;24 秒读完&quot;]
+  T --&gt; G4[&quot;消费组 4: 下游 D&lt;br/&gt;24 秒读完&quot;]
+  T --&gt; G5[&quot;消费组 5: 下游 E&lt;br/&gt;每条 sleep 1ms → 200.3 秒&lt;br/&gt;不拖累其他组&quot;]
+  T -.-&gt;|&quot;按时间戳回溯&lt;br/&gt;offsets_for_times&quot;| R[&quot;新消费组&lt;br/&gt;回到发送到一半的时刻&lt;br/&gt;重消费到末尾得 59,999 条&quot;]
+  classDef fast fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef slow fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class G1,G2,G3,G4 fast;
+  class G5,R slow;</code></pre>
+
+<h2 id="实测账"><a href="#实测账" class="headerlink" title="实测账"></a>实测账</h2><p>测试条件【实测】：Kafka 3.8 单节点、6 分区、120,000 条消息、2,000 个业务键、消息约 200 字节、<code>acks=all</code>、<strong>单生产者线程</strong>、未调优。</p>
+<h3 id="1-吞吐：17-886-条-秒，但瓶颈很可能在客户端"><a href="#1-吞吐：17-886-条-秒，但瓶颈很可能在客户端" class="headerlink" title="1. 吞吐：17,886 条&#x2F;秒，但瓶颈很可能在客户端"></a>1. 吞吐：17,886 条&#x2F;秒，但瓶颈很可能在客户端</h3><p>12 万条消息 6.7 秒发完 → <strong>17,886 条&#x2F;秒</strong>【实测】。这个数字离 2 万 TPS 只差一点，但<strong>不能写成”单节点已接近 2 万 TPS”<strong>——这是</strong>单个 Python 生产者线程</strong>的速度，很可能是<strong>客户端先到了瓶颈</strong>（单线程序列化 + 发送）。要证明服务端能力，必须多线程&#x2F;多实例压，并观察 Broker 的 CPU、网络、磁盘指标。</p>
+<p>另外，单副本下 <code>acks=all</code> 与 <code>acks=1</code> 等价，<strong>这次实测不能说明多副本确认的代价</strong>；要评估副本开销，需要多副本集群、<code>min.insync.replicas</code> 与 ISR 故障注入。</p>
+<h3 id="2-有序-多下游：5-组各收全量，慢下游不拖累别人"><a href="#2-有序-多下游：5-组各收全量，慢下游不拖累别人" class="headerlink" title="2. 有序 + 多下游：5 组各收全量，慢下游不拖累别人"></a>2. 有序 + 多下游：5 组各收全量，慢下游不拖累别人</h3><ul>
+<li>5 个下游各自一个消费组，<strong>每组都收到全量 120,000 条</strong>【实测】；</li>
+<li><strong>同一订单号乱序 0 次</strong>【实测】——但这只是对机制的确认：同一 key 进同一分区，每组只有一个消费者，也没有注入任何故障，<strong>不是压力下的验证</strong>；</li>
+<li>4 个正常下游约 <strong>24 秒</strong>读完；故意每条 <code>sleep 1 ms</code> 的下游 #5 用了 <strong>200.3 秒</strong>，<strong>没有拖慢其他 4 个</strong>【实测】——消费组之间互相独立，这是 Kafka 语义的直接体现。</li>
+</ul>
+<h3 id="3-回溯：按时间戳能定位，7-天容量要按真实消息体积算"><a href="#3-回溯：按时间戳能定位，7-天容量要按真实消息体积算" class="headerlink" title="3. 回溯：按时间戳能定位，7 天容量要按真实消息体积算"></a>3. 回溯：按时间戳能定位，7 天容量要按真实消息体积算</h3><p>用 <code>offsets_for_times</code> 回到”发送到一半”的时刻，重新消费到末尾得到 <strong>59,999 条</strong>（期望约 60,000）【实测】。这说明按时间戳定位位点是可用的。</p>
+<p><code>offsetsForTimes</code> 的官方语义是：返回每个分区中<strong>时间戳 ≥ 给定值的最早 offset</strong>，是阻塞调用，不要求消费者已分配该分区；消息格式早于 0.10.0（没有时间戳）时返回 null【已核查：Kafka Consumer Javadoc】。</p>
+<p>7 天容量按字节推算：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>数值</th>
+<th>性质</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>主题目录 <code>du</code></td>
+<td>22,600 KB &#x2F; 120,000 条 ≈ <strong>193 字节&#x2F;条</strong></td>
+<td>【实测】素材环境</td>
+</tr>
+<tr>
+<td>2 万条&#x2F;秒 × 7 天</td>
+<td>约 121 亿条</td>
+<td>【推算】20000 × 604800</td>
+</tr>
+<tr>
+<td>单副本 7 天磁盘</td>
+<td>约 <strong>2.3 TB</strong></td>
+<td>【推算】121 亿 × 193 字节</td>
+</tr>
+<tr>
+<td>3 副本</td>
+<td>再 ×3</td>
+<td>【推算】</td>
+</tr>
+<tr>
+<td>真实订单事件</td>
+<td>通常远大于 200 字节</td>
+<td>【假设】必须用你们真实消息体积重算</td>
+</tr>
+</tbody></table>
+<p>**注意区分两种”7 天”**：消息保留期由 <code>retention.ms</code> 控制，默认 <strong>604800000 毫秒 &#x3D; 7 天</strong>【已核查：Kafka topic 配置文档】；位点（offset）保留期由 <code>offsets.retention.minutes</code> 控制，自 Kafka 2.0 起默认从 1 天提升为 <strong>7 天</strong>（KIP-186）【已核查】。两者是不同配置，回溯 7 天要求消息和位点都覆盖这个窗口。</p>
+<h3 id="4-回溯流程的时序"><a href="#4-回溯流程的时序" class="headerlink" title="4. 回溯流程的时序"></a>4. 回溯流程的时序</h3><pre><code class="highlight mermaid">sequenceDiagram
+  participant Ops as 运维/下游
+  participant C as 新消费组 Consumer
+  participant B as Kafka Broker
+  Ops-&gt;&gt;C: 需要重放到 T 时刻（7 天内）
+  C-&gt;&gt;B: offsetsForTimes(partition → T)
+  B--&gt;&gt;C: 每个分区返回时间戳 ≥ T 的最早 offset
+  Note over C,B: 官方语义: 返回 ≥ T 的最早 offset&lt;br/&gt;无时间戳的消息格式返回 null
+  C-&gt;&gt;B: seek(partition, offset)
+  C-&gt;&gt;B: poll() 持续消费到末尾
+  B--&gt;&gt;C: 59,999 条（期望约 60,000）
+  C-&gt;&gt;Ops: 重放完成，写入旁路存储/重新计算
+  Note over Ops,C: 消费端必须幂等：重放会重复处理已消费过的消息</code></pre>
+
+<h2 id="可靠性配套：选型题也不能漏掉"><a href="#可靠性配套：选型题也不能漏掉" class="headerlink" title="可靠性配套：选型题也不能漏掉"></a>可靠性配套：选型题也不能漏掉</h2><ul>
+<li><strong>按键分区保序的前提</strong>：分区数固定后不要随意改，改分区数会破坏 key → 分区的确定性映射。</li>
+<li><strong>重复不可避免</strong>：消费者重启、重平衡、重放都会导致重复；消费端必须幂等（去重表 &#x2F; 业务唯一键）。</li>
+<li><strong>单节点不等于生产</strong>：<code>acks=all</code> 的 durability 语义要靠多副本 + <code>min.insync.replicas</code> 才能兑现；典型配置是副本数 3、<code>min.insync.replicas=2</code>、<code>acks=all</code>，这样少数副本故障时生产者会报错而不是静默丢数据【已核查：min.insync.replicas 文档】。</li>
+<li><strong>运维成本是判断</strong>：”3 个人能运维”是结合团队经验的判断，不是这次测量得出的结论；Pulsar 组件更多、RocketMQ 国内资料多，都要按团队实际情况评估。</li>
+</ul>
+<h2 id="没测到的，以及不能外推的部分"><a href="#没测到的，以及不能外推的部分" class="headerlink" title="没测到的，以及不能外推的部分"></a>没测到的，以及不能外推的部分</h2><ul>
+<li><strong>同一消费组多消费者时，重平衡期间的顺序</strong>没有测；多副本（<code>min.insync.replicas</code>）和 Broker 故障没有测；RocketMQ &#x2F; Pulsar 的横向对比没有做（RocketMQ 单项实测见其他素材）。</li>
+<li><strong>“3 个人能运维”是判断，不是测量</strong>。</li>
+<li><strong>消费者 24 秒读完是 Python 5 个线程共用一个解释器的结果</strong>，不代表 Kafka 的消费能力。</li>
+<li><strong>磁盘目录有记录偏差</strong>：脚本里写的 Kafka 数据目录是 <code>/var/lib/kafka/data</code>，容器里实际是 <code>/tmp/kafka-logs</code>；磁盘占用一行是手工 <code>du</code> 取值，脚本已改但未重跑【待核实】。</li>
+<li><strong>17,886 条&#x2F;秒是客户端单线程结果</strong>，不能外推为”单节点已接近 2 万 TPS”；2.3 TB 是按 193 字节&#x2F;条的<strong>小消息</strong>推算，真实消息体积必须重算。</li>
+<li><strong>待核实项</strong>：<code>offsets.retention.minutes</code> 与 <code>retention.ms</code> 在目标 Kafka 3.8 集群的实际配置值；多副本下 <code>acks=all</code> 的吞吐代价需要专门压测。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”单生产者 1.8 万条&#x2F;秒 ≈ 单节点 2 万 TPS”**——错，那是 Python 单生产者线程的瓶颈，可能是客户端先到顶；服务端能力要多线程&#x2F;多实例压测。</li>
+<li>**”acks&#x3D;all 就代表多副本确认，测出来就是生产可靠性”**——单副本下 <code>acks=all</code> 与 <code>acks=1</code> 等价；要多副本 + <code>min.insync.replicas</code> 才有意义。</li>
+<li><strong>“5 个下游放同一消费组就行”<strong>——同一消费组内分区会在消费者间分配，每个下游只能拿到部分消息；要各收全量必须</strong>各自一个消费组</strong>。</li>
+<li>**”慢下游会拖慢整体消费”**——在独立消费组下不会，实测 sleep 1ms 的下游用 200.3 秒，其他 4 组仍约 24 秒读完；但同组内慢消费者会拖累该组的分区分配。</li>
+<li>**”同 key 有序是压力验证过的”**——本次只是机制确认（每组 1 消费者、无故障注入）；重平衡期间的顺序、多消费者场景都没测。</li>
+<li>**”回溯 7 天只要消息保留 7 天”**——还要位点保留覆盖 7 天（<code>offsets.retention.minutes</code>，Kafka 2.0 起默认 7 天【已核查】），且按真实消息体积算磁盘。</li>
+<li>**”回溯重放不会重复消费”**——会；重放就是重新处理已处理过的消息，消费端幂等是前置条件。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>选型题要把需求翻译成可验证的机制：按键分区→有序，消费组独立→5 下游各收全量，<code>retention.ms</code> + <code>offsets.retention.minutes</code>→回溯 7 天，运维成本单独评估。</li>
+<li>实测账【实测】：单生产者 17,886 条&#x2F;秒（客户端先瓶颈，不能外推服务端）；5 组各收全量 12 万条、同订单乱序 0 次（机制确认非压力测试）；4 组约 24 秒、sleep 1ms 的第 5 组 200.3 秒且不拖累别人；<code>offsets_for_times</code> 回溯到半程重消费得 59,999 条。</li>
+<li>容量【推算】：193 字节&#x2F;条 → 2 万条&#x2F;秒 7 天约 2.3 TB 单副本、3 副本 ×3；真实订单事件更大，必须用真实消息体积重算。消息保留 7 天与位点保留 7 天是两个配置【已核查】。</li>
+<li>生产可靠性要靠多副本 + <code>min.insync.replicas=2</code> + <code>acks=all</code>【已核查】，消费端必须幂等；本次单节点实测不能覆盖副本故障场景。</li>
+<li>没测到的要如实写：重平衡期间顺序、多副本故障、RocketMQ&#x2F;Pulsar 对比、”3 人能运维”的判断、消费者速度不代表 Kafka 能力；磁盘目录记录有偏差已标注【待核实】。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Kafka/" rel="tag"># Kafka</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E6%B6%88%E6%81%AF%E9%98%9F%E5%88%97/" rel="tag"># 消息队列</a>
+              <a href="/tags/%E9%80%89%E5%9E%8B/" rel="tag"># 选型</a>
+              <a href="/tags/%E6%B6%88%E8%B4%B9%E7%BB%84/" rel="tag"># 消费组</a>
+              <a href="/tags/%E5%AE%9E%E6%B5%8B/" rel="tag"># 实测</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%BF%81%E7%A7%BB%E6%9C%9F%E5%8F%8C%E5%86%99%E4%B8%8E%E5%9B%9E%E6%BB%9A/" rel="prev" title="迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ">
+                  <i class="fa fa-angle-left"></i> 迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%B0%83%E5%BA%A6%E6%BC%8F%E8%B7%91%E4%B8%8E%E6%B0%B4%E4%BD%8D%E8%A1%A5%E8%B7%91/" rel="next" title="调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑">
+                  调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

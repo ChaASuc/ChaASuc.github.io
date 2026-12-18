@@ -1,0 +1,638 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好「GC 太频繁？加内存。」这是最直觉的优化，也是最容易踩空的优化。同一份负载、同一个 G1 收集器：堆从 2g 加到 4g，暂停次数少了约 85%，总暂停时间少了约 40%，看起来全面向好；但 P99 从 18 ms 恶化到 30 ms，最大延迟从约 30 ms 涨到约 57 ms。原因在于 G1 的">
+<meta property="og:type" content="article">
+<meta property="og:title" content="堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E5%A0%86%E5%A4%A7%E5%B0%8F%E5%8F%96%E8%88%8D/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好「GC 太频繁？加内存。」这是最直觉的优化，也是最容易踩空的优化。同一份负载、同一个 G1 收集器：堆从 2g 加到 4g，暂停次数少了约 85%，总暂停时间少了约 40%，看起来全面向好；但 P99 从 18 ms 恶化到 30 ms，最大延迟从约 30 ms 涨到约 57 ms。原因在于 G1 的">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="G1">
+<meta property="article:tag" content="堆大小">
+<meta property="article:tag" content="性能调优">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E5%A0%86%E5%A4%A7%E5%B0%8F%E5%8F%96%E8%88%8D/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E5%A0%86%E5%A4%A7%E5%B0%8F%E5%8F%96%E8%88%8D/","path":"2026/11/24/JVM性能优化-堆大小取舍/","title":"堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%A0%86%E4%BB%8E-2G-%E5%8A%A0%E5%88%B0-4G%EF%BC%8CGC-%E6%AC%A1%E6%95%B0%E5%B0%91-85-%EF%BC%8CP99-%E5%8D%B4%E4%BB%8E-18ms-%E5%8F%98-30ms%EF%BC%9A%E5%A0%86%E4%B8%8D%E6%98%AF%E8%B6%8A%E5%A4%A7%E8%B6%8A%E5%A5%BD"><span class="nav-number">1.</span> <span class="nav-text">堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9AGC-%E6%AC%A1%E6%95%B0%E4%B8%8B%E9%99%8D%EF%BC%8C%E5%B0%BE%E5%BB%B6%E8%BF%9F%E5%8D%B4%E5%8F%98%E5%B7%AE"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：GC 次数下降，尾延迟却变差</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%A4%8D%E7%8E%B0%E5%AE%9E%E6%B5%8B%EF%BC%9A%E5%9B%9B%E6%A1%A3%E5%A0%86%E9%85%8D%E7%BD%AE%E7%9A%84%E6%A8%AA%E5%90%91%E5%AF%B9%E6%AF%94"><span class="nav-number">1.2.</span> <span class="nav-text">二、复现实测：四档堆配置的横向对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E5%88%86%E6%9E%90%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E6%AC%A1%E6%95%B0%E5%B0%91%E4%BA%86%EF%BC%8C%E5%8D%95%E6%AC%A1%E5%8D%B4%E6%9B%B4%E9%95%BF%E4%BA%86"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因分析：为什么次数少了，单次却更长了</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%BC%98%E5%8C%96%E6%96%B9%E6%A1%88%EF%BC%9A%E4%BB%A5%E5%B8%B8%E9%A9%BB%E6%95%B0%E6%8D%AE%E4%B8%BA%E9%94%9A%EF%BC%8C%E8%80%8C%E4%B8%8D%E6%98%AF%E4%BB%A5%E5%86%85%E5%AD%98%E6%80%BB%E9%87%8F%E4%B8%BA%E9%94%9A"><span class="nav-number">1.4.</span> <span class="nav-text">四、优化方案：以常驻数据为锚，而不是以内存总量为锚</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E5%85%88%E9%87%8F%E5%87%BA%E5%B8%B8%E9%A9%BB%E6%95%B0%E6%8D%AE"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 先量出常驻数据</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-Xms-%E8%A6%81%E4%B8%8D%E8%A6%81%E7%AD%89%E4%BA%8E-Xmx"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 -Xms 要不要等于 -Xmx</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E5%86%B3%E7%AD%96%E6%B5%81%E7%A8%8B"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 决策流程</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E7%89%88%E6%9C%AC%E8%A7%86%E8%A7%92%EF%BC%9AJDK-17-21-25-%E7%8E%B0%E7%8A%B6%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.5.</span> <span class="nav-text">五、版本视角：JDK 17 &#x2F; 21 &#x2F; 25 现状（截至 2026-11）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发与适用边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="nav-number">1.9.</span> <span class="nav-text">参考资料</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E5%A0%86%E5%A4%A7%E5%B0%8F%E5%8F%96%E8%88%8D/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="堆从-2G-加到-4G，GC-次数少-85-，P99-却从-18ms-变-30ms：堆不是越大越好"><a href="#堆从-2G-加到-4G，GC-次数少-85-，P99-却从-18ms-变-30ms：堆不是越大越好" class="headerlink" title="堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好"></a>堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好</h1><p>「GC 太频繁？加内存。」这是最直觉的优化，也是最容易踩空的优化。同一份负载、同一个 G1 收集器：堆从 2g 加到 4g，暂停次数少了约 85%，总暂停时间少了约 40%，看起来全面向好；但 P99 从 18 ms 恶化到 30 ms，最大延迟从约 30 ms 涨到约 57 ms。原因在于 G1 的年轻代随堆增大，单次要拷贝的存活对象更多——<strong>P99 取决于最长的那些暂停，不是总暂停时间</strong>。本文用一组四档堆配置的实测，讲清楚堆该怎么定。</p>
+<span id="more"></span>
+
+<h2 id="一、问题现象：GC-次数下降，尾延迟却变差"><a href="#一、问题现象：GC-次数下降，尾延迟却变差" class="headerlink" title="一、问题现象：GC 次数下降，尾延迟却变差"></a>一、问题现象：GC 次数下降，尾延迟却变差</h2><p>压测里常出现这种「指标打架」：监控系统上 GC 次数、GC 总耗时都在下降，接口 P99 却悄悄爬升。如果只看吞吐类指标，你会得出「加堆有效」的结论；但用户体感由长尾决定。要判断堆是否合适，必须同时看<strong>暂停次数、总暂停时间、平均每次暂停、P99&#x2F;最大延迟</strong>四组数据。</p>
+<h2 id="二、复现实测：四档堆配置的横向对比"><a href="#二、复现实测：四档堆配置的横向对比" class="headerlink" title="二、复现实测：四档堆配置的横向对比"></a>二、复现实测：四档堆配置的横向对比</h2><p>【实测条件】G1 收集器，20,000 请求&#x2F;秒，常驻数据约 800 MB，每组跑 3 次。以下均为<strong>本机特定负载下的值</strong>，用于观察趋势，不可外推为生产 SLA。</p>
+<table>
+<thead>
+<tr>
+<th>堆设置</th>
+<th>P99</th>
+<th>最大延迟</th>
+<th>暂停次数</th>
+<th>暂停总时间</th>
+<th>平均每次暂停</th>
+<th>Full GC</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>-Xms1200m -Xmx1200m</code></td>
+<td>104～105 ms</td>
+<td>126～131 ms</td>
+<td>756～775</td>
+<td>6.75～6.82 s</td>
+<td>约 8.9 ms</td>
+<td><strong>32～33 次</strong></td>
+</tr>
+<tr>
+<td><code>-Xms2g -Xmx2g</code></td>
+<td><strong>18.1～18.7 ms</strong></td>
+<td>29.9～31.2 ms</td>
+<td>358～359</td>
+<td>3.10～3.11 s</td>
+<td>约 8.7 ms</td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>-Xms4g -Xmx4g</code></td>
+<td>30.1～30.9 ms</td>
+<td>55.9～57.7 ms</td>
+<td><strong>54</strong></td>
+<td><strong>1.86～1.87 s</strong></td>
+<td>约 34.4 ms</td>
+<td>0</td>
+</tr>
+<tr>
+<td><code>-Xms256m -Xmx4g</code></td>
+<td>26.2～26.5 ms</td>
+<td>44.3～44.5 ms</td>
+<td>89</td>
+<td>2.14～2.15 s</td>
+<td>约 24 ms</td>
+<td>0</td>
+</tr>
+</tbody></table>
+<p>三条读表线索（都来自同一组实测）：</p>
+<ul>
+<li><strong>1.2g 太小</strong>：常驻 800 MB 占了堆的约 2&#x2F;3，老年代没有余量，Full GC 32～33 次，P99 约 105 ms。</li>
+<li><strong>2g 也不宽裕</strong>：常驻数据占约 40%，虽然没有 Full GC，但整次运行仍有约 47 次带 <code>Evacuation Failure</code> 的混合回收。3 倍余量没有测到【没有测到】。</li>
+<li><strong>4g 的「好」与「坏」</strong>：暂停次数 358～359 → 54（少约 85%）、总暂停 3.10 s → 1.86 s（少约 40%），但平均每次暂停从约 8.7 ms 变成约 34.4 ms，P99 从 18 ms 变成 30 ms。</li>
+</ul>
+<h2 id="三、根因分析：为什么次数少了，单次却更长了"><a href="#三、根因分析：为什么次数少了，单次却更长了" class="headerlink" title="三、根因分析：为什么次数少了，单次却更长了"></a>三、根因分析：为什么次数少了，单次却更长了</h2><p>「平均每次暂停」这里有一个口径细节：它是总暂停 ÷ 安全点次数，次数里包含 Remark &#x2F; Cleanup 这类很短的暂停，所以不能直接等同于 Young GC 时长。但方向性证据是有的：只统计 <code>Pause Young (Normal)</code>，2g 平均约 16.8 ms（16 次）、4g 约 34.2 ms（41 次），与整体趋势一致【推测：日志里没有直接记录年轻代大小，这是解释而非证明】。</p>
+<p>传导链如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;堆 2g → 4g&quot;] --&gt; B[&quot;年轻代变大&lt;br/&gt;待拷贝存活对象更多&quot;]
+    A --&gt; C[&quot;回收次数下降&lt;br/&gt;358～359 → 54&quot;]
+    B --&gt; D[&quot;单次暂停变长&lt;br/&gt;8.7ms → 34.4ms&quot;]
+    C --&gt; E[&quot;总暂停下降&lt;br/&gt;3.10s → 1.86s&quot;]
+    D --&gt; F[&quot;P99 变差&lt;br/&gt;18ms → 30ms&quot;]
+    E --&gt; G[&quot;吞吐指标向好&quot;]
+    F -.-&gt;|&quot;尾延迟取决于最长暂停&quot;| H[&quot;结论：按 P99 选堆，不按总暂停&quot;]
+    G -.-&gt;|&quot;两者不可互相替代&quot;| H</code></pre>
+
+<p><strong>G1 把暂停预算摊到更少的、但更长的暂停里</strong>。如果你的 SLO 写的是 P99，那 4g 是退步；如果只看单位时间内的有效工作时间，4g 反而更好。堆大小没有绝对最优，只有「对哪个指标最优」。</p>
+<h2 id="四、优化方案：以常驻数据为锚，而不是以内存总量为锚"><a href="#四、优化方案：以常驻数据为锚，而不是以内存总量为锚" class="headerlink" title="四、优化方案：以常驻数据为锚，而不是以内存总量为锚"></a>四、优化方案：以常驻数据为锚，而不是以内存总量为锚</h2><h3 id="4-1-先量出常驻数据"><a href="#4-1-先量出常驻数据" class="headerlink" title="4.1 先量出常驻数据"></a>4.1 先量出常驻数据</h3><p>Full GC 之后的老年代占用，才是真正需要常驻的内存。用 GC 日志或 <code>jcmd</code> 观察：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 查看堆各代容量与占用（JDK 9+）</span></span><br><span class="line">jcmd &lt;pid&gt; GC.heap_info</span><br><span class="line"></span><br><span class="line"><span class="comment"># JDK 9+ 统一日志，关注 Full GC 后的 old gen 占用</span></span><br><span class="line">java -Xlog:gc* -jar app.jar</span><br></pre></td></tr></table></figure>
+
+<p>本负载锚点：常驻 800 MB。观察到「1.5 倍（1.2g）Full GC 不断、2.5 倍（2g）没有 Full GC、5 倍（4g）暂停变长」。据此给出的起步建议是<strong>常驻数据 × 2.5 倍附近开始压测</strong>——这是从这一个负载、一个速率里推出来的经验值【推算】，不是通用规则；3 倍没有测到。</p>
+<h3 id="4-2-Xms-要不要等于-Xmx"><a href="#4-2-Xms-要不要等于-Xmx" class="headerlink" title="4.2 -Xms 要不要等于 -Xmx"></a>4.2 <code>-Xms</code> 要不要等于 <code>-Xmx</code></h3><p>常规做法是<strong>设为相等</strong>，避免 JVM 在运行期反复扩缩堆（多数收集器的堆调整是 stop-the-world 的）。本实测的 <code>-Xms256m -Xmx4g</code> 看似是「让堆自己长」的对照组，但 GC 日志显示堆在启动后 1 秒内就扩到约 2.9 GB，测量期间稳定在 2.9～3.0 GB——它实际上是个约 3g 的固定堆。结果介于 2g 和 4g 之间，恰好印证了这一点。<strong>这个实验测不到「运行中扩堆」的代价，不能据此否定 <code>-Xms = -Xmx</code> 的做法。</strong></p>
+<p>容器场景要不要照搬，存在两种合理取向：</p>
+<table>
+<thead>
+<tr>
+<th>取向</th>
+<th>配置方式</th>
+<th>适用条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>固定堆</td>
+<td><code>-Xms4g -Xmx4g</code></td>
+<td>内存上限稳定、追求可预测的内存曲线与延迟</td>
+</tr>
+<tr>
+<td>百分比</td>
+<td><code>-XX:MaxRAMPercentage=70 -XX:InitialRAMPercentage=...</code></td>
+<td>同一镜像部署到不同内存限额的环境，希望堆随限额缩放</td>
+</tr>
+</tbody></table>
+<p>要点（截至 2026-11 查证）：<code>-XX:MaxRAMPercentage</code> &#x2F; <code>InitialRAMPercentage</code> &#x2F; <code>MinRAMPercentage</code> 自 JDK 10 引入并回移到 8u191，用来替代已废弃的 <code>MaxRAMFraction</code> 系列；JVM 默认容器感知（<code>UseContainerSupport</code>）也来自这一时期。<strong>未显式指定 <code>-Xmx</code> 时，<code>MaxRAMPercentage</code> 默认只有 25%<strong>——2 GiB 限额的 Pod 最大堆仅约 512 MB，很多「莫名其妙性能差」的服务就跑在这个默认值上。若同时设置 <code>-Xmx</code> 和 <code>MaxRAMPercentage</code>，</strong>显式的 <code>-Xmx</code> 优先</strong>，百分比被忽略。无论哪种取向，堆都不能吃满容器限额：元空间、线程栈、JIT code cache、直接内存、GC 数据结构都在限额内计费。有资料建议容器微服务不要设 <code>-Xms = -Xmx</code>，理由是固定堆拖慢启动、浪费低峰内存【待核实：这与主流「固定堆更可预测」的实践取向相反，取决于是否更看重冷启动与弹性，应按自己的负载压测】。</p>
+<h3 id="4-3-决策流程"><a href="#4-3-决策流程" class="headerlink" title="4.3 决策流程"></a>4.3 决策流程</h3><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;GC 成为瓶颈&quot;] --&gt; B[&quot;jcmd GC.heap_info + GC 日志&lt;br/&gt;量出 Full GC 后老年代占用&quot;]
+    B --&gt; C[&quot;常驻数据 × 2.5 附近起步&quot;]
+    C --&gt; D[&quot;固定 -Xms = -Xmx&lt;br/&gt;避免运行期扩堆&quot;]
+    D --&gt; E&#123;&quot;容器部署?&quot;&#125;
+    E --&gt;|&quot;是&quot;| F[&quot;改用 RAMPercentage&lt;br/&gt;默认 25% 通常太小&lt;br/&gt;为元空间/栈/直接内存留余量&quot;]
+    E --&gt;|&quot;否&quot;| G[&quot;按宿主机压测结果定固定值&quot;]
+    F --&gt; H[&quot;峰值负载下压测 P99 与 Full GC&quot;]
+    G --&gt; H
+    H -.-&gt;|&quot;不达标再评估收集器&quot;| I[&quot;G1 调不动再看分代 ZGC&quot;]</code></pre>
+
+<h2 id="五、版本视角：JDK-17-21-25-现状（截至-2026-11）"><a href="#五、版本视角：JDK-17-21-25-现状（截至-2026-11）" class="headerlink" title="五、版本视角：JDK 17 &#x2F; 21 &#x2F; 25 现状（截至 2026-11）"></a>五、版本视角：JDK 17 &#x2F; 21 &#x2F; 25 现状（截至 2026-11）</h2><p>堆大小的取舍绕不开 JDK 版本。以下为<strong>写作当日查证</strong>的状态：</p>
+<table>
+<thead>
+<tr>
+<th>版本</th>
+<th>状态</th>
+<th>与 GC &#x2F; 堆相关的要点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>JDK 17</td>
+<td>LTS，2021-09 发布</td>
+<td>G1 自 JDK 9 起就是默认收集器；Oracle 已结束其宽松许可更新</td>
+</tr>
+<tr>
+<td>JDK 21</td>
+<td>LTS，2023-09 发布</td>
+<td>分代 ZGC 由 JEP 439 引入；Oracle 的宽松许可更新在 2026-09 结束，之后转入 OTN 许可</td>
+</tr>
+<tr>
+<td>JDK 25</td>
+<td><strong>当前最新 LTS</strong>，2025-09-16 发布</td>
+<td>分代 Shenandoah（JEP 521）、紧凑对象头（JEP 519）等落地；<code>-XX:+UseZGC</code> 默认即分代</td>
+</tr>
+<tr>
+<td>JDK 27</td>
+<td>最新特性版本，2026-09-15 发布</td>
+<td>非 LTS；不建议因 GC 调优单独追新</td>
+</tr>
+</tbody></table>
+<p>版本对本文结论的影响：</p>
+<ul>
+<li><strong>G1「堆大→单次暂停长」的机制在 17&#x2F;21&#x2F;25 上一致</strong>，本文实测现象不会因升级而消失；但每个 LTS 都会改进 G1 的人机工程，升级后应重测而不是沿用旧参数。</li>
+<li><strong>分代 ZGC 的写法变了</strong>：JDK 21 要显式 <code>-XX:+UseZGC -XX:+ZGenerational</code>；JDK 23 起 <code>ZGenerational</code> 默认 true 且被弃用（JEP 474）；JDK 24 起非分代模式移除（JEP 490）。在 25 上照抄旧参数会产生弃用告警。</li>
+<li><strong>换收集器前先看堆</strong>：如果堆本身远超常驻数据、且 P99 仍不达标，再考虑分代 ZGC——它要求充足的堆余量和 CPU 余量，否则会出现分配停顿；本实测没有测 ZGC &#x2F; Shenandoah【没有测到】。</li>
+<li>有二手资料称 JDK 26 起「未指定 <code>-Xms</code> 时初始堆默认值改变」、JDK 27 默认启用紧凑对象头【待核实：仅见单一非官方来源，本文不作为结论】。</li>
+</ul>
+<h2 id="六、防复发与适用边界"><a href="#六、防复发与适用边界" class="headerlink" title="六、防复发与适用边界"></a>六、防复发与适用边界</h2><ul>
+<li><strong>先量后调</strong>：任何堆调整前，先用 GC 日志确认 Full GC 后的老年代占用（常驻数据）和暂停分布，不要凭「内存还多」就加堆。</li>
+<li><strong>盯 P99，不盯总暂停</strong>：加堆后如果 P99 变差，优先回退堆大小，再评估收集器；总暂停时间是吞吐指标，不是延迟指标。</li>
+<li><strong>留容器余量</strong>：宿主机实验里 4g 堆表现不错，不代表 4 GiB 限额的容器能跑 <code>-Xmx4g</code>；元空间、线程栈、直接内存都从同一个 cgroup 限额里扣。</li>
+<li><strong>起步值的外推边界</strong>：「常驻 × 2.5」只适用于本负载、本分配速率；分配速率更高或常驻数据波动更大的服务，需要更大安全边际并重新压测。</li>
+<li><strong>没有测到的</strong>：3 倍常驻数据的堆、运行中扩堆的代价、容器内存限制下的表现、ZGC &#x2F; Shenandoah。</li>
+</ul>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li><strong>「GC 次数少 &#x3D; 延迟低」</strong>：次数少可能是暂停被合并成更长的几次；P99 看的是最长那部分，本例 4g 就是典型反例。</li>
+<li><strong>「堆越大越好」</strong>：大堆减少回收频率，但拉长单次 Young GC 的拷贝成本，延迟敏感服务可能更差。</li>
+<li><strong>「<code>-Xms256m -Xmx4g</code> 证明 <code>-Xms</code> 无所谓」</strong>：本实验里堆 1 秒内就涨到约 2.9 GB，测量期根本没覆盖扩堆阶段，测不到扩堆代价。</li>
+<li><strong>「容器里 <code>-Xmx</code> 设成限额就安全」</strong>：堆之外的元空间、线程栈、直接内存同样计入 cgroup 限额，堆吃满只会换来 OOMKilled。</li>
+<li><strong>「<code>MaxRAMPercentage</code> 设了就一定生效」</strong>：显式 <code>-Xmx</code> 会覆盖它；而且默认 25% 往往过小，必须用 <code>-XX:+PrintFlagsFinal</code> 核对最终 <code>MaxHeapSize</code>。</li>
+<li><strong>「换 ZGC 就能解决所有延迟问题」</strong>：分代 ZGC 需要堆和 CPU 余量；JDK 版本不同参数也不同，旧参数不要照搬。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>本实测中，2g → 4g 让暂停次数少约 85%、总暂停少约 40%，但平均每次暂停 8.7 → 34.4 ms、P99 18 → 30 ms：次数与总暂停是吞吐指标，P99 由最长暂停决定。</li>
+<li>堆大小的锚点是<strong>常驻数据（Full GC 后老年代占用）</strong>，不是物理内存总量；本负载从「常驻 × 2.5」附近起步较合适，1.5 倍时 Full GC 不断、5 倍时单次暂停变长。</li>
+<li><code>-Xms = -Xmx</code> 是常规做法；本组 <code>-Xms256m -Xmx4g</code> 在 1 秒内扩到约 2.9 GB，没有测到扩堆代价，不能作为否定固定堆的证据。</li>
+<li>容器里 <code>-XX:MaxRAMPercentage</code> 默认仅 25%，且会被显式 <code>-Xmx</code> 覆盖；堆必须为元空间、线程栈、直接内存留出余量。</li>
+<li>截至 2026-11，JDK 25 是最新 LTS、JDK 21 与 17 仍是常见生产版本；G1 的堆&#x2F;暂停权衡在三者上一致，而分代 ZGC 的参数写法在 21&#x2F;23&#x2F;24 之间有实质变化。所有实测数字均限于本机特定负载，不可外推。</li>
+</ol>
+<h2 id="参考资料"><a href="#参考资料" class="headerlink" title="参考资料"></a>参考资料</h2><ul>
+<li>Oracle：Garbage-First (G1) Garbage Collector <a target="_blank" rel="noopener" href="https://www.oracle.com/technetwork/articles/java/g1gc-1984535.html">https://www.oracle.com/technetwork/articles/java/g1gc-1984535.html</a></li>
+<li>Oracle：JDK 8u191 Release Notes（容器支持与 <code>MaxRAMPercentage</code>）<a target="_blank" rel="noopener" href="https://www.oracle.com/java/technologies/javase/8u191-relnotes.html">https://www.oracle.com/java/technologies/javase/8u191-relnotes.html</a></li>
+<li>Oracle：Java SE Support Roadmap <a target="_blank" rel="noopener" href="https://www.oracle.com/java/technologies/java-se-support-roadmap.html">https://www.oracle.com/java/technologies/java-se-support-roadmap.html</a></li>
+<li>OpenJDK：JEP 439 &#x2F; 474 &#x2F; 490（分代 ZGC 的演进）<a target="_blank" rel="noopener" href="https://openjdk.org/jeps/439">https://openjdk.org/jeps/439</a></li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/G1/" rel="tag"># G1</a>
+              <a href="/tags/%E5%A0%86%E5%A4%A7%E5%B0%8F/" rel="tag"># 堆大小</a>
+              <a href="/tags/%E6%80%A7%E8%83%BD%E8%B0%83%E4%BC%98/" rel="tag"># 性能调优</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CPU%E6%BB%A1%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%A0%88/" rel="prev" title="8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了">
+                  <i class="fa fa-angle-left"></i> 8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A0%86OOM%E4%B8%8EMAT/" rel="next" title="9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链">
+                  9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

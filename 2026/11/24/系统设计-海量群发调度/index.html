@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发“5000 万用户群发营销短信，2 小时内发完，怎么拆任务、限速、断点续跑，并保证不漏发、不重发？”这道题的分水岭在于营销类和交易类的取舍方向相反：交易类通知宁可重发也不能丢，营销类宁可少发也绝不重复骚扰用户。这个取向一旦定错，后面所有状态机设计都会拧巴。本文给出一套”分片 + 租约 + 防护令牌 + 唯一键”的完整方案，重点讲">
+<meta property="og:type" content="article">
+<meta property="og:title" content="5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E7%BE%A4%E5%8F%91%E8%B0%83%E5%BA%A6/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发“5000 万用户群发营销短信，2 小时内发完，怎么拆任务、限速、断点续跑，并保证不漏发、不重发？”这道题的分水岭在于营销类和交易类的取舍方向相反：交易类通知宁可重发也不能丢，营销类宁可少发也绝不重复骚扰用户。这个取向一旦定错，后面所有状态机设计都会拧巴。本文给出一套”分片 + 租约 + 防护令牌 + 唯一键”的完整方案，重点讲">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="幂等">
+<meta property="article:tag" content="群发调度">
+<meta property="article:tag" content="分片">
+<meta property="article:tag" content="租约">
+<meta property="article:tag" content="防护令牌">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E7%BE%A4%E5%8F%91%E8%B0%83%E5%BA%A6/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E7%BE%A4%E5%8F%91%E8%B0%83%E5%BA%A6/","path":"2026/11/24/系统设计-海量群发调度/","title":"5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#5000-%E4%B8%87%E6%9D%A1%E7%BE%A4%E5%8F%91-2-%E5%B0%8F%E6%97%B6%E5%8F%91%E5%AE%8C%EF%BC%9A%E5%88%86%E7%89%87%E3%80%81%E7%A7%9F%E7%BA%A6%E3%80%81%E9%98%B2%E6%8A%A4%E4%BB%A4%E7%89%8C%EF%BC%8C%E5%AE%81%E5%8F%AF%E5%B0%91%E5%8F%91%E4%B8%8D%E9%87%8D%E5%8F%91"><span class="nav-number">1.</span> <span class="nav-text">5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E9%97%AE%E6%B8%85%E5%9B%9B%E4%BB%B6%E4%BA%8B"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先问清四件事</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%90%9E%E5%90%90%E6%A8%A1%E5%9E%8B%EF%BC%9A%E7%AE%97%E6%B8%85%E6%A5%9A%E9%9C%80%E8%A6%81%E5%A4%9A%E5%B0%91%E5%B9%B6%E5%8F%91"><span class="nav-number">1.2.</span> <span class="nav-text">二、吞吐模型：算清楚需要多少并发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%B9%9D%E4%B8%AA%E8%AE%BE%E8%AE%A1%E7%82%B9"><span class="nav-number">1.3.</span> <span class="nav-text">三、方案对比：九个设计点</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0%EF%BC%9A%E7%8A%B6%E6%80%81%E6%9C%BA%E4%B8%8E%E2%80%9D%E5%AE%81%E5%8F%AF%E5%B0%91%E5%8F%91%E2%80%9D"><span class="nav-number">1.4.</span> <span class="nav-text">四、关键实现：状态机与”宁可少发”</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%A7%9F%E7%BA%A6%E4%B8%8E%E9%98%B2%E6%8A%A4%E4%BB%A4%E7%89%8C%EF%BC%9AGC-%E5%8D%A1%E9%A1%BF%E7%9A%84%E9%82%A3%E4%B8%80%E5%88%80"><span class="nav-number">1.4.1.</span> <span class="nav-text">租约与防护令牌：GC 卡顿的那一刀</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.5.</span> <span class="nav-text">五、没测到的与边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E7%BE%A4%E5%8F%91%E8%B0%83%E5%BA%A6/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="5000-万条群发-2-小时发完：分片、租约、防护令牌，宁可少发不重发"><a href="#5000-万条群发-2-小时发完：分片、租约、防护令牌，宁可少发不重发" class="headerlink" title="5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发"></a>5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发</h1><p>“5000 万用户群发营销短信，2 小时内发完，怎么拆任务、限速、断点续跑，并保证不漏发、不重发？”这道题的分水岭在于<strong>营销类和交易类的取舍方向相反</strong>：交易类通知宁可重发也不能丢，营销类宁可少发也绝不重复骚扰用户。这个取向一旦定错，后面所有状态机设计都会拧巴。本文给出一套”分片 + 租约 + 防护令牌 + 唯一键”的完整方案，重点讲清楚那批”提交结果未知”的记录为什么<strong>故意不补发</strong>。</p>
+<span id="more"></span>
+
+<h2 id="一、场景与约束：先问清四件事"><a href="#一、场景与约束：先问清四件事" class="headerlink" title="一、场景与约束：先问清四件事"></a>一、场景与约束：先问清四件事</h2><ol>
+<li><strong>发送窗口</strong>：营销短信有合规时间限制（夜间通常不打扰用户，具体时段按法规和运营商规定，<strong>需法务确认</strong>）；2 小时是整体 SLA，还是只能在窗口内发？</li>
+<li><strong>通道容量</strong>：运营商 &#x2F; 通道每秒能收多少？客户额度？是否有按用户的每日频次上限？<strong>营销群发要用独立通道额度，不和验证码、交易提醒共用</strong>——否则 8,000 条 &#x2F; 秒的群发会挤占高优先级队列。</li>
+<li><strong>目标人群怎么定</strong>：圈选结果的快照，还是实时规则？答案基本决定能不能”不漏发”——必须<strong>用快照</strong>，边发边实时圈选会让集合漂移。</li>
+<li><strong>退订 &#x2F; 黑名单是否实时生效</strong>：必须实时；中途取消 &#x2F; 暂停怎么处理？</li>
+</ol>
+<p>目标速率【推算】：<code>5,000 万 ÷ 7,200 秒 ≈ 6,944 条 / 秒</code>，留余量给失败重试和通道抖动，按 <strong>8,000 条 &#x2F; 秒</strong>设计。</p>
+<h2 id="二、吞吐模型：算清楚需要多少并发"><a href="#二、吞吐模型：算清楚需要多少并发" class="headerlink" title="二、吞吐模型：算清楚需要多少并发"></a>二、吞吐模型：算清楚需要多少并发</h2><p>很多人以为”8,000 条 &#x2F; 秒”起几十个线程就够了，算一下就知道不够。一个 Worker 串行处理一个用户需要：<code>insertIgnore</code> + 同步提交网关（响应按 50 ms【假设】）+ <code>markSent</code> ≈ <strong>52 ms</strong>，也就是一个串行循环约 19 条 &#x2F; 秒。按 Little 定律：<code>8,000 × 0.052 ≈ 420</code> 个并发循环【推算】。</p>
+<p>所以结论是：<strong>每个 Worker 内部必须并发</strong>（同时处理多个分片或多线程），或者用供应商的<strong>批量提交接口</strong>。同时 <code>campaign_send</code> 的写入必须批量——逐条写是 8,000 × 2 &#x3D; <strong>16,000 次单行写 &#x2F; 秒</strong>打在同一张表上；改成每批 500 条一次 <code>INSERT IGNORE</code>、一次状态更新，才是可行的量。</p>
+<p>表结构【推算体量】：5,000 万行，每行数据约 30 字节、InnoDB 行头与隐藏列约 18 字节、再加页分裂，实际约 60～100 字节 &#x2F; 行，总量约 <strong>3～5 GB</strong>【经验值】，活动结束后归档。</p>
+<h2 id="三、方案对比：九个设计点"><a href="#三、方案对比：九个设计点" class="headerlink" title="三、方案对比：九个设计点"></a>三、方案对比：九个设计点</h2><table>
+<thead>
+<tr>
+<th>设计点</th>
+<th>做法</th>
+<th>放弃了什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>拆分</td>
+<td>圈选结果按固定行数切成 <strong>5,000 个分片，每片 1 万人</strong>（按实际行数切，不按 ID 区间，避免倾斜）</td>
+<td>片太小调度开销大，太大断点粒度粗</td>
+</tr>
+<tr>
+<td>领取</td>
+<td>Worker 用租约领取分片（<code>SKIP LOCKED</code> 方式），处理中定期续租，崩溃后租约过期被接管</td>
+<td>—</td>
+</tr>
+<tr>
+<td>防护令牌</td>
+<td>更新进度必须带 <code>WHERE owner = ? AND lease_until &gt; NOW()</code>：Worker 卡顿（如 GC）超过租约后，<strong>旧 Worker 不能再回写进度</strong></td>
+<td>—</td>
+</tr>
+<tr>
+<td>限速</td>
+<td>三层：全局令牌桶（8,000 条 &#x2F; 秒）、每通道、每客户；令牌来自集中式桶，本地批量领取</td>
+<td>速率不超设定值，完成时间由速率决定</td>
+</tr>
+<tr>
+<td>不重发</td>
+<td>发送前往 <code>campaign_send(campaign_id, user_id)</code> <strong>插记录（唯一键），插成功才提交网关</strong></td>
+<td>多一次写入</td>
+</tr>
+<tr>
+<td>崩溃遗留</td>
+<td>状态 <strong>9（插入了记录但不确定有没有提交到网关）不补发，只计数进报告</strong>；状态 2（确定没发出）才限速补发</td>
+<td>少数用户漏发</td>
+</tr>
+<tr>
+<td>断点续跑</td>
+<td>每个分片记 <code>last_user_id</code>，每批处理（如 500 人）更新一次；接管者从该位置继续</td>
+<td>更新频率与”可能重复处理的最大人数”成反比</td>
+</tr>
+<tr>
+<td>暂停 &#x2F; 取消</td>
+<td>活动开关放 Redis &#x2F; 配置中心，每批开始前检查；取消后不再领新分片，已发的不撤回</td>
+<td>—</td>
+</tr>
+<tr>
+<td>实时过滤与频控</td>
+<td>每批发送前批量查退订 &#x2F; 黑名单；每日频次用 Redis <code>INCR + EXPIRE</code> <strong>在发送时原子扣减</strong></td>
+<td>多一次批量查询</td>
+</tr>
+</tbody></table>
+<p>整条链路如下，注意限速发生在提交网关之前，而”不重发”的唯一键写在提交之前：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;圈选快照 5000 万人&quot;] --&gt;|&quot;按实际行数切分&quot;| B[&quot;5000 个分片 每片一万人&quot;]
+    B --&gt; C[&quot;Worker 租约领取 分片&quot;]
+    C --&gt; D[&quot;游标取一批 500 人&quot;]
+    D --&gt; E[&quot;批量过滤退订与黑名单&quot;]
+    E --&gt; F[&quot;批量 INSERT IGNORE campaign_send&quot;]
+    F --&gt;|&quot;唯一键冲突则跳过&quot;| D
+    F --&gt; G[&quot;Redis 每日频控 原子扣减&quot;]
+    G --&gt; H[&quot;三层令牌桶限速&quot;]
+    H --&gt; I[&quot;批量提交短信网关&quot;]
+    I --&gt; J[&quot;批量更新状态 1 已提交&quot;]
+    J --&gt;|&quot;带防护令牌续租&quot;| C
+    C --&gt;|&quot;崩溃后租约过期&quot;| B</code></pre>
+
+<h2 id="四、关键实现：状态机与”宁可少发”"><a href="#四、关键实现：状态机与”宁可少发”" class="headerlink" title="四、关键实现：状态机与”宁可少发”"></a>四、关键实现：状态机与”宁可少发”</h2><p><code>campaign_send</code> 的六个状态是整套方案的灵魂：</p>
+<ul>
+<li><strong>0 待提交</strong>：记录已插入，还没提交网关。</li>
+<li><strong>1 已提交</strong>：网关确认接收。</li>
+<li><strong>2 可重试失败</strong>：确定没发出去，可以限速补发。</li>
+<li><strong>3 失败</strong>：不重试（网关明确拒绝等）。</li>
+<li><strong>4 跳过</strong>：退订 &#x2F; 黑名单 &#x2F; 频控，带 <code>skip_reason</code> 列。</li>
+<li><strong>9 提交结果未知</strong>：插入记录后、提交网关前崩溃遗留。</li>
+</ul>
+<p>状态 9 的处理是本题最大的陷阱：<strong>插了记录却不知道有没有提交到网关，此时补发的代价是重复骚扰用户</strong>——营销类宁可少发，所以 9 不补发，只计数进报告；只有状态 2（确定没发出）才补发。<strong>不要指望网关侧用 <code>(campaign_id, user_id)</code> 去重</strong>：短信供应商一般不提供按外部流水号去重，外部 ID 只用来关联，除非你确认供应商明确支持。</p>
+<p>另一个细节：<strong>退订用户也要插入记录（状态 4）</strong>，否则对账时”已提交 + 失败 + 跳过 + 未知 + 待重试”加起来会少于圈选人数，永远对不平。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> campaign_shard (</span><br><span class="line">  campaign_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>, shard_no <span class="type">INT</span> <span class="keyword">NOT NULL</span>, user_id_from <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>, user_id_to <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  status TINYINT <span class="keyword">NOT NULL</span> <span class="keyword">DEFAULT</span> <span class="number">0</span>,          <span class="comment">-- 0 待领取 1 处理中 2 完成 3 失败需人工</span></span><br><span class="line">  last_user_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span> <span class="keyword">DEFAULT</span> <span class="number">0</span>,     <span class="comment">-- 断点 仅用于续跑和展示进度</span></span><br><span class="line">  owner <span class="type">VARCHAR</span>(<span class="number">64</span>) <span class="keyword">NULL</span>, lease_until DATETIME <span class="keyword">NULL</span>,</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (campaign_id, shard_no), KEY idx_status (campaign_id, status, lease_until)</span><br><span class="line">);</span><br><span class="line"><span class="keyword">CREATE TABLE</span> campaign_send (                  <span class="comment">-- 发送记录兼不重发的唯一键 对账以它为准</span></span><br><span class="line">  campaign_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>, user_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>, msg_id <span class="type">BIGINT</span> <span class="keyword">NULL</span>,</span><br><span class="line">  status TINYINT <span class="keyword">NOT NULL</span>, skip_reason TINYINT <span class="keyword">NULL</span>, created_at DATETIME <span class="keyword">NOT NULL</span>,</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (campaign_id, user_id)</span><br><span class="line">);</span><br></pre></td></tr></table></figure>
+
+<p>Worker 处理一个分片的循环（思路代码，关键在三处）：用 <code>rangeAfter</code> 游标分页取批，不用 OFFSET；游标取<strong>过滤之前</strong>的最后一个 ID，避免整批被过滤时游标回退；<code>INSERT IGNORE</code> 返回真正插入成功的用户，已有记录说明处理过，直接跳过。提交完批量更新状态，再带防护令牌更新进度并续租。</p>
+<p><strong>对账以 <code>campaign_send</code> 为准，分片上不要放 sent &#x2F; skipped &#x2F; failed 计数器</strong>：崩溃时一批发了一半，计数器会丢，接管后这些用户因为唯一键冲突被跳过也不会重新计数，对账必然对不上。分片只用于展示进度。</p>
+<h3 id="租约与防护令牌：GC-卡顿的那一刀"><a href="#租约与防护令牌：GC-卡顿的那一刀" class="headerlink" title="租约与防护令牌：GC 卡顿的那一刀"></a>租约与防护令牌：GC 卡顿的那一刀</h3><p>租约解决的是”Worker 崩溃后分片被接管”，防护令牌解决的是”Worker 没崩溃但卡住了”。典型场景：Worker 甲领取分片后遇到长时间 GC，租约过期，Worker 乙接管并继续处理；甲恢复后如果不加约束地回写进度，就会把乙的进度<strong>倒退</strong>回去。所以每次回写都要带 <code>WHERE owner = ? AND lease_until &gt; NOW()</code>，租约已过期的旧 Worker 更新影响行数为 0，直接放弃。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant A as Worker 甲
+    participant B as Worker 乙
+    participant DB as campaign_shard
+    A-&gt;&gt;DB: SKIP LOCKED 领取分片 写 owner 与租约
+    A-&gt;&gt;A: 处理一批 遭遇长时间 GC
+    DB--&gt;&gt;B: 租约过期 乙重新领取
+    B-&gt;&gt;DB: 更新进度 带防护令牌 成功
+    A--&gt;&gt;A: GC 结束 继续处理
+    A-&gt;&gt;DB: 回写进度 带防护令牌
+    DB--&gt;&gt;A: 租约已过期 影响行数为零 放弃回写
+    Note over A,DB: 旧 Worker 不能再覆盖新进度</code></pre>
+
+<h2 id="五、没测到的与边界"><a href="#五、没测到的与边界" class="headerlink" title="五、没测到的与边界"></a>五、没测到的与边界</h2><p>本篇是设计推导，没有运行代码或 SQL，吞吐与体量都是标注性质的推算 &#x2F; 假设，不外推生产 SLA。以下边界要特别注意：</p>
+<ul>
+<li><strong>同一用户出现在多个活动</strong>：频控必须跨活动（用户 + 日期维度的 Redis 计数），否则两个活动并发时各自都认为没超上限。</li>
+<li><strong>“先批量查再发”是错的</strong>：多个活动并发时会一起越过每日上限；必须<strong>在发送时用 <code>INCR + EXPIRE</code> 原子扣减</strong>。</li>
+<li><strong>分片倾斜</strong>：按用户 ID 范围切分时 ID 分布不均，有的片快有的片慢——按<strong>实际行数</strong>切，而不是按 ID 区间。</li>
+<li><strong>文案错误想停</strong>：暂停开关生效时间 &#x3D; 当前批处理时间（秒级），已提交的短信无法撤回。大活动前必须小流量灰度：先发 1 万人，看投诉和送达率再放量。</li>
+<li><strong>分片永远失败</strong>：重试 N 次后标 <code>status = 3</code>，告警人工处理，不阻塞其他分片。</li>
+<li><strong>通道失败率升高</strong>：自动降速或切备用通道；令牌桶速率放配置中心运行时可调。</li>
+</ul>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li><strong>“交易类不能丢，所以营销类也要保证一条不漏”<strong>——方向反了。营销类的核心风险是</strong>重复骚扰用户</strong>，所以状态 9 故意不补发，宁可少发；这和交易类通知的取舍正好相反。</li>
+<li>**”靠短信供应商的流水号去重就行”**——多数供应商不支持按外部 ID 去重，外部 ID 只用于关联回执。不确认能力就把幂等押在对方身上，迟出事故。</li>
+<li>**”租约够了，不需要防护令牌”**——租约只防崩溃，不防卡顿。GC、网络抖动、线程挂起都会让旧 Worker 在租约过期后复活，没有防护令牌就会倒退进度。</li>
+<li>**”分片上放个计数器，最后汇总很快”**——崩溃时计数器会丢，而接管者因唯一键冲突跳过已处理用户，不会再计数；对账必须以发送记录表为准。</li>
+<li>**”频控先查一下再发就行”**——并发活动下会集体越过上限；要用 Redis 原子扣减，在发送那一刻扣。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li>目标速率 <code>5,000 万 ÷ 7,200 ≈ 6,944 条 / 秒</code>，按 8,000 条 &#x2F; 秒设计；单循环约 19 条 &#x2F; 秒，按 Little 定律需要约 420 个并发循环，所以必须并发或批量提交。</li>
+<li>把 5,000 万人切成 5,000 个 1 万人的分片，用租约领取、断点续跑；分片按实际行数切，避免 ID 倾斜。</li>
+<li><strong>防护令牌</strong>（<code>WHERE owner = ? AND lease_until &gt; NOW()</code>）防的是旧 Worker 卡顿后倒退进度，和租约防崩溃是两回事，缺一不可。</li>
+<li>不重发靠 <code>campaign_send(campaign_id, user_id)</code> 唯一键，插入成功才提交网关；三层令牌桶限速，每日频控用 Redis 原子扣减。</li>
+<li>状态 9（提交结果未知）<strong>故意不补发</strong>，这是”宁可少发不重发”的取舍；对账以发送记录为准，分片只展示进度，别在分片上放计数器。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E5%B9%82%E7%AD%89/" rel="tag"># 幂等</a>
+              <a href="/tags/%E7%BE%A4%E5%8F%91%E8%B0%83%E5%BA%A6/" rel="tag"># 群发调度</a>
+              <a href="/tags/%E5%88%86%E7%89%87/" rel="tag"># 分片</a>
+              <a href="/tags/%E7%A7%9F%E7%BA%A6/" rel="tag"># 租约</a>
+              <a href="/tags/%E9%98%B2%E6%8A%A4%E4%BB%A4%E7%89%8C/" rel="tag"># 防护令牌</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B6%88%E8%B4%B9%E5%A4%B1%E8%B4%A5%E4%B8%89%E5%B1%82%E9%87%8D%E8%AF%95/" rel="prev" title="消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理">
+                  <i class="fa fa-angle-left"></i> 消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%95%B0%E6%8D%AE%E5%88%A0%E9%99%A4/" rel="next" title="删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时">
+                  删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

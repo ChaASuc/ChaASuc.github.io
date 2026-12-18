@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账【实测：5 万条合成向量、384 维、单线程】把同一份数据灌进 Qdrant 和 pgvector，HNSW 构建参数都设成 m&#x3D;16、ef_construction&#x3D;100，查询 ef&#x3D;40：Qdrant 召回@10 是 0.995，pgvector 只有 0.792。看到这组数字就下结论”该换专用向">
+<meta property="og:type" content="article">
+<meta property="og:title" content="同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E5%BA%93%E9%80%89%E5%9E%8B%E5%AE%9E%E6%B5%8B/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账【实测：5 万条合成向量、384 维、单线程】把同一份数据灌进 Qdrant 和 pgvector，HNSW 构建参数都设成 m&#x3D;16、ef_construction&#x3D;100，查询 ef&#x3D;40：Qdrant 召回@10 是 0.995，pgvector 只有 0.792。看到这组数字就下结论”该换专用向">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="向量数据库">
+<meta property="article:tag" content="Qdrant">
+<meta property="article:tag" content="pgvector">
+<meta property="article:tag" content="HNSW">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E5%BA%93%E9%80%89%E5%9E%8B%E5%AE%9E%E6%B5%8B/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E5%BA%93%E9%80%89%E5%9E%8B%E5%AE%9E%E6%B5%8B/","path":"2026/11/24/AI工程-向量库选型实测/","title":"同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%90%8C%E5%8F%82%E6%95%B0%E4%B8%8B-Qdrant-%E5%8F%AC%E5%9B%9E-0-995%E3%80%81pgvector-%E5%8F%AA%E6%9C%89-0-792%EF%BC%9A%E5%90%91%E9%87%8F%E5%BA%93%E9%80%89%E5%9E%8B%E7%9A%84%E5%AE%9E%E6%B5%8B%E8%B4%A6"><span class="nav-number">1.</span> <span class="nav-text">同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%AE%9E%E6%B5%8B%E5%8F%A3%E5%BE%84%EF%BC%9A%E8%BF%99%E7%BB%84%E6%95%B0%E5%AD%97%E6%98%AF%E6%80%8E%E4%B9%88%E8%B7%91%E5%87%BA%E6%9D%A5%E7%9A%84"><span class="nav-number">1.1.</span> <span class="nav-text">一、实测口径：这组数字是怎么跑出来的</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E7%BB%93%E6%9E%9C%EF%BC%9A%E5%8F%AC%E5%9B%9E%E3%80%81%E5%BB%B6%E8%BF%9F%E3%80%81%E4%BD%93%E7%A7%AF"><span class="nav-number">1.2.</span> <span class="nav-text">二、结果：召回、延迟、体积</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%85%AD%E4%B8%AA%E5%9D%91%E4%B8%8E%E6%9B%B4%E6%AD%A3"><span class="nav-number">1.3.</span> <span class="nav-text">三、六个坑与更正</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9D%91-1%EF%BC%9Apgvector-%E5%9C%A8-Docker-%E9%87%8C%E5%BB%BA-HNSW-%E7%B4%A2%E5%BC%95%E6%8A%A5%E9%94%99"><span class="nav-number">1.3.1.</span> <span class="nav-text">坑 1：pgvector 在 Docker 里建 HNSW 索引报错</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9D%91-2%EF%BC%9AQdrant-%E7%81%8C%E4%BA%86-5-%E4%B8%87%E6%9D%A1%EF%BC%8C%E5%8D%B4%E4%B8%80%E7%9B%B4%E6%B2%A1%E5%BB%BA-HNSW-%E7%B4%A2%E5%BC%95"><span class="nav-number">1.3.2.</span> <span class="nav-text">坑 2：Qdrant 灌了 5 万条，却一直没建 HNSW 索引</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9D%91-3%EF%BC%9Apgvector-%E5%B8%A6%E8%BF%87%E6%BB%A4%E6%A3%80%E7%B4%A2%EF%BC%8C%E8%BF%87%E6%BB%A4%E6%9D%A1%E4%BB%B6%E4%B8%8D%E5%A4%9F%E7%AA%84%E6%97%B6%E7%9B%B4%E6%8E%A5%E8%BF%94%E5%9B%9E-0-%E8%A1%8C%EF%BC%88%E6%9C%80%E9%87%8D%E8%A6%81%EF%BC%89"><span class="nav-number">1.3.3.</span> <span class="nav-text">坑 3：pgvector 带过滤检索，过滤条件不够窄时直接返回 0 行（最重要）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9D%91-4%EF%BC%9A%E4%BB%8E%E5%AE%BF%E4%B8%BB%E6%9C%BA%E6%B5%8B%E5%BB%B6%E8%BF%9F%EF%BC%8CQdrant-%E6%98%BE%E7%A4%BA-48-ms%EF%BC%8C%E5%90%84%E6%A1%A3%E4%BD%8D%E5%87%A0%E4%B9%8E%E4%B8%80%E6%A0%B7"><span class="nav-number">1.3.4.</span> <span class="nav-text">坑 4：从宿主机测延迟，Qdrant 显示 48 ms，各档位几乎一样</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9D%91-5%EF%BC%9A%E8%AF%84%E4%BC%B0%E5%8F%AC%E5%9B%9E%E6%97%B6%E6%9F%A5%E8%AF%A2%E4%B8%8E%E6%A0%87%E5%87%86%E7%AD%94%E6%A1%88%E9%94%99%E4%BD%8D%EF%BC%8Cpgvector-%E5%8F%AC%E5%9B%9E%E6%98%BE%E7%A4%BA-0-000%EF%BC%88%E6%88%91%E4%B8%80%E5%BC%80%E5%A7%8B%E6%B5%8B%E9%94%99%E4%BA%86%EF%BC%89"><span class="nav-number">1.3.5.</span> <span class="nav-text">坑 5：评估召回时查询与标准答案错位，pgvector 召回显示 0.000（我一开始测错了）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%9D%91-6%EF%BC%9AQdrant%E3%80%8C%E5%86%99%E5%85%A5%E5%AE%8C%E6%88%90%E3%80%8D%E4%B8%8D%E7%AD%89%E4%BA%8E%E3%80%8C%E5%8F%AF%E4%BB%A5%E6%8C%89%E9%A2%84%E6%9C%9F%E5%8F%AC%E5%9B%9E%E3%80%8D%EF%BC%88%E6%88%91%E4%B8%80%E5%BC%80%E5%A7%8B%E4%B9%9F%E6%B5%8B%E9%94%99%E4%BA%86%EF%BC%89"><span class="nav-number">1.3.6.</span> <span class="nav-text">坑 6：Qdrant「写入完成」不等于「可以按预期召回」（我一开始也测错了）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E9%80%89%E5%9E%8B%E5%86%B3%E7%AD%96%EF%BC%9A%E5%9B%9E%E5%88%B0-Q54-%E7%9A%84%E6%9D%A1%E4%BB%B6"><span class="nav-number">1.4.</span> <span class="nav-text">四、选型决策：回到 Q54 的条件</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%BF%AE%E6%AD%A3%E5%89%8D%E5%90%8E%E7%9A%84%E7%BB%93%E8%AE%BA%E5%B7%AE%E5%BC%82"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：修正前后的结论差异</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%93%AA%E4%BA%9B%E7%BB%93%E8%AE%BA%E4%B8%8D%E8%83%BD%E5%A4%96%E6%8E%A8"><span class="nav-number">1.6.</span> <span class="nav-text">六、哪些结论不能外推</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E5%BA%93%E9%80%89%E5%9E%8B%E5%AE%9E%E6%B5%8B/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="同参数下-Qdrant-召回-0-995、pgvector-只有-0-792：向量库选型的实测账"><a href="#同参数下-Qdrant-召回-0-995、pgvector-只有-0-792：向量库选型的实测账" class="headerlink" title="同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账"></a>同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账</h1><p><strong>【实测：5 万条合成向量、384 维、单线程】</strong>把同一份数据灌进 Qdrant 和 pgvector，HNSW 构建参数都设成 <code>m=16</code>、<code>ef_construction=100</code>，查询 <code>ef=40</code>：Qdrant 召回@10 是 0.995，pgvector 只有 0.792。看到这组数字就下结论”该换专用向量库”为时过早——两边的索引口径并不完全相同，而且这一轮实测里我自己测错了两处（召回 0.000、写入完成就开测），还踩到 pgvector 带过滤静默返回 0 行的坑。本文把实测数字、六个坑和选型决策一起摊开。</p>
+<span id="more"></span>
+
+<h2 id="一、实测口径：这组数字是怎么跑出来的"><a href="#一、实测口径：这组数字是怎么跑出来的" class="headerlink" title="一、实测口径：这组数字是怎么跑出来的"></a>一、实测口径：这组数字是怎么跑出来的</h2><blockquote>
+<p><strong>数字性质声明</strong>：以下结果是<strong>本机 WSL2 + Docker 的 5 万条【实测】</strong>，数据是 200 个簇的<strong>合成向量</strong>（不是真实 embedding），384 维、余弦距离、200 个查询、单线程、无并发。脚本在 <code>E:\middleware\bench\bench_vec.py</code>，同目录留有原始输出。<strong>没有实测</strong>的部分：300 万条规模的内存与耗时、并发吞吐、ES 向量检索与 RRF 混合检索、Milvus（镜像拉了但没跑）。300 万条的容量数字全是线性外推，不是生产 SLA。</p>
+</blockquote>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>口径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>两边 HNSW 构建参数</td>
+<td><code>m=16</code>、<code>ef_construction=100</code>（相同）</td>
+</tr>
+<tr>
+<td>查询参数</td>
+<td>表中的 <code>ef</code>：Qdrant 侧为查询 <code>hnsw_ef</code>，pgvector 侧为 <code>hnsw.ef_search</code></td>
+</tr>
+<tr>
+<td>延迟</td>
+<td>Qdrant 取响应自带的服务端 <code>time</code> 字段；pgvector 取 psql 的 <code>\timing</code></td>
+</tr>
+<tr>
+<td>过滤实验</td>
+<td><code>cat</code> 字段，1%～30% 不同过滤比例</td>
+</tr>
+<tr>
+<td>版本</td>
+<td><strong>素材未记录当时的具体版本号；待核实</strong>。可确认的机制版本见下文核查说明</td>
+</tr>
+</tbody></table>
+<p><strong>事实核查（联网，截至 2026-11）</strong>：pgvector 自 <strong>0.5.0</strong>（2023-08）起支持 HNSW，默认 <code>m=16</code>、<code>ef_construction=64</code>、查询参数 <code>hnsw.ef_search=40</code>，且 <code>ef_construction</code> 要求至少为 <code>2 × m</code>（素材两边设 100，满足该约束）；迭代扫描 <code>hnsw.iterative_scan</code> 自 <strong>0.8.0</strong>（2024-10）引入，<code>strict_order</code> 保距离顺序、<code>relaxed_order</code> 更快但允许轻微乱序，<code>hnsw.max_scan_tuples</code> 默认 20000。Qdrant 的 HNSW 默认 <code>m=16</code>、<code>ef_construct=100</code>，段内向量超过 <code>indexing_threshold_kb</code> 才建图，查询侧参数是 <code>hnsw_ef</code>。这些机制与素材描述一致。</p>
+<h2 id="二、结果：召回、延迟、体积"><a href="#二、结果：召回、延迟、体积" class="headerlink" title="二、结果：召回、延迟、体积"></a>二、结果：召回、延迟、体积</h2><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>ef</th>
+<th>Qdrant 召回@10 &#x2F; p50 ms</th>
+<th>pgvector 召回@10 &#x2F; p50 ms</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>无过滤</td>
+<td>40</td>
+<td>0.995 &#x2F; 1.9</td>
+<td>0.792 &#x2F; 1.0</td>
+</tr>
+<tr>
+<td>无过滤</td>
+<td>100</td>
+<td>1.000 &#x2F; 2.5</td>
+<td>0.905 &#x2F; 1.4</td>
+</tr>
+<tr>
+<td>无过滤</td>
+<td>200</td>
+<td>1.000 &#x2F; 3.2</td>
+<td>0.960 &#x2F; 1.7</td>
+</tr>
+<tr>
+<td>过滤 1%（<code>cat=7</code>）</td>
+<td>40–200</td>
+<td>1.000 &#x2F; 0.8</td>
+<td>1.000 &#x2F; 1.1–1.2</td>
+</tr>
+</tbody></table>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>Qdrant</th>
+<th>pgvector</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>灌入 5 万条</td>
+<td>22 秒（REST 分批上传）</td>
+<td>4.2 秒（<code>COPY</code>）</td>
+</tr>
+<tr>
+<td>建 HNSW 索引</td>
+<td>灌入后再等约 2 秒</td>
+<td>11.1 秒</td>
+</tr>
+<tr>
+<td>索引体积</td>
+<td>—</td>
+<td>HNSW 索引 102 MB，表 82 MB（原始向量约 77 MB，索引约 1.3 倍）</td>
+</tr>
+<tr>
+<td>运行内存（测试结束时）</td>
+<td>约 238 MB</td>
+<td>约 221 MB</td>
+</tr>
+</tbody></table>
+<p><strong>怎么读这些数字（面试时要主动说明的局限）：</strong></p>
+<ul>
+<li>同样 <code>ef=40</code>，pgvector 召回 0.79、Qdrant 0.995，但 <strong>Qdrant 把 5 万条分成 8 个段、每段各建一张图再合并结果，本身会抬高召回，不是完全同口径</strong>。</li>
+<li>无过滤时 pgvector 要把 <code>ef_search</code> 调到 200 才到 0.96；继续加 <code>ef_search</code> 召回还能升，延迟随之上升。</li>
+<li>1% 严格过滤下两边都是 1.0，是因为<strong>两边都转成了精确计算</strong>：Qdrant 走 payload 索引，pgvector 优化器改走 <code>cat</code> 的 B 树索引。<strong>这恰好掩盖了坑 3</strong>，不能据此说 pgvector 过滤没问题。</li>
+<li>数据是合成的、只有 5 万条、单线程。结论是趋势，不是容量规划依据。</li>
+</ul>
+<h2 id="三、六个坑与更正"><a href="#三、六个坑与更正" class="headerlink" title="三、六个坑与更正"></a>三、六个坑与更正</h2><h3 id="坑-1：pgvector-在-Docker-里建-HNSW-索引报错"><a href="#坑-1：pgvector-在-Docker-里建-HNSW-索引报错" class="headerlink" title="坑 1：pgvector 在 Docker 里建 HNSW 索引报错"></a>坑 1：pgvector 在 Docker 里建 HNSW 索引报错</h3><p><code>CREATE INDEX … USING hnsw</code> 报 <code>could not resize shared memory segment &quot;/PostgreSQL.xxx&quot; to 206605856 bytes: No space left on device</code>。原因是并行建索引用共享内存，容器 <code>/dev/shm</code> 默认只有 64 MB。解决：docker-compose 加 <code>shm_size: 256m</code>（或 <code>docker run --shm-size=256m</code>），或临时 <code>SET max_parallel_maintenance_workers = 0</code> 改串行。建索引前还应设 <code>maintenance_work_mem</code>，图装不进内存时 pgvector 会提示 <code>hnsw graph no longer fits into maintenance_work_mem</code>，建索引明显变慢。</p>
+<h3 id="坑-2：Qdrant-灌了-5-万条，却一直没建-HNSW-索引"><a href="#坑-2：Qdrant-灌了-5-万条，却一直没建-HNSW-索引" class="headerlink" title="坑 2：Qdrant 灌了 5 万条，却一直没建 HNSW 索引"></a>坑 2：Qdrant 灌了 5 万条，却一直没建 HNSW 索引</h3><p><code>GET /collections/xxx</code> 里 <code>status</code> 是 <code>green</code>，但 <code>indexed_vectors_count</code> 一直是 0，搜索走全量扫描（数据少时看不出来，数据一大就慢）。原因是数据分成多个小段，每段向量总量低于 <code>indexing_threshold</code>（单位 KB）就不建 HNSW：5 万条 384 维分成 8 段，每段约 9.6 MB。解决：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">curl -X PATCH http://localhost:6333/collections/bench -H <span class="string">&#x27;Content-Type: application/json&#x27;</span> \</span><br><span class="line">     -d <span class="string">&#x27;&#123;&quot;optimizers_config&quot;: &#123;&quot;indexing_threshold&quot;: 1000&#125;&#125;&#x27;</span></span><br></pre></td></tr></table></figure>
+
+<p>或者建集合时就带上。<strong>生产上要监控 <code>indexed_vectors_count / points_count</code>，不要只看 <code>status</code>。</strong></p>
+<blockquote>
+<p><strong>待核实</strong>：素材记录 <code>indexing_threshold</code> 默认 20000 KB，Qdrant 官方文档当前的 <code>indexing_threshold_kb</code> 默认值是 10000 KB，疑为版本差异；另外查询侧的 <code>full_scan_threshold_kb</code>（默认 10000）是另一个参数，别混用。</p>
+</blockquote>
+<h3 id="坑-3：pgvector-带过滤检索，过滤条件不够窄时直接返回-0-行（最重要）"><a href="#坑-3：pgvector-带过滤检索，过滤条件不够窄时直接返回-0-行（最重要）" class="headerlink" title="坑 3：pgvector 带过滤检索，过滤条件不够窄时直接返回 0 行（最重要）"></a>坑 3：pgvector 带过滤检索，过滤条件不够窄时直接返回 0 行（最重要）</h3><p><strong>实测（<code>ef_search=40</code>）</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>过滤</th>
+<th>执行计划</th>
+<th>返回行数（要 10 行）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>cat&lt;1</code>（约 1%）</td>
+<td>走 B 树索引再精确排序</td>
+<td>10</td>
+</tr>
+<tr>
+<td><code>cat&lt;5</code>（约 5%）</td>
+<td>走 HNSW 再套 <code>Filter</code></td>
+<td><strong>0</strong></td>
+</tr>
+<tr>
+<td><code>cat&lt;10</code>（约 10%）</td>
+<td>走 HNSW 再套 <code>Filter</code></td>
+<td><strong>0</strong></td>
+</tr>
+<tr>
+<td><code>cat&lt;30</code>（约 30%）</td>
+<td>走 HNSW</td>
+<td>10</td>
+</tr>
+<tr>
+<td><code>cat&lt;10</code>，只把 <code>ef_search</code> 调到 400</td>
+<td>走 HNSW</td>
+<td><strong>1</strong></td>
+</tr>
+</tbody></table>
+<p><strong>原因</strong>：HNSW 先按距离取出 <code>ef_search</code> 个候选，<strong>之后</strong>才应用 <code>WHERE</code>；候选里没有满足条件的，就返回空或不足。过滤比例落在”优化器不改走 B 树、HNSW 候选又命中不了”的区间时最危险，而且<strong>不报错</strong>，业务只看到”搜不到东西”，调大 <code>ef_search</code> 帮助很小。</p>
+<p><strong>解决（pgvector 0.8 起）</strong>：打开迭代扫描，候选不够时继续往外扫：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SET</span> hnsw.iterative_scan <span class="operator">=</span> strict_order;      <span class="comment">-- 保持距离顺序；relaxed_order 允许轻微乱序但更快</span></span><br><span class="line"><span class="keyword">SET</span> hnsw.max_scan_tuples <span class="operator">=</span> <span class="number">20000</span>;            <span class="comment">-- 最多扫描多少条，防止无限扫</span></span><br></pre></td></tr></table></figure>
+
+<p>实测 <code>cat&lt;5</code> 与 <code>cat&lt;10</code> 在 <code>strict_order</code>、<code>relaxed_order</code> 下都返回满 10 行。其他办法：按过滤列做分区表、每个分区单独建 HNSW；过滤列区分度很高（如租户 ID）时建部分索引 <code>CREATE INDEX … WHERE tenant_id = 7</code>；严格过滤的场景让优化器走 B 树本来就是对的。对比之下，Qdrant 建索引时可以对 payload 字段建索引，过滤时按过滤集大小选”全量精确”或”带条件的图搜索”，各过滤比例都能返回满结果（<strong>本批只测了 1% 一档</strong>）。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;pgvector 带 WHERE 的 HNSW 查询&quot;] --&gt; B&#123;&quot;过滤比例够窄?&quot;&#125;
+    B -- 是 --&gt; C[&quot;优化器走 B 树精确排序&quot;]
+    B -- 否 --&gt; D[&quot;HNSW 先取 ef_search 个候选&quot;]
+    D --&gt; E[&quot;再用 WHERE 过滤候选&quot;]
+    E --&gt; F&#123;&quot;候选够 LIMIT 条?&quot;&#125;
+    F -- 是 --&gt; G[&quot;返回结果&quot;]
+    F -- 否 --&gt; H[&quot;返回 0 行或不足, 而且不报错&quot;]
+    H --&gt; I&#123;&quot;pgvector 版本 0.8 以上?&quot;&#125;
+    I -- 是 --&gt; J[&quot;开 hnsw.iterative_scan 并设 max_scan_tuples&quot;]
+    I -- 否 --&gt; K[&quot;分区表或按过滤列建部分索引&quot;]
+    J --&gt; G
+    K --&gt; G
+    classDef bad fill:#fdecea,stroke:#c5221f,color:#5c1a17
+    classDef good fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
+    class H,I bad
+    class G,J,K good</code></pre>
+
+<h3 id="坑-4：从宿主机测延迟，Qdrant-显示-48-ms，各档位几乎一样"><a href="#坑-4：从宿主机测延迟，Qdrant-显示-48-ms，各档位几乎一样" class="headerlink" title="坑 4：从宿主机测延迟，Qdrant 显示 48 ms，各档位几乎一样"></a>坑 4：从宿主机测延迟，Qdrant 显示 48 ms，各档位几乎一样</h3><p>从 Windows 访问 WSL 里容器的端口，每次请求都约 48 ms，改 <code>ef</code>、有没有过滤都不变。不是检索慢，是跨 WSL 端口转发的 TCP 往返加延迟确认，约 40 ms 固定开销。解决：用服务端自报耗时（Qdrant 响应里的 <code>time</code> 字段），或让压测客户端和服务在同一机器&#x2F;同一容器网络里跑。<strong>测延迟前先看客户端到服务端的网络开销是不是主要部分。</strong></p>
+<h3 id="坑-5：评估召回时查询与标准答案错位，pgvector-召回显示-0-000（我一开始测错了）"><a href="#坑-5：评估召回时查询与标准答案错位，pgvector-召回显示-0-000（我一开始测错了）" class="headerlink" title="坑 5：评估召回时查询与标准答案错位，pgvector 召回显示 0.000（我一开始测错了）"></a>坑 5：评估召回时查询与标准答案错位，pgvector 召回显示 0.000（我一开始测错了）</h3><p>延迟正常，召回却是 0。原因不是索引，是评测脚本：丢掉前 20 条预热结果后，剩下的查询顺序变成 Q[20..199] 后接 Q[0..19]，脚本却拿它们去和 gt[0..199] 对照。<strong>召回等于 0 或异常低时，先怀疑评测代码而不是索引。</strong> 解决办法是评测时每条结果都带上查询编号，用编号关联标准答案，不靠位置对齐。</p>
+<h3 id="坑-6：Qdrant「写入完成」不等于「可以按预期召回」（我一开始也测错了）"><a href="#坑-6：Qdrant「写入完成」不等于「可以按预期召回」（我一开始也测错了）" class="headerlink" title="坑 6：Qdrant「写入完成」不等于「可以按预期召回」（我一开始也测错了）"></a>坑 6：Qdrant「写入完成」不等于「可以按预期召回」（我一开始也测错了）</h3><p>默认 <code>wait=true</code> 的写入返回时，数据已可搜索，但可能还在小段里走全量扫描（见坑 2）。**灌完数据后要等 <code>indexed_vectors_count</code> 接近 <code>points_count</code>**，再做召回评测或上线切流，否则会把”未建索引的精确搜索”当成索引效果。</p>
+<p>一次可信的召回评测，顺序应该是这样：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant W as 灌库脚本
+    participant Q as Qdrant
+    participant P as pgvector
+    participant E as 评测脚本
+    participant R as 报告
+    W-&gt;&gt;Q: 写入 5 万条
+    W-&gt;&gt;P: COPY 5 万条并建 HNSW
+    Q-&gt;&gt;Q: 等 indexed_vectors_count 接近 points_count
+    P-&gt;&gt;P: EXPLAIN 确认走 HNSW 索引
+    E-&gt;&gt;Q: 按查询编号请求 top10
+    E-&gt;&gt;P: 按查询编号请求 top10
+    E-&gt;&gt;E: 用查询编号关联标准答案, 不靠位置对齐
+    E-&gt;&gt;R: 按场景输出 recall@10 与 p50
+    R--&gt;&gt;E: 召回接近 0 时先查评测代码</code></pre>
+
+<p>标准答案用精确搜索（暴力）结果，按类别和按过滤条件分别看，评测集要含真实查询——这几条比”用哪个库”更能决定结论可不可信。</p>
+<h2 id="四、选型决策：回到-Q54-的条件"><a href="#四、选型决策：回到-Q54-的条件" class="headerlink" title="四、选型决策：回到 Q54 的条件"></a>四、选型决策：回到 Q54 的条件</h2><p><strong>条件</strong>：300 万条文档，每天更新 1 万条（约 0.3%），要”元数据过滤 + 关键词 + 向量”混合检索；团队 4 人，已有 PostgreSQL 和 Elasticsearch。</p>
+<p><strong>容量估算（线性外推，未实测）</strong>：实测索引体积约为原始向量的 1.3 倍。</p>
+<table>
+<thead>
+<tr>
+<th>向量维度</th>
+<th>原始向量（300 万 × 维度 × 4 字节）</th>
+<th>HNSW 索引（×1.3）</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>384</td>
+<td>4.6 GB</td>
+<td>约 6 GB</td>
+<td>单机内存可承载</td>
+</tr>
+<tr>
+<td>1024</td>
+<td>12.3 GB</td>
+<td>约 16 GB</td>
+<td>需要 32 GB 以上内存，或向量量化</td>
+</tr>
+</tbody></table>
+<p>HNSW 尽量放进内存才快；维度大时先评估内存。pgvector 可用 <code>halfvec</code>（float16 半精度，省一半内存）降精度存储；标量&#x2F;二值量化是另一类手段（Qdrant 支持标量&#x2F;二值量化，pgvector 0.7+ 有 <code>binary_quantize</code> + <code>bit</code>）；两者召回都要重测。</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>适合的条件</th>
+<th>本题的问题</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>ES 做向量 + 关键词 + 过滤（推荐优先评估）</strong></td>
+<td>已有 ES、本来就要关键词检索，一套系统出三个信号，用 RRF 融合</td>
+<td>向量检索与专用库比，高并发低延迟时要压测；<strong>本批没实测 ES</strong>，必须在自己的数据上跑</td>
+</tr>
+<tr>
+<td>pgvector</td>
+<td>已有 PostgreSQL，数据与权限在库里，要事务一致</td>
+<td>中文分词要自己补；<strong>过滤必须开迭代扫描并验证（坑 3）</strong>；300 万 × 1024 维索引约 16 GB，建索引和维护耗时要提前演练</td>
+</tr>
+<tr>
+<td>Qdrant &#x2F; Milvus</td>
+<td>向量规模继续增长、过滤条件复杂、对延迟敏感</td>
+<td>多一套系统要运维；4 人团队的运维成本是关键；关键词检索与融合仍要自己做</td>
+</tr>
+</tbody></table>
+<p><strong>我的答法</strong>：先用 ES 一套搞定混合检索（避免多一套系统），用评测集比较 ES 与 pgvector 的召回和延迟；pgvector 用在需要和业务数据事务一致、数据量没那么大的场景，并且<strong>一定开迭代扫描、监控”返回行数不足”的比例</strong>；Qdrant 或 Milvus 是规模或过滤复杂度超出后的升级路径，不是一开始就上的选项。选型依据是本团队的数据评测，不是通用榜单。</p>
+<p><strong>日更新 1 万条</strong>：pgvector 的 HNSW 支持增量插入，但频繁更新、删除会让索引膨胀，要定期 <code>REINDEX CONCURRENTLY</code> 并监控索引大小与召回；Qdrant 更新走 upsert、后台合并段，关注 <code>optimizer_status</code> 与 <code>indexed_vectors_count</code>。两边都要有”重建索引不停服”的路径：建新索引或新集合，用别名或视图切换，旧的保留一段时间。</p>
+<h2 id="五、前后对比：修正前后的结论差异"><a href="#五、前后对比：修正前后的结论差异" class="headerlink" title="五、前后对比：修正前后的结论差异"></a>五、前后对比：修正前后的结论差异</h2><table>
+<thead>
+<tr>
+<th>项</th>
+<th>一开始</th>
+<th>修正后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>pgvector 无过滤召回</td>
+<td>0.000（查询与标准答案错位）</td>
+<td>正常对齐，ef&#x3D;40 时 0.792</td>
+</tr>
+<tr>
+<td>pgvector 过滤 <code>cat&lt;5</code> &#x2F; <code>cat&lt;10</code></td>
+<td>返回 0 行</td>
+<td>开迭代扫描后返回满 10 行</td>
+</tr>
+<tr>
+<td>Qdrant 索引状态</td>
+<td><code>indexed_vectors_count = 0</code>，实为全量扫描</td>
+<td>调低阈值后接近 <code>points_count</code></td>
+</tr>
+<tr>
+<td>延迟（宿主机测）</td>
+<td>各档恒定 48 ms</td>
+<td>用服务端时间，p50 1.9～3.2 ms</td>
+</tr>
+<tr>
+<td>Docker 建 HNSW 索引</td>
+<td><code>/dev/shm</code> 不足报错</td>
+<td>加 <code>shm_size: 256m</code> 后成功</td>
+</tr>
+</tbody></table>
+<h2 id="六、哪些结论不能外推"><a href="#六、哪些结论不能外推" class="headerlink" title="六、哪些结论不能外推"></a>六、哪些结论不能外推</h2><ol>
+<li><strong>5 万条合成数据、单线程、无并发</strong>。这是趋势性实测，不能外推到 300 万条的生产 SLA；并发吞吐完全没测。</li>
+<li><strong>ES 和 Milvus 本批没跑</strong>，ES 方案的推荐是基于”团队已有 ES、一套系统出三个信号”的工程判断，不是性能实测结论。</li>
+<li><strong>两边索引口径不完全相同</strong>：Qdrant 多段合并抬高召回，不能把 0.995 与 0.792 当成严格同源的 A&#x2F;B。</li>
+<li><strong>版本未记录</strong>：素材没有写当时 pgvector &#x2F; Qdrant 的具体版本；0.5.0 起有 HNSW、0.8.0 起有迭代扫描是核查确认的机制边界，实测所用版本待核实。</li>
+<li><strong>评测纪律</strong>：灌库后等索引追上（坑 6）、结果带查询编号（坑 5）、延迟用服务端口径（坑 4）、过滤场景单独看空返回比例（坑 3）——这四条比调参更能避免”测错了还以为是库的问题”。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“召回高就说明库选对了”</strong> —— Qdrant 分 8 段各建图再合并，天然抬高召回；先确认口径一致再比较。</li>
+<li><strong>“过滤越严格召回越高”</strong> —— 1% 过滤两边都是 1.0，是因为都转成精确计算；危险在 5%～10% 这个”优化器不改走 B 树、HNSW 候选又命不中”的区间。</li>
+<li><strong>“写入成功就能开始评测”</strong> —— Qdrant <code>wait=true</code> 返回时可能还在小段全量扫描，测出来的是精确搜索效果（坑 6）。</li>
+<li><strong>“召回 0.000 一定是索引坏了”</strong> —— 先查评测代码是否按位置错位对齐；我这次就是自己测错了（坑 5）。</li>
+<li><strong>“过滤返回空就调大 <code>ef_search</code>“</strong> —— 实测从 40 调到 400 只从 0 行变成 1 行；正解是迭代扫描、分区或部分索引。</li>
+<li><strong>“HNSW 参数照默认抄”</strong> —— pgvector 默认 <code>m=16</code> &#x2F; <code>ef_construction=64</code> &#x2F; <code>ef_search=40</code>，且 <code>ef_construction ≥ 2×m</code>；Qdrant 默认 <code>m=16</code> &#x2F; <code>ef_construct=100</code>，建图阈值默认值两个来源不一致（待核实）。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>【实测：5 万条合成向量、384 维、单线程】<code>ef=40</code> 时 Qdrant 召回@10 为 0.995、pgvector 为 0.792，但 Qdrant 多段合并抬高召回，<strong>不是同口径对比</strong>；pgvector 要把 <code>ef_search</code> 调到 200 才到 0.96。</li>
+<li>先确认索引真的在用：pgvector 看 <code>EXPLAIN</code> 是否走 HNSW，Qdrant 看 <code>indexed_vectors_count / points_count</code>；延迟用服务端耗时，别被跨网络固定开销骗了。</li>
+<li>pgvector 带 <code>WHERE</code> 可能在 5%～10% 过滤比例下静默返回 0 行——0.8+ 开 <code>hnsw.iterative_scan</code> 并设 <code>max_scan_tuples</code>，或分区&#x2F;部分索引，并监控返回行数不足的比例。</li>
+<li>我一开始测错了两处：查询与标准答案错位导致召回 0.000、写入完成就开测；评测结果必须带查询编号，并等索引追上后再评。</li>
+<li>选型按自己的数据说话：ES 优先评估混合检索，pgvector 用于事务一致的中等规模场景，Qdrant&#x2F;Milvus 是规模或过滤复杂度升级后的选项；300 万条的数字是外推，未实测。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/%E5%90%91%E9%87%8F%E6%95%B0%E6%8D%AE%E5%BA%93/" rel="tag"># 向量数据库</a>
+              <a href="/tags/Qdrant/" rel="tag"># Qdrant</a>
+              <a href="/tags/pgvector/" rel="tag"># pgvector</a>
+              <a href="/tags/HNSW/" rel="tag"># HNSW</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%B7%AE%E8%AF%84%E5%88%B0%E8%AF%84%E6%B5%8B%E9%97%AD%E7%8E%AF/" rel="prev" title="从一条差评到评测用例：闭环里最容易踩的六个坑">
+                  <i class="fa fa-angle-left"></i> 从一条差评到评测用例：闭环里最容易踩的六个坑
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E6%A3%80%E7%B4%A2%E8%BF%87%E6%BB%A4%E8%B6%8A%E6%9D%83/" rel="next" title="顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法">
+                  顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

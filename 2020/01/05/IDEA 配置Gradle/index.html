@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走[toc] IDEA 自带的 Gradle 编译慢、项目又锁死了某个 Gradle 版本——这时候，让 IDEA 改用你自己的本地 Gradle，往往是最省事的解法。但「本地装一份」并不是唯一答案，先花半分钟判断你到底需不需要它。 三步搞定：解压 → 配 PATH → 在 IDEA 里指定 Specified location。文末附验">
+<meta property="og:type" content="article">
+<meta property="og:title" content="告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走">
+<meta property="og:url" content="https://chaasuc.github.io/2020/01/05/IDEA%20%E9%85%8D%E7%BD%AEGradle/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走[toc] IDEA 自带的 Gradle 编译慢、项目又锁死了某个 Gradle 版本——这时候，让 IDEA 改用你自己的本地 Gradle，往往是最省事的解法。但「本地装一份」并不是唯一答案，先花半分钟判断你到底需不需要它。 三步搞定：解压 → 配 PATH → 在 IDEA 里指定 Specified location。文末附验">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210322161606954.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210322172320885.png">
+<meta property="article:published_time" content="2020-01-05T08:02:06.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="IDEA">
+<meta property="article:tag" content="Gradle">
+<meta property="article:tag" content="Windows">
+<meta property="article:tag" content="构建工具">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210322161606954.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2020/01/05/IDEA%20%E9%85%8D%E7%BD%AEGradle/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2020/01/05/IDEA%20%E9%85%8D%E7%BD%AEGradle/","path":"2020/01/05/IDEA 配置Gradle/","title":"告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%91%8A%E5%88%AB-IDEA-%E8%87%AA%E5%B8%A6-Gradle-%E5%8D%A1%E9%A1%BF%EF%BC%9A%E6%9C%AC%E5%9C%B0%E5%AE%89%E8%A3%85%E4%B8%8E%E9%85%8D%E7%BD%AE%E4%B8%89%E6%AD%A5%E8%B5%B0"><span class="nav-number">1.</span> <span class="nav-text">告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%85%88%E5%88%A4%E6%96%AD%EF%BC%9A%E4%BD%A0%E7%9C%9F%E7%9A%84%E9%9C%80%E8%A6%81%E6%9C%AC%E5%9C%B0-Gradle-%E5%90%97%EF%BC%9F"><span class="nav-number">1.1.</span> <span class="nav-text">一、先判断：你真的需要本地 Gradle 吗？</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85%E5%8C%85"><span class="nav-number">1.2.</span> <span class="nav-text">二、下载安装包</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E9%85%8D%E7%BD%AE-Windows-10-%E7%8E%AF%E5%A2%83%E5%8F%98%E9%87%8F"><span class="nav-number">1.3.</span> <span class="nav-text">三、配置 Windows 10 环境变量</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%9C%A8-IDEA-%E4%B8%AD%E9%85%8D%E7%BD%AE-Gradle"><span class="nav-number">1.4.</span> <span class="nav-text">四、在 IDEA 中配置 Gradle</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E9%AA%8C%E8%AF%81%E9%85%8D%E7%BD%AE"><span class="nav-number">1.5.</span> <span class="nav-text">五、验证配置</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2020/01/05/IDEA%20%E9%85%8D%E7%BD%AEGradle/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2020-01-05 16:02:06" itemprop="dateCreated datePublished" datetime="2020-01-05T16:02:06+08:00">2020-01-05</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%BC%96%E7%A8%8B%E5%B7%A5%E5%85%B7/" itemprop="url" rel="index"><span itemprop="name">编程工具</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>3 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="告别-IDEA-自带-Gradle-卡顿：本地安装与配置三步走"><a href="#告别-IDEA-自带-Gradle-卡顿：本地安装与配置三步走" class="headerlink" title="告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走"></a>告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走</h1><p>[toc]</p>
+<p>IDEA 自带的 Gradle 编译慢、项目又锁死了某个 Gradle 版本——这时候，让 IDEA 改用你自己的本地 Gradle，往往是最省事的解法。但「本地装一份」并不是唯一答案，先花半分钟判断你到底需不需要它。</p>
+<p><strong>三步搞定</strong>：解压 → 配 <code>PATH</code> → 在 IDEA 里指定 <code>Specified location</code>。文末附验证方法，配完就能自证成功。</p>
+<span id="more"></span>
+
+<h2 id="一、先判断：你真的需要本地-Gradle-吗？"><a href="#一、先判断：你真的需要本地-Gradle-吗？" class="headerlink" title="一、先判断：你真的需要本地 Gradle 吗？"></a>一、先判断：你真的需要本地 Gradle 吗？</h2><p>Gradle 有三种常见来源，差别在于「版本由谁决定」：</p>
+<table>
+<thead>
+<tr>
+<th>来源</th>
+<th>版本由谁决定</th>
+<th>团队是否一致</th>
+<th>离线可用性</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>本地安装</td>
+<td>你自己（全局统一）</td>
+<td>否，需口头约定</td>
+<td>强，装好即用</td>
+<td>多项目共用同一版本、网络受限</td>
+</tr>
+<tr>
+<td>Gradle Wrapper</td>
+<td>项目内 <code>gradle-wrapper.properties</code></td>
+<td>是，随仓库提交</td>
+<td>首次下载后可缓存</td>
+<td>团队协作、CI，官方推荐</td>
+</tr>
+<tr>
+<td>IDEA 自带 distribution</td>
+<td>IDEA 版本</td>
+<td>否</td>
+<td>取决于是否已缓存</td>
+<td>快速原型、临时验证</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>结论：<strong>团队协作优先用 Wrapper</strong>；只有当你需要在多台项目间统一版本、或长期离线工作时，本地安装才有明显收益。本文面向后一种情况。</p>
+</blockquote>
+<pre><code class="highlight mermaid">flowchart TD
+    A[需要 Gradle] --&gt; B&#123;团队要求锁定版本?&#125;
+    B --&gt;|是| C[Gradle Wrapper]
+    B --&gt;|否| D&#123;需要离线构建?&#125;
+    D --&gt;|是| E[本地安装 Gradle]
+    D --&gt;|否| F&#123;快速原型图省事?&#125;
+    F --&gt;|是| G[IDEA 自带 distribution]
+    F --&gt;|否| E</code></pre>
+
+<h2 id="二、下载安装包"><a href="#二、下载安装包" class="headerlink" title="二、下载安装包"></a>二、下载安装包</h2><ul>
+<li>下载地址：<a target="_blank" rel="noopener" href="https://gradle.org/releases/">Gradle Releases</a></li>
+<li>截至 2026-11，主线已是 <strong>Gradle 8.x &#x2F; 9.x</strong>；本文示例以 <code>D:/Gradle8.10</code> 为例（具体推荐小版本<strong>待核实</strong>）。旧教程中的 6.5.1 属于 2020 年的版本，照抄容易与项目 wrapper 不匹配。</li>
+<li>解压到磁盘目录，例如 <code>D:/Gradle8.10</code>。路径建议<strong>不要带中文和空格</strong>，且记住这个目录，后面 IDEA 配置要用。</li>
+<li><strong>JDK 兼容提醒</strong>：Gradle 版本需与项目 <code>gradle-wrapper.properties</code> 中声明的版本、以及本机 JDK 版本匹配。Gradle 9.x 对 JDK 有更高要求，最低 JDK 版本<strong>待核实</strong>，请以官方兼容性矩阵为准。</li>
+</ul>
+<h2 id="三、配置-Windows-10-环境变量"><a href="#三、配置-Windows-10-环境变量" class="headerlink" title="三、配置 Windows 10 环境变量"></a>三、配置 Windows 10 环境变量</h2><ul>
+<li><p>操作路径：<code>此电脑</code> &gt; 右键 <code>属性</code> &gt; <code>高级系统设置</code> &gt; <code>高级</code> &gt; <code>环境变量</code> &gt; <code>系统变量</code> &gt; 在 <code>Path</code> 中添加 Gradle 的 <code>bin</code> 目录，例如 <code>D:/Gradle8.10/bin</code>。</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210322161606954.png" alt="配置 Gradle bin 到系统 Path"></p>
+</li>
+<li><p><code>PATH</code> 只负责让命令行找到 <code>gradle</code> 命令；另一个常见变量 <code>GRADLE_USER_HOME</code> 决定依赖缓存与全局配置（如 <code>gradle.properties</code>）放在哪里，二者用途不同，不要混淆。</p>
+</li>
+</ul>
+<h2 id="四、在-IDEA-中配置-Gradle"><a href="#四、在-IDEA-中配置-Gradle" class="headerlink" title="四、在 IDEA 中配置 Gradle"></a>四、在 IDEA 中配置 Gradle</h2><ul>
+<li><p>菜单路径：<code>File</code> &gt; <code>Settings</code> &gt; <code>Build, Execution, Deployment</code> &gt; <code>Build Tools</code> &gt; <code>Gradle</code>。</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210322172320885.png" alt="IDEA 中配置 Gradle"></p>
+</li>
+</ul>
+<p>按设置的作用层级，分两类理解：</p>
+<p><strong>1）全局设置</strong>（<code>File</code> &gt; <code>Settings</code> &gt; <code>Build, Execution, Deployment</code> &gt; <code>Build Tools</code> &gt; <code>Gradle</code>）</p>
+<ul>
+<li><code>Gradle user home</code>：Gradle 用户目录，用于存放依赖 jar 包仓库与全局配置，可在此统一设置。</li>
+<li><code>Use Gradle from</code>：选 <code>Specified location</code>，右侧填入第二节解压的安装目录（如 <code>D:/Gradle8.10</code>）。选 <code>Wrapper</code> 则使用项目自带的 wrapper。</li>
+</ul>
+<p><strong>2）项目级设置</strong></p>
+<ul>
+<li><code>Build and run using</code> 与 <code>Run tests using</code>：决定是否把编译与测试的委托权交给 IntelliJ IDEA。</li>
+<li>在多数项目上，委托给 IntelliJ IDEA 编译通常更快；但若你的项目依赖 Gradle 插件定制了构建流程（如注解处理器、自定义 task 编排），则应保持委托给 Gradle，避免 IDE 编译与 Gradle 编译行为不一致。</li>
+<li>这些项目级选项在 IDEA 2024&#x2F;2025 中位于 <code>Gradle</code> 工具窗口的设置入口或项目相关配置中，具体菜单位置<strong>待核实</strong>；老版本教程所说的「全局 <code>Settings</code> 只有 <code>Gradle user home</code>，其余项只在项目设置里显示」是基于 2020 年前后的界面，现已不再完全适用。</li>
+</ul>
+<h2 id="五、验证配置"><a href="#五、验证配置" class="headerlink" title="五、验证配置"></a>五、验证配置</h2><p>配置完别急着关窗口，按两步自证：</p>
+<ol>
+<li><strong>命令行验证</strong>：新开一个终端窗口（让 <code>PATH</code> 生效），执行 <code>gradle -v</code>，确认输出的版本与解压目录一致，同时能看到 JVM 版本。</li>
+<li><strong>IDEA 内验证</strong>：打开右侧 <code>Gradle</code> 工具窗口并刷新，观察它使用的 Gradle 版本是否为你指定的版本，以及 <code>Gradle user home</code> 路径是否符合预期。</li>
+</ol>
+<p>完整闭环如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[下载 Gradle 发行包] --&gt; B[解压到本地目录]
+    B --&gt; C[将 bin 目录加入系统 PATH]
+    C --&gt; D[IDEA Settings 中 Use Gradle from 设为 Specified location]
+    D --&gt; E[gradle -v 检查版本]
+    E --&gt; F&#123;版本符合预期?&#125;
+    F --&gt;|否| D
+    F --&gt;|是| G[配置完成]</code></pre>
+
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li><strong>误区：本地装了 Gradle，项目就一定能用。</strong> 澄清：版本必须与 <code>gradle-wrapper.properties</code> 和 JDK 兼容；Gradle 9.x 的最低 JDK 要求<strong>待核实</strong>。</li>
+<li><strong>误区：把编译委托给 IDEA 总是更快。</strong> 澄清：多数项目如此，但依赖 Gradle 插件定制流程的项目应保持委托给 Gradle。</li>
+<li><strong>误区：<code>PATH</code> 和 <code>GRADLE_USER_HOME</code> 是一回事。</strong> 澄清：<code>PATH</code> 决定命令能否找到，<code>GRADLE_USER_HOME</code> 决定依赖缓存与全局配置的位置。</li>
+<li><strong>误区：全局 <code>Settings</code> 里能设所有选项。</strong> 澄清：<code>Gradle user home</code>、<code>Use Gradle from</code> 属全局层级，<code>Build and run using</code> 等项目级选项的入口随 IDEA 版本变化，<strong>待核实</strong>。</li>
+<li><strong>误区：Gradle 版本越新越好。</strong> 澄清：老构建脚本可能用到 Gradle 9 已移除的特性导致报错，具体移除项<strong>待核实</strong>；升级前先看项目 wrapper 与插件兼容性。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li><strong>先判断来源</strong>：团队协作用 Wrapper，多项目统一版本或离线场景才用本地安装。</li>
+<li><strong>三步配置</strong>：解压到无中文路径 → 把 <code>bin</code> 目录加入系统 <code>PATH</code> → 在 IDEA 的 <code>Gradle</code> 设置里选 <code>Specified location</code>。</li>
+<li><strong>编译委托</strong>：多数项目委托给 IDEA 更快，依赖 Gradle 插件定制流程时保持委托给 Gradle。</li>
+<li><strong>版本匹配</strong>：截至 2026-11 主线是 Gradle 8.x &#x2F; 9.x，需与 wrapper 和 JDK 匹配，最低 JDK 要求<strong>待核实</strong>。</li>
+<li><strong>验证收尾</strong>：<code>gradle -v</code> 看版本，IDEA 的 <code>Gradle</code> 工具窗口确认版本与 <code>Gradle user home</code> 路径。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/IDEA/" rel="tag"># IDEA</a>
+              <a href="/tags/Gradle/" rel="tag"># Gradle</a>
+              <a href="/tags/Windows/" rel="tag"># Windows</a>
+              <a href="/tags/%E6%9E%84%E5%BB%BA%E5%B7%A5%E5%85%B7/" rel="tag"># 构建工具</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/10/15/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%A4%E7%A7%8D%E5%9E%83%E5%9C%BE%E5%9B%9E%E6%94%B6%E7%AE%97%E6%B3%95/" rel="prev" title="两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析">
+                  <i class="fa fa-angle-left"></i> 两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2020/02/29/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8/" rel="next" title="一个类到底由谁加载？双亲委派机制的三次&quot;打破&quot;与一次致命 demo 反转">
+                  一个类到底由谁加载？双亲委派机制的三次"打破"与一次致命 demo 反转 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

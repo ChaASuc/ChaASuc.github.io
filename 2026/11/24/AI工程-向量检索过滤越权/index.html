@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法做多租户知识库时，一个很自然的写法是：用 knn 查向量，再在顶层 query.bool.filter 里加上 tenant_id。看起来”检索 + 过滤”都齐了，实际上这个 filter 管不到 kNN 的候选集——kNN 分支照样把全库的近邻取回来，两路按”或”合并，结果里会出现别人的数据。本文用一次 2 万条规模的">
+<meta property="og:type" content="article">
+<meta property="og:title" content="顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E6%A3%80%E7%B4%A2%E8%BF%87%E6%BB%A4%E8%B6%8A%E6%9D%83/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法做多租户知识库时，一个很自然的写法是：用 knn 查向量，再在顶层 query.bool.filter 里加上 tenant_id。看起来”检索 + 过滤”都齐了，实际上这个 filter 管不到 kNN 的候选集——kNN 分支照样把全库的近邻取回来，两路按”或”合并，结果里会出现别人的数据。本文用一次 2 万条规模的">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="Elasticsearch">
+<meta property="article:tag" content="向量检索">
+<meta property="article:tag" content="kNN">
+<meta property="article:tag" content="权限隔离">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E6%A3%80%E7%B4%A2%E8%BF%87%E6%BB%A4%E8%B6%8A%E6%9D%83/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E6%A3%80%E7%B4%A2%E8%BF%87%E6%BB%A4%E8%B6%8A%E6%9D%83/","path":"2026/11/24/AI工程-向量检索过滤越权/","title":"顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E9%A1%B6%E5%B1%82-query-%E7%9A%84-filter-%E7%BA%A6%E6%9D%9F%E4%B8%8D%E5%88%B0-kNN%EF%BC%9A%E4%B8%80%E4%B8%AA%E4%BC%9A%E8%B6%8A%E6%9D%83%E6%B3%84%E9%9C%B2%E6%95%B0%E6%8D%AE%E7%9A%84%E5%86%99%E6%B3%95"><span class="nav-number">1.</span> <span class="nav-text">顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E8%BF%87%E6%BB%A4%E6%9D%A1%E4%BB%B6%E5%86%99%E4%BA%86%EF%BC%8C%E8%BF%94%E5%9B%9E%E7%9A%84%E5%85%A8%E6%98%AF%E4%B8%8D%E6%BB%A1%E8%B6%B3%E6%9D%A1%E4%BB%B6%E7%9A%84%E6%96%87%E6%A1%A3"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：过滤条件写了，返回的全是不满足条件的文档</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%A0%B9%E5%9B%A0%EF%BC%9Afilter-%E5%86%99%E5%9C%A8%E4%B8%89%E4%B8%AA%E4%BD%8D%E7%BD%AE%EF%BC%8C%E6%98%AF%E4%B8%89%E7%A7%8D%E5%AE%8C%E5%85%A8%E4%B8%8D%E5%90%8C%E7%9A%84%E8%AF%AD%E4%B9%89"><span class="nav-number">1.2.</span> <span class="nav-text">二、根因：filter 写在三个位置，是三种完全不同的语义</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%AD%A3%E7%A1%AE%E5%86%99%E6%B3%95%E4%B8%8E%E9%94%99%E8%AF%AF%E5%86%99%E6%B3%95"><span class="nav-number">1.3.</span> <span class="nav-text">三、正确写法与错误写法</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%94%99%E8%AF%AF%E5%86%99%E6%B3%95%EF%BC%9A%E8%BF%87%E6%BB%A4%E5%86%99%E5%9C%A8%E9%A1%B6%E5%B1%82-query%EF%BC%8CkNN-%E8%A3%B8%E5%A5%94"><span class="nav-number">1.3.1.</span> <span class="nav-text">错误写法：过滤写在顶层 query，kNN 裸奔</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%AD%A3%E7%A1%AE%E5%86%99%E6%B3%95%EF%BC%9A%E8%BF%87%E6%BB%A4%E5%86%99%E8%BF%9B-knn-filter"><span class="nav-number">1.3.2.</span> <span class="nav-text">正确写法：过滤写进 knn.filter</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%B7%B7%E5%90%88%E6%A3%80%E7%B4%A2%E5%9C%BA%E6%99%AF%EF%BC%9A%E4%B8%A4%E6%9D%A1%E5%88%86%E6%94%AF%E9%83%BD%E8%A6%81%E6%8B%A6%E4%BD%8F"><span class="nav-number">1.3.3.</span> <span class="nav-text">混合检索场景：两条分支都要拦住</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81k%E3%80%81num-candidates-%E4%B8%8E-filter-%E7%9A%84%E5%85%B3%E7%B3%BB"><span class="nav-number">1.4.</span> <span class="nav-text">四、k、num_candidates 与 filter 的关系</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%EF%BC%9A%E6%8A%8A%E6%9D%83%E9%99%90%E8%BE%B9%E7%95%8C%E5%86%99%E8%BF%9B%E6%A3%80%E7%B4%A2%E8%AF%B7%E6%B1%82%E6%9C%AC%E8%BA%AB"><span class="nav-number">1.5.</span> <span class="nav-text">五、防复发：把权限边界写进检索请求本身</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E6%A3%80%E7%B4%A2%E8%BF%87%E6%BB%A4%E8%B6%8A%E6%9D%83/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="顶层-query-的-filter-约束不到-kNN：一个会越权泄露数据的写法"><a href="#顶层-query-的-filter-约束不到-kNN：一个会越权泄露数据的写法" class="headerlink" title="顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法"></a>顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法</h1><p>做多租户知识库时，一个很自然的写法是：用 <code>knn</code> 查向量，再在顶层 <code>query.bool.filter</code> 里加上 <code>tenant_id</code>。看起来”检索 + 过滤”都齐了，实际上这个 filter 管不到 kNN 的候选集——kNN 分支照样把全库的近邻取回来，两路按”或”合并，结果里会出现别人的数据。本文用一次 2 万条规模的实测把三种 filter 位置的结果摆在一起，并给出经过官方文档核对的正确写法：**权限、租户类过滤必须写进 <code>knn.filter</code>**。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：过滤条件写了，返回的全是不满足条件的文档"><a href="#一、现象：过滤条件写了，返回的全是不满足条件的文档" class="headerlink" title="一、现象：过滤条件写了，返回的全是不满足条件的文档"></a>一、现象：过滤条件写了，返回的全是不满足条件的文档</h2><p>先说实测里最刺眼的一组结果。过滤条件分别写在 <code>knn.filter</code>（预过滤）和 <code>post_filter</code>（kNN 取完 top-k 再过滤）里，同一批查询、同一份数据：</p>
+<table>
+<thead>
+<tr>
+<th>过滤比例</th>
+<th><code>knn.filter</code></th>
+<th><code>post_filter</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1%（<code>category=7</code>）</td>
+<td>召回 1.0，返回 10 条，p50 49 ms</td>
+<td>召回 <strong>0.03</strong>，平均只返回 <strong>0.3</strong> 条</td>
+</tr>
+<tr>
+<td>10%（<code>bucket=3</code>）</td>
+<td>召回 1.0，返回 10 条，p50 119.5 ms、p95 411 ms</td>
+<td>召回 <strong>0.093</strong>，平均返回 <strong>0.93</strong> 条</td>
+</tr>
+</tbody></table>
+<p>更危险的是第三种写法。把过滤放到<strong>顶层 <code>query</code></strong> 里，和 <code>knn</code> 并列：</p>
+<blockquote>
+<p>实测请求：<code>knn</code> + <code>query.bool.filter: &#123;term: &#123;category: 7&#125;&#125;</code>。返回的 10 条<strong>全部不满足</strong>过滤条件（<code>category</code> 是 65、82、68 等），<code>total</code> &#x3D; 193——正好是 183 条过滤命中文档加 10 条 kNN 结果。</p>
+</blockquote>
+<p>严重的地方在于：<strong>请求里声明了过滤，响应里却带着不该返回的文档</strong>。拿这种写法做租户或权限隔离，会把别人的数据直接返回给调用方。</p>
+<p><strong>数字性质声明</strong>：以上均为<strong>本机【实测】</strong>——WSL2 + Docker，Elasticsearch <strong>8.15.0</strong> 单节点，容器内存上限 1 GiB、堆 512 MB，免费 basic 许可；数据是脚本生成的 2 万篇文档、384 维合成向量（100 个簇、每簇约 200 篇；生成时有抖动，<code>category=7</code> 实测命中 183 篇、<code>bucket=3</code> 命中 1991 篇，后文总数按实测命中数计），<code>category</code> 约 1%、<code>bucket</code> 约 10%，200 个查询、单线程，延迟取响应里的 <code>took</code>（服务端毫秒）。这是<strong>小规模合成数据</strong>，不是生产压测，结论不外推生产 SLA。<code>post_filter</code> 那组的延迟数字素材未记录，此处不补。</p>
+<p><strong>一条必须保留的自我更正</strong>：这组召回 1.0 <strong>不是</strong> HNSW”边搜边过滤”的功劳。过滤字段（<code>category = 簇号 % 100</code>、<code>bucket = 簇号 % 10</code>）与向量簇完全相关，<code>profile</code> 显示 1% 过滤时每个查询的向量计算次数恒为 183、10% 过滤时中位数 1991，<strong>正好等于过滤命中数</strong>——Lucene 在过滤集合较小时回退成了对过滤结果的精确搜索。过滤集合较大、真正走近似搜索时召回会低于 1.0，需要另测。同理，10% 过滤的 p95 411 ms 主要归因于这种回退叠加环境干扰，审查时复测 p50 约 15 ms；首轮”浮点 <code>hnsw</code> 比 <code>int8_hnsw</code> 慢 7–10 倍”的结论后来没有复现，本文<strong>不采用任何延迟倍率结论</strong>。</p>
+<h2 id="二、根因：filter-写在三个位置，是三种完全不同的语义"><a href="#二、根因：filter-写在三个位置，是三种完全不同的语义" class="headerlink" title="二、根因：filter 写在三个位置，是三种完全不同的语义"></a>二、根因：filter 写在三个位置，是三种完全不同的语义</h2><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;向量检索请求&quot;] --&gt; B&#123;&quot;过滤条件写在哪？&quot;&#125;
+    B --&gt;|&quot;knn 对象内部&quot;| C[&quot;knn.filter：预过滤&quot;]
+    B --&gt;|&quot;顶层 query 的 bool.filter&quot;| D[&quot;与 knn 取并集、分数相加&quot;]
+    B --&gt;|&quot;post_filter / query 树内其它 filter&quot;| E[&quot;后过滤：先取 k 再筛&quot;]
+    C --&gt; C1[&quot;ANN 搜索期间就应用&lt;br/&gt;约束候选集&quot;]
+    C1 --&gt; C2[&quot;返回满足条件的 k 条&quot;]
+    D --&gt; D1[&quot;kNN 分支完全不受约束&lt;br/&gt;候选里可能出现别的租户&quot;]
+    D1 --&gt; D2[&quot;实测：返回 10 条全部不满足条件&quot;]
+    E --&gt; E1[&quot;k 条里再过滤&lt;br/&gt;结果不足 k 条&quot;]
+    classDef ok fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+    classDef danger fill:#ffebee,stroke:#c62828,color:#b71c1c;
+    classDef warn fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+    class C,C1,C2 ok;
+    class D,D1,D2 danger;
+    class E,E1 warn;</code></pre>
+
+<p>联网核对官方文档（Elasticsearch 8.15）后的准确表述是：</p>
+<ul>
+<li><strong><code>knn.filter</code> 是预过滤器</strong>：官方参数说明写的是”此过滤器是一个<strong>预过滤器</strong>，意味着它在近似 kNN 搜索<strong>期间</strong>应用，以确保返回 <code>num_candidates</code> 个匹配文档”。过滤条件参与候选集的形成，返回的是”在满足过滤条件的文档里最近的 k 个”。</li>
+<li><strong>除索引别名过滤器与 DLS（文档级安全）外，查询 DSL 树里的其他过滤器都是后过滤器</strong>：官方文档明确写道”在查询 DSL 树中找到的所有其他过滤器都作为后过滤器应用”，但同一段紧接着补充”索引别名自带的过滤器也算预过滤”（<em>Also filters from aliases are applied as pre-filters</em>），Elastic Labs 也指出 DLS（文档级安全）同样作为预过滤作用。所以 <code>post_filter</code> 和套在 <code>knn</code> 外面的 <code>bool.filter</code> 都是”先取 k 个，再筛掉不合格的”，不会拿更远但合格的文档来补齐。</li>
+<li><strong>顶层 <code>query</code> 与顶层 <code>knn</code> 是”或”的关系</strong>：Elastic 官方讨论里的原话是”doing a filter outside KNN is an OR combination. Either docs match the filter, or KNN or both”。同时命中两路的文档，最终 <code>_score</code> 是两路各自乘过 <code>boost</code> 后的分数之和。这正是 <code>total=193</code> 的来源：183 条来自过滤分支，10 条来自 kNN 分支，后者根本没被过滤。</li>
+</ul>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant C as 客户端
+    participant ES as Elasticsearch
+    participant H as HNSW 图
+    C-&gt;&gt;ES: knn + 顶层 query.bool.filter
+    ES-&gt;&gt;H: 按查询向量搜 top-k，不知过滤条件
+    H--&gt;&gt;ES: k 个近邻（可能含其它租户）
+    ES-&gt;&gt;ES: 顶层 query 与 knn 按 OR 合并、分数相加
+    Note over ES: 顶层 filter 只约束 query 分支，约束不到 kNN 结果
+    ES--&gt;&gt;C: 返回 10 条，category=65/82/68</code></pre>
+
+<p><strong>顶层 <code>query</code> 里的 filter 是给词法分支用的，不是给向量分支用的。</strong>它看着像”全局条件”，实际在 kNN 这条路上一步都没拦。</p>
+<h2 id="三、正确写法与错误写法"><a href="#三、正确写法与错误写法" class="headerlink" title="三、正确写法与错误写法"></a>三、正确写法与错误写法</h2><h3 id="错误写法：过滤写在顶层-query，kNN-裸奔"><a href="#错误写法：过滤写在顶层-query，kNN-裸奔" class="headerlink" title="错误写法：过滤写在顶层 query，kNN 裸奔"></a>错误写法：过滤写在顶层 <code>query</code>，kNN 裸奔</h3><figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line">POST /docs/_search</span><br><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;size&quot;</span><span class="punctuation">:</span> <span class="number">10</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;query&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;bool&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">      <span class="attr">&quot;filter&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span></span><br><span class="line">        <span class="punctuation">&#123;</span> <span class="attr">&quot;term&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;tenant_id&quot;</span><span class="punctuation">:</span> <span class="string">&quot;tenant-a&quot;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span></span><br><span class="line">      <span class="punctuation">]</span></span><br><span class="line">    <span class="punctuation">&#125;</span></span><br><span class="line">  <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;knn&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;field&quot;</span><span class="punctuation">:</span> <span class="string">&quot;embedding&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;query_vector&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="number">0.12</span><span class="punctuation">,</span> <span class="number">-0.31</span><span class="punctuation">,</span> <span class="number">0.08</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;k&quot;</span><span class="punctuation">:</span> <span class="number">10</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;num_candidates&quot;</span><span class="punctuation">:</span> <span class="number">100</span></span><br><span class="line">  <span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>这就是实测里越权的写法：<code>bool.filter</code> 只影响它自己那条分支，kNN 分支返回的全库近邻原样进入结果。</p>
+<h3 id="正确写法：过滤写进-knn-filter"><a href="#正确写法：过滤写进-knn-filter" class="headerlink" title="正确写法：过滤写进 knn.filter"></a>正确写法：过滤写进 <code>knn.filter</code></h3><figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">POST /docs/_search</span><br><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;size&quot;</span><span class="punctuation">:</span> <span class="number">10</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;knn&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;field&quot;</span><span class="punctuation">:</span> <span class="string">&quot;embedding&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;query_vector&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="number">0.12</span><span class="punctuation">,</span> <span class="number">-0.31</span><span class="punctuation">,</span> <span class="number">0.08</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;k&quot;</span><span class="punctuation">:</span> <span class="number">10</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;num_candidates&quot;</span><span class="punctuation">:</span> <span class="number">100</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;filter&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span></span><br><span class="line">      <span class="punctuation">&#123;</span> <span class="attr">&quot;term&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;tenant_id&quot;</span><span class="punctuation">:</span> <span class="string">&quot;tenant-a&quot;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span></span><br><span class="line">    <span class="punctuation">]</span></span><br><span class="line">  <span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p><code>filter</code> 既接受单个查询对象，也接受查询列表。它会在近似搜索过程中约束候选集，因此拿它做租户、权限、语言、时间范围这类”必须满足”的条件才安全。</p>
+<h3 id="混合检索场景：两条分支都要拦住"><a href="#混合检索场景：两条分支都要拦住" class="headerlink" title="混合检索场景：两条分支都要拦住"></a>混合检索场景：两条分支都要拦住</h3><p>关键词 + 向量混合检索时，<code>knn</code> 变成 <code>query</code> 树里的一个子句，而不是顶层选项。此时建议两层都写：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br></pre></td><td class="code"><pre><span class="line">POST /docs/_search</span><br><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;size&quot;</span><span class="punctuation">:</span> <span class="number">10</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;query&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;bool&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">      <span class="attr">&quot;filter&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span></span><br><span class="line">        <span class="punctuation">&#123;</span> <span class="attr">&quot;term&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;tenant_id&quot;</span><span class="punctuation">:</span> <span class="string">&quot;tenant-a&quot;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span></span><br><span class="line">      <span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">      <span class="attr">&quot;should&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span></span><br><span class="line">        <span class="punctuation">&#123;</span> <span class="attr">&quot;match&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;title&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;query&quot;</span><span class="punctuation">:</span> <span class="string">&quot;订单 退款&quot;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">        <span class="punctuation">&#123;</span></span><br><span class="line">          <span class="attr">&quot;knn&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">            <span class="attr">&quot;field&quot;</span><span class="punctuation">:</span> <span class="string">&quot;embedding&quot;</span><span class="punctuation">,</span></span><br><span class="line">            <span class="attr">&quot;query_vector&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="number">0.12</span><span class="punctuation">,</span> <span class="number">-0.31</span><span class="punctuation">,</span> <span class="number">0.08</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">            <span class="attr">&quot;k&quot;</span><span class="punctuation">:</span> <span class="number">10</span><span class="punctuation">,</span></span><br><span class="line">            <span class="attr">&quot;num_candidates&quot;</span><span class="punctuation">:</span> <span class="number">100</span><span class="punctuation">,</span></span><br><span class="line">            <span class="attr">&quot;filter&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span></span><br><span class="line">              <span class="punctuation">&#123;</span> <span class="attr">&quot;term&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span> <span class="attr">&quot;tenant_id&quot;</span><span class="punctuation">:</span> <span class="string">&quot;tenant-a&quot;</span> <span class="punctuation">&#125;</span> <span class="punctuation">&#125;</span></span><br><span class="line">            <span class="punctuation">]</span></span><br><span class="line">          <span class="punctuation">&#125;</span></span><br><span class="line">        <span class="punctuation">&#125;</span></span><br><span class="line">      <span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">      <span class="attr">&quot;minimum_should_match&quot;</span><span class="punctuation">:</span> <span class="number">1</span></span><br><span class="line">    <span class="punctuation">&#125;</span></span><br><span class="line">  <span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>外层 <code>bool.filter</code> 管住词法分支（并给 kNN 结果加一道后置兜底），<code>knn</code> 内部的 <code>filter</code> 才是真正约束向量候选集的预过滤。<strong>注意区分两套位置</strong>：顶层 <code>knn</code> 选项 + 顶层 <code>query</code> 会走 OR 语义；<code>knn</code> 作为 <code>query</code> 内的子句时，才可以用 <code>bool</code> 把两条分支组织起来。这段混合写法是依据官方文档语义给出的建议写法，本批只实测了顶层写法，混合场景的逐条召回未单独测，<strong>待核实</strong>。</p>
+<h2 id="四、k、num-candidates-与-filter-的关系"><a href="#四、k、num-candidates-与-filter-的关系" class="headerlink" title="四、k、num_candidates 与 filter 的关系"></a>四、<code>k</code>、<code>num_candidates</code> 与 filter 的关系</h2><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>官方定义（8.15 文档核对）</th>
+<th>本批实测现象</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>k</code></td>
+<td><strong>每个分片</strong>返回的最近邻数量，协调节点再合并出全局 top k；必须 **≤ <code>num_candidates</code>**；默认等于搜索请求的 <code>size</code></td>
+<td>只传 <code>k</code> 时实测能正常返回 10 条</td>
+</tr>
+<tr>
+<td><code>num_candidates</code></td>
+<td>近似搜索时<strong>每个分片</strong>考虑的候选数，<strong>不能超过 10000</strong>；设了 <code>k</code> 时默认 <code>1.5 × k</code></td>
+<td>浮点 <code>hnsw</code> 从 20 加到 200，召回@10 从 0.806 升到 1.000；计算量随之增加</td>
+</tr>
+<tr>
+<td><code>filter</code>（在 <code>knn</code> 内）</td>
+<td>预过滤，在 ANN 搜索期间应用，目标是返回 <code>num_candidates</code> 个<strong>匹配过滤条件</strong>的文档</td>
+<td>1% 与 10% 过滤下都返回满 10 条；过滤集合小时 Lucene 回退成精确搜索</td>
+</tr>
+<tr>
+<td>越界报错</td>
+<td><code>k &gt; num_candidates</code> → <code>[num_candidates] cannot be less than [k]</code>；<code>num_candidates &gt; 10000</code> → <code>[num_candidates] cannot exceed [10000]</code></td>
+<td>两条报错均实测命中</td>
+</tr>
+</tbody></table>
+<p>两个容易踩的细节：</p>
+<ol>
+<li><strong><code>k</code> 不是”最终返回条数”<strong>，而是每个分片交给合并阶段的近邻数，最终结果还受 <code>size</code> 限制；本批是单节点，多分片&#x2F;副本下的合并行为</strong>未实测</strong>，相关机制来自官方文档。</li>
+<li><strong>加大 <code>num_candidates</code> 提高的是”找到真正近邻”的概率</strong>，不能替代过滤。如果过滤条件在 <code>knn</code> 外面，候选集里本来就可能全是别租户的文档，把 <code>num_candidates</code> 调大只会让越权数据更多。</li>
+</ol>
+<h2 id="五、防复发：把权限边界写进检索请求本身"><a href="#五、防复发：把权限边界写进检索请求本身" class="headerlink" title="五、防复发：把权限边界写进检索请求本身"></a>五、防复发：把权限边界写进检索请求本身</h2><ol>
+<li>权限、租户、语言、时间范围等”必须满足”的条件，一律写进 <code>knn.filter</code>（或等价的预过滤位置），不要只放顶层 <code>query</code> &#x2F; <code>post_filter</code>。多租户隔离优先用 <code>knn.filter</code> + DLS（文档级安全）双重约束，别只靠请求里的 filter。</li>
+<li>加一条回归断言：用租户 A 的查询检索，返回文档的 <code>tenant_id</code> <strong>必须全部是 A</strong>。只比总数不够——本例 <code>total=193</code> 看着很正常，但 10 条命中全越权。</li>
+<li>带过滤的召回要用自己的评测集测，覆盖不同过滤比例。本批 1% &#x2F; 10% 的召回 1.0 来自精确回退，不能外推到 30% 或更宽的过滤集合。</li>
+<li>升级 ES 版本后重新核对过滤行为：更高版本出现了”自动后置过滤”优化——过滤仍然写在 <code>knn</code> 内部，由引擎估算选择性后决定是否改走后置 + 过量收集，官方博客称计划随 <strong>9.6</strong> 默认启用。请求写法与语义不变，但 <code>profile</code> 表现会不同，别把新的 profile 形态误判成 bug。本批 8.15 <strong>未验证</strong>该行为。</li>
+<li>分片数变化后重测：<code>k</code> 的分片语义来自官方文档，本批单节点，扩容或重分片后的召回与延迟需要重新测量。</li>
+</ol>
+<p><strong>待核实项</strong>：① “自动后置过滤”的实际默认版本、索引开关 <code>index.dense_vector.post_filter_selectivity_threshold</code> 在 8.15 是否可用（官方博客只说计划 9.6 默认启用，本批未验证）；② 多分片&#x2F;副本下带过滤 kNN 的召回与延迟；③ 过滤集合较大、真正走近似搜索时的召回（本批两个比例都回退成精确搜索）；④ 混合检索”外层 <code>bool.filter</code> + <code>knn.filter</code> 双写”的逐条召回未单独实测。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>误区 1</strong>：”顶层 <code>query</code> 里加了 filter，kNN 结果自然也会被过滤。”——错。顶层 <code>query</code> 与 <code>knn</code> 是按”或”合并、分数相加，顶层 filter 完全约束不到 kNN 分支。</li>
+<li><strong>误区 2</strong>：”<code>post_filter</code> 和 <code>knn.filter</code> 只是性能差异，结果一样。”——错。前者先取 k 个再筛，1% 过滤下实测平均只返回 0.3 条；后者返回满 10 条。</li>
+<li><strong>误区 3</strong>：”带过滤召回 1.0，说明 HNSW 边搜边过滤很强。”——本批是 Lucene 在小过滤集合上回退成精确搜索（<code>profile</code> 里向量计算次数等于过滤命中数），不能据此推断大过滤集合的表现。</li>
+<li><strong>误区 4</strong>：”<code>int8_hnsw</code> 比浮点 <code>hnsw</code> 快 7–10 倍。”——首轮结论已被同限制复测推翻，本文不引用任何延迟倍率数字。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>顶层 <code>query</code> 与 <code>knn</code> 是”并集 + 分数相加”：顶层 filter 管不到 kNN 候选集，用它做租户隔离会越权泄露。</li>
+<li>权限类过滤必须写进 <code>knn.filter</code>，它是预过滤，在近似搜索过程中约束候选集；<code>post_filter</code> 和 <code>query</code> 树内其他 filter（索引别名过滤器与 DLS 除外）都是先取 k 再筛的后过滤。</li>
+<li><code>k ≤ num_candidates ≤ 10000</code>；<code>num_candidates</code> 越大召回通常越高，但调大它不能替代过滤。</li>
+<li>本批 1% &#x2F; 10% 过滤的召回 1.0 来自 Lucene 精确回退，不是近似搜索的常态，不外推到更大过滤集合。</li>
+<li>所有数字来自 2 万条合成向量、单节点 ES 8.15 的实测&#x2F;复测，不是生产 SLA；自动后置过滤、多分片与混合场景逐条召回仍<strong>待核实</strong>。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/Elasticsearch/" rel="tag"># Elasticsearch</a>
+              <a href="/tags/%E5%90%91%E9%87%8F%E6%A3%80%E7%B4%A2/" rel="tag"># 向量检索</a>
+              <a href="/tags/kNN/" rel="tag"># kNN</a>
+              <a href="/tags/%E6%9D%83%E9%99%90%E9%9A%94%E7%A6%BB/" rel="tag"># 权限隔离</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E5%BA%93%E9%80%89%E5%9E%8B%E5%AE%9E%E6%B5%8B/" rel="prev" title="同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账">
+                  <i class="fa fa-angle-left"></i> 同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E4%BE%9B%E5%BA%94%E5%95%86%E6%95%85%E9%9A%9C%E9%99%8D%E7%BA%A7/" rel="next" title="供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复">
+                  供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

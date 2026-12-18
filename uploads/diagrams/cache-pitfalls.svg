@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 460" width="1000" height="460" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="1000" height="460" fill="#f8fafc"/>
+  <text x="500" y="34" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">缓存三兄弟：穿透、击穿、雪崩的区别与解法</text>
+  <text x="500" y="58" text-anchor="middle" font-size="12.5" fill="#64748b">三者区别只在一点：查不存在的 key / 单个热点 key 过期 / 一批 key 同时过期</text>
+
+  <!-- 穿透 -->
+  <rect x="30" y="85" width="290" height="290" rx="12" fill="#ffffff" stroke="#dc2626" stroke-width="2"/>
+  <text x="175" y="115" text-anchor="middle" font-size="18" font-weight="700" fill="#991b1b">缓存穿透</text>
+  <text x="175" y="142" text-anchor="middle" font-size="12.5" fill="#dc2626">查不存在的 key</text>
+  <line x1="50" y1="158" x2="300" y2="158" stroke="#e2e8f0"/>
+  <text x="50" y="182" font-size="12.5" fill="#475569">现象：缓存和 DB 都没有</text>
+  <text x="50" y="204" font-size="12.5" fill="#475569">请求全部打到 DB</text>
+  <text x="50" y="226" font-size="12.5" fill="#475569">高并发下压垮数据库</text>
+  <text x="50" y="262" font-size="13" font-weight="700" fill="#166534">✓ 解法</text>
+  <text x="50" y="286" font-size="12.5" fill="#166534">· 布隆过滤器提前拦截</text>
+  <text x="50" y="308" font-size="12.5" fill="#166534">· 缓存空值 + 短 TTL</text>
+  <text x="50" y="340" font-size="11.5" fill="#64748b">布隆：多个哈希函数映射位数组，</text>
+  <text x="50" y="358" font-size="11.5" fill="#64748b">"不存在"一定准，"存在"可能误判</text>
+
+  <!-- 击穿 -->
+  <rect x="355" y="85" width="290" height="290" rx="12" fill="#ffffff" stroke="#f59e0b" stroke-width="2"/>
+  <text x="500" y="115" text-anchor="middle" font-size="18" font-weight="700" fill="#92400e">缓存击穿</text>
+  <text x="500" y="142" text-anchor="middle" font-size="12.5" fill="#f59e0b">单个热点 key 过期</text>
+  <line x1="375" y1="158" x2="625" y2="158" stroke="#e2e8f0"/>
+  <text x="375" y="182" font-size="12.5" fill="#475569">现象：超高访问的热点 key</text>
+  <text x="375" y="204" font-size="12.5" fill="#475569">恰好过期，瞬间大量请求</text>
+  <text x="375" y="226" font-size="12.5" fill="#475569">同时涌向 DB</text>
+  <text x="375" y="262" font-size="13" font-weight="700" fill="#166534">✓ 解法</text>
+  <text x="375" y="286" font-size="12.5" fill="#166534">· 热点 key 不设过期时间</text>
+  <text x="375" y="308" font-size="12.5" fill="#166534">· 互斥锁只放一个请求回源</text>
+  <text x="375" y="330" font-size="12.5" fill="#166534">· 限流 + 降级 + 后台预热</text>
+  <text x="375" y="358" font-size="11.5" fill="#64748b">互斥锁需配合后台更新，保证数据新鲜</text>
+
+  <!-- 雪崩 -->
+  <rect x="680" y="85" width="290" height="290" rx="12" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+  <text x="825" y="115" text-anchor="middle" font-size="18" font-weight="700" fill="#5b21b6">缓存雪崩</text>
+  <text x="825" y="142" text-anchor="middle" font-size="12.5" fill="#7c3aed">大批 key 同时失效</text>
+  <line x1="700" y1="158" x2="950" y2="158" stroke="#e2e8f0"/>
+  <text x="700" y="182" font-size="12.5" fill="#475569">现象：相同过期时间导致</text>
+  <text x="700" y="204" font-size="12.5" fill="#475569">某一时刻集体失效</text>
+  <text x="700" y="226" font-size="12.5" fill="#475569">或缓存服务整体宕机</text>
+  <text x="700" y="262" font-size="13" font-weight="700" fill="#166534">✓ 解法</text>
+  <text x="700" y="286" font-size="12.5" fill="#166534">· 过期时间加随机偏移量</text>
+  <text x="700" y="308" font-size="12.5" fill="#166534">· 多级缓存 + 熔断降级</text>
+  <text x="700" y="330" font-size="12.5" fill="#166534">· 高可用集群防整体宕机</text>
+  <text x="700" y="358" font-size="11.5" fill="#64748b">随机偏移靠取值范围大，与质数无关</text>
+
+  <!-- 底部对比 -->
+  <rect x="30" y="400" width="940" height="45" rx="8" fill="#dbeafe"/>
+  <text x="500" y="428" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e3a8a">速记：穿透 = 查不存在　｜　击穿 = 一个热点过期　｜　雪崩 = 一批同时过期 / 服务宕机</text>
+</svg>

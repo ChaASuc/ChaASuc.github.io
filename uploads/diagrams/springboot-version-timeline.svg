@@ -1,0 +1,145 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 390" width="960" height="390" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#64748b"/>
+    </marker>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eef2f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="390" fill="url(#bg)"/>
+  <text x="480" y="34" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">Spring Boot 版本演进与开源支持时间线（截至 2026-11）</text>
+  <text x="480" y="58" text-anchor="middle" font-size="13" fill="#475569">每条约 12~15 个月；3.5 是最后一个 3.x 分支，开源支持已于 2026-06-30 结束</text>
+
+  <!-- 时间轴 -->
+  <line x1="40" y1="125" x2="920" y2="125" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#arrow)"/>
+
+  <!-- 节点 1: 2.7 -->
+  <circle cx="70" cy="125" r="7" fill="#94a3b8"/>
+  <text x="70" y="103" text-anchor="middle" font-size="17" font-weight="700" fill="#64748b">2.7</text>
+  <g>
+    <rect x="16" y="150" width="108" height="182" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="70" y="174" text-anchor="middle" font-size="12" fill="#475569">2022-05</text>
+    <line x1="28" y1="184" x2="112" y2="184" stroke="#e2e8f0"/>
+    <text x="70" y="202" text-anchor="middle" font-size="10.5" fill="#94a3b8">Framework</text>
+    <text x="70" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#64748b">5.3.x</text>
+    <line x1="28" y1="231" x2="112" y2="231" stroke="#e2e8f0"/>
+    <text x="70" y="255" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626">已 EOL</text>
+    <text x="70" y="275" text-anchor="middle" font-size="11" fill="#64748b">2023-06-30</text>
+    <text x="70" y="305" text-anchor="middle" font-size="10.5" fill="#94a3b8">末版 2.7.18</text>
+  </g>
+
+  <!-- 节点 2: 3.0 -->
+  <circle cx="186" cy="125" r="7" fill="#94a3b8"/>
+  <text x="186" y="103" text-anchor="middle" font-size="17" font-weight="700" fill="#64748b">3.0</text>
+  <g>
+    <rect x="132" y="150" width="108" height="182" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="186" y="174" text-anchor="middle" font-size="12" fill="#475569">2022-11</text>
+    <line x1="144" y1="184" x2="228" y2="184" stroke="#e2e8f0"/>
+    <text x="186" y="202" text-anchor="middle" font-size="10.5" fill="#94a3b8">Framework</text>
+    <text x="186" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#64748b">6.0.x</text>
+    <line x1="144" y1="231" x2="228" y2="231" stroke="#e2e8f0"/>
+    <text x="186" y="255" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626">已 EOL</text>
+    <text x="186" y="275" text-anchor="middle" font-size="11" fill="#64748b">2023-12-31</text>
+    <text x="186" y="305" text-anchor="middle" font-size="10.5" fill="#94a3b8">Java 17 基线</text>
+  </g>
+
+  <!-- 节点 3: 3.2 -->
+  <circle cx="302" cy="125" r="7" fill="#94a3b8"/>
+  <text x="302" y="103" text-anchor="middle" font-size="17" font-weight="700" fill="#64748b">3.2</text>
+  <g>
+    <rect x="248" y="150" width="108" height="182" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="302" y="174" text-anchor="middle" font-size="12" fill="#475569">2023-11</text>
+    <line x1="260" y1="184" x2="344" y2="184" stroke="#e2e8f0"/>
+    <text x="302" y="202" text-anchor="middle" font-size="10.5" fill="#94a3b8">Framework</text>
+    <text x="302" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#64748b">6.1.x</text>
+    <line x1="260" y1="231" x2="344" y2="231" stroke="#e2e8f0"/>
+    <text x="302" y="255" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626">已 EOL</text>
+    <text x="302" y="275" text-anchor="middle" font-size="11" fill="#64748b">2024-12-31</text>
+    <text x="302" y="305" text-anchor="middle" font-size="10.5" fill="#94a3b8">虚拟线程/RestClient</text>
+  </g>
+
+  <!-- 节点 4: 3.4 -->
+  <circle cx="418" cy="125" r="7" fill="#94a3b8"/>
+  <text x="418" y="103" text-anchor="middle" font-size="17" font-weight="700" fill="#64748b">3.4</text>
+  <g>
+    <rect x="364" y="150" width="108" height="182" rx="9" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <text x="418" y="174" text-anchor="middle" font-size="12" fill="#475569">2024-11</text>
+    <line x1="376" y1="184" x2="460" y2="184" stroke="#e2e8f0"/>
+    <text x="418" y="202" text-anchor="middle" font-size="10.5" fill="#94a3b8">Framework</text>
+    <text x="418" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#64748b">6.2.x</text>
+    <line x1="376" y1="231" x2="460" y2="231" stroke="#e2e8f0"/>
+    <text x="418" y="255" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626">已 EOL</text>
+    <text x="418" y="275" text-anchor="middle" font-size="11" fill="#64748b">2025-12-31</text>
+    <text x="418" y="305" text-anchor="middle" font-size="10.5" fill="#94a3b8">结构化日志</text>
+  </g>
+
+  <!-- 节点 5: 3.5 (强调) -->
+  <circle cx="534" cy="125" r="8" fill="#f59e0b"/>
+  <text x="534" y="103" text-anchor="middle" font-size="17" font-weight="700" fill="#b45309">3.5</text>
+  <g>
+    <rect x="478" y="150" width="112" height="182" rx="9" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+    <text x="534" y="174" text-anchor="middle" font-size="12" fill="#92400e">2025-05</text>
+    <line x1="490" y1="184" x2="578" y2="184" stroke="#fde68a"/>
+    <text x="534" y="202" text-anchor="middle" font-size="10.5" fill="#b45309">Framework</text>
+    <text x="534" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#92400e">6.2.x</text>
+    <line x1="490" y1="231" x2="578" y2="231" stroke="#fde68a"/>
+    <text x="534" y="255" text-anchor="middle" font-size="14" font-weight="700" fill="#dc2626">已 EOL</text>
+    <text x="534" y="275" text-anchor="middle" font-size="11" fill="#92400e">2026-06-30</text>
+    <text x="534" y="305" text-anchor="middle" font-size="10.5" font-weight="700" fill="#b45309">最后 3.x · 末版 3.5.16</text>
+  </g>
+
+  <!-- 节点 6: 4.0 -->
+  <circle cx="650" cy="125" r="7" fill="#16a34a"/>
+  <text x="650" y="103" text-anchor="middle" font-size="17" font-weight="700" fill="#15803d">4.0</text>
+  <g>
+    <rect x="596" y="150" width="108" height="182" rx="9" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="650" y="174" text-anchor="middle" font-size="12" fill="#475569">2025-11</text>
+    <line x1="608" y1="184" x2="692" y2="184" stroke="#e2e8f0"/>
+    <text x="650" y="202" text-anchor="middle" font-size="10.5" fill="#94a3b8">Framework</text>
+    <text x="650" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#15803d">7.0.x</text>
+    <line x1="608" y1="231" x2="692" y2="231" stroke="#e2e8f0"/>
+    <text x="650" y="255" text-anchor="middle" font-size="14" font-weight="700" fill="#16a34a">支持中</text>
+    <text x="650" y="275" text-anchor="middle" font-size="11" fill="#64748b">至 2026-12-31</text>
+    <text x="650" y="305" text-anchor="middle" font-size="10.5" fill="#94a3b8">Jakarta EE 11</text>
+  </g>
+
+  <!-- 节点 7: 4.1 -->
+  <circle cx="766" cy="125" r="7" fill="#16a34a"/>
+  <text x="766" y="103" text-anchor="middle" font-size="17" font-weight="700" fill="#15803d">4.1</text>
+  <g>
+    <rect x="712" y="150" width="108" height="182" rx="9" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="766" y="174" text-anchor="middle" font-size="12" fill="#475569">2026-06</text>
+    <line x1="724" y1="184" x2="808" y2="184" stroke="#e2e8f0"/>
+    <text x="766" y="202" text-anchor="middle" font-size="10.5" fill="#94a3b8">Framework</text>
+    <text x="766" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#15803d">7.0.x</text>
+    <line x1="724" y1="231" x2="808" y2="231" stroke="#e2e8f0"/>
+    <text x="766" y="255" text-anchor="middle" font-size="14" font-weight="700" fill="#16a34a">支持中</text>
+    <text x="766" y="275" text-anchor="middle" font-size="11" fill="#64748b">至 2027-07-31</text>
+    <text x="766" y="305" text-anchor="middle" font-size="10.5" fill="#94a3b8">末版 4.1.2</text>
+  </g>
+
+  <!-- 节点 8: 4.2 -->
+  <circle cx="882" cy="125" r="7" fill="#16a34a"/>
+  <text x="882" y="103" text-anchor="middle" font-size="17" font-weight="700" fill="#15803d">4.2</text>
+  <g>
+    <rect x="828" y="150" width="108" height="182" rx="9" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+    <text x="882" y="174" text-anchor="middle" font-size="12" fill="#475569">2026-11</text>
+    <line x1="840" y1="184" x2="924" y2="184" stroke="#e2e8f0"/>
+    <text x="882" y="202" text-anchor="middle" font-size="10.5" fill="#94a3b8">Framework</text>
+    <text x="882" y="219" text-anchor="middle" font-size="13" font-weight="700" fill="#15803d">7.x</text>
+    <line x1="840" y1="231" x2="924" y2="231" stroke="#e2e8f0"/>
+    <text x="882" y="255" text-anchor="middle" font-size="14" font-weight="700" fill="#16a34a">支持中</text>
+    <text x="882" y="275" text-anchor="middle" font-size="11" fill="#64748b">至 2027-12-31</text>
+    <text x="882" y="305" text-anchor="middle" font-size="10.5" fill="#94a3b8">最新线 4.2.0</text>
+  </g>
+
+  <!-- 图例 -->
+  <circle cx="270" cy="366" r="6" fill="#f59e0b"/>
+  <text x="282" y="371" font-size="12" fill="#475569"> amber：最后 3.x（已 EOL）</text>
+  <circle cx="510" cy="366" r="6" fill="#16a34a"/>
+  <text x="522" y="371" font-size="12" fill="#475569"> green：开源支持中</text>
+  <circle cx="700" cy="366" r="6" fill="#cbd5e1"/>
+  <text x="712" y="371" font-size="12" fill="#475569"> gray：历史版本已 EOL</text>
+</svg>

@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法队列长度纹丝不动，消费者日志却在同一条消息上刷屏，CPU 空转——这不是消费者太慢，而是它太快了：一条永远处理失败的消息被 nack(requeue&#x3D;True) 后回到队头，立刻再次投递。实测中，经典队列 8 秒投递了 14,265 次，把后面的 100 条正常消息全部饿死。一组对照实验能看清死循环的成因与止">
+<meta property="og:type" content="article">
+<meta property="og:title" content="毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/RabbitMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AF%92%E6%B6%88%E6%81%AF%E6%AD%BB%E5%BE%AA%E7%8E%AF/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法队列长度纹丝不动，消费者日志却在同一条消息上刷屏，CPU 空转——这不是消费者太慢，而是它太快了：一条永远处理失败的消息被 nack(requeue&#x3D;True) 后回到队头，立刻再次投递。实测中，经典队列 8 秒投递了 14,265 次，把后面的 100 条正常消息全部饿死。一组对照实验能看清死循环的成因与止">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="RabbitMQ">
+<meta property="article:tag" content="毒消息">
+<meta property="article:tag" content="requeue">
+<meta property="article:tag" content="quorum 队列">
+<meta property="article:tag" content="delivery-limit">
+<meta property="article:tag" content="死信交换机">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/RabbitMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AF%92%E6%B6%88%E6%81%AF%E6%AD%BB%E5%BE%AA%E7%8E%AF/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/RabbitMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AF%92%E6%B6%88%E6%81%AF%E6%AD%BB%E5%BE%AA%E7%8E%AF/","path":"2026/11/24/RabbitMQ故障排查-毒消息死循环/","title":"毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E6%AF%92%E6%B6%88%E6%81%AF-8-%E7%A7%92%E6%8A%95%E9%80%92-14265-%E6%AC%A1%EF%BC%9A%E7%BB%8F%E5%85%B8%E9%98%9F%E5%88%97-requeue-%E6%AD%BB%E5%BE%AA%E7%8E%AF%E4%B8%8E-quorum-%E7%A0%B4%E6%B3%95"><span class="nav-number">1.</span> <span class="nav-text">毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E5%90%8C%E4%B8%80%E6%9D%A1%E6%B6%88%E6%81%AF-8-%E7%A7%92%E6%8A%95%E9%80%92-14-265-%E6%AC%A1"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：同一条消息 8 秒投递 14,265 次</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E5%81%9C%E6%B6%88%E8%B4%B9%E8%80%85%EF%BC%8C%E5%86%8D%E5%8F%96%E8%B5%B0%E9%98%9F%E5%A4%B4"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：先停消费者，再取走队头</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9A%E4%B8%89%E4%B8%AA%E4%BF%A1%E5%8F%B7%E9%94%81%E5%AE%9A%E6%AF%92%E6%B6%88%E6%81%AF"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：三个信号锁定毒消息</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9A%E5%88%AB%E6%8A%8A%E9%87%8D%E8%AF%95%E4%BA%A4%E7%BB%99-requeue%EF%BC%8C%E7%BB%99%E6%AD%BB%E4%BF%A1%E4%B8%80%E4%B8%AA%E5%8E%BB%E5%A4%84"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：别把重试交给 requeue，给死信一个去处</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A14265-%E6%AC%A1%E7%A9%BA%E8%BD%AC-vs-6-%E6%AC%A1%E8%BF%9B%E6%AD%BB%E4%BF%A1"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：14265 次空转 vs 6 次进死信</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%EF%BC%9A%E6%8A%8A%E5%A4%B1%E8%B4%A5%E7%AD%96%E7%95%A5%E5%86%99%E8%BF%9B%E7%BA%A6%E5%AE%9A"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发：把失败策略写进约定</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/RabbitMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AF%92%E6%B6%88%E6%81%AF%E6%AD%BB%E5%BE%AA%E7%8E%AF/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="毒消息-8-秒投递-14265-次：经典队列-requeue-死循环与-quorum-破法"><a href="#毒消息-8-秒投递-14265-次：经典队列-requeue-死循环与-quorum-破法" class="headerlink" title="毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法"></a>毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法</h1><p>队列长度纹丝不动，消费者日志却在同一条消息上刷屏，CPU 空转——这不是消费者太慢，而是它<strong>太快了</strong>：一条永远处理失败的消息被 <code>nack(requeue=True)</code> 后回到队头，立刻再次投递。实测中，经典队列 8 秒投递了 <strong>14,265 次</strong>，把后面的 100 条正常消息全部饿死。一组对照实验能看清死循环的成因与止损顺序；quorum 队列靠 <code>delivery-limit</code> 加死信交换机破局。</p>
+<blockquote>
+<p><strong>【版本更正 · 先看这条】</strong> 本文 6 次投递进死信的实验是在 <strong>RabbitMQ 3.13 &#x2F; 4.2 及以前</strong>的计数语义下完成的：当时 <code>basic.nack(requeue=true)</code> 计入 <code>delivery-limit</code>。<strong>从 4.3 起，<code>basic.nack</code> 不再增加 delivery-count</strong>，同样的 <code>nack</code> + <code>delivery-limit=5</code> 会无限重投、永不进死信，必须改用 <code>basic.reject(requeue=true)</code>。下文凡涉及该机制处均已标注版本，4.3+ 的正确做法见第四节。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="一、现象：同一条消息-8-秒投递-14-265-次"><a href="#一、现象：同一条消息-8-秒投递-14-265-次" class="headerlink" title="一、现象：同一条消息 8 秒投递 14,265 次"></a>一、现象：同一条消息 8 秒投递 14,265 次</h2><p>实验布置很简单：队头放 1 条永远失败的消息 <code>POISON</code>，后面排 100 条正常消息，消费者 <code>prefetch=1</code>，跑 8 秒。消费者的处理逻辑是”失败就 <code>nack(requeue=True)</code>“——这是最自然也最危险的写法【实测】。<strong>【实测版本】本文实验在 RabbitMQ 3.13 与 4.2 上完成</strong>（两者对 <code>basic.nack</code> 的计数语义相同）：</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>经典队列（classic）</th>
+<th>quorum 队列（<code>x-delivery-limit=5</code> + 死信交换机，≤4.2）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>毒消息被投递</td>
+<td><strong>14,265 次</strong>（约 1,783 次&#x2F;秒）</td>
+<td><strong>6 次</strong>（<code>x-delivery-count</code> 头依次为 1、2、3、4、5；第一次投递没有这个头）</td>
+</tr>
+<tr>
+<td>正常消息处理</td>
+<td><strong>0 &#x2F; 100</strong>（全部被饿死）</td>
+<td><strong>100 &#x2F; 100</strong></td>
+</tr>
+<tr>
+<td>队列剩余（同时打印的 <code>list_queues</code>）</td>
+<td>毒消息 + 100 条正常消息 &#x3D; 101 条</td>
+<td>0 条</td>
+</tr>
+<tr>
+<td>死信队列</td>
+<td>—</td>
+<td><strong>1 条</strong>（毒消息）</td>
+</tr>
+</tbody></table>
+<p>机制是这样的：消费者对毒消息 <code>nack(requeue=True)</code>，消息回到队列<strong>原来的位置（队头）</strong>，立刻再次投递。<code>prefetch=1</code> 时，队列的全部预取名额都被这一条消息占住，<strong>后面的消息被饿死，队列完全卡死</strong>。<code>prefetch</code> 较大时，毒消息只占一个预取名额，后面的消息仍能处理，表现变成”一条消息高速空转、浪费 CPU 和带宽”【经验值，没测】。</p>
+<p>用时序图对照两种队列的行为差异：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant P as 毒消息 POISON
+    participant C as 消费者 prefetch=1
+    participant Q as 队列
+    participant X as 死信交换机 DLX
+    Q-&gt;&gt;C: 投递毒消息
+    C-&gt;&gt;C: 处理失败
+    C-&gt;&gt;Q: nack requeue=true
+    alt 经典队列
+        Q-&gt;&gt;Q: 放回队头，立刻重投
+        Note over Q,C: 8 秒 14265 次，后面 100 条全被饿死
+    else quorum + delivery-limit=5 + DLX（≤4.2，nack 计数）
+        Q-&gt;&gt;Q: x-delivery-count 累加到 5
+        Q-&gt;&gt;X: 超限转入死信队列
+        Note over Q,C: 6 次投递，100/100 正常消息处理完
+    else quorum（4.3+，nack 不计数）
+        Q-&gt;&gt;Q: 只增 x-acquired-count，delivery-count 不动
+        Note over Q,C: 无限重投，永不进死信
+    end</code></pre>
+
+<h2 id="二、止损：先停消费者，再取走队头"><a href="#二、止损：先停消费者，再取走队头" class="headerlink" title="二、止损：先停消费者，再取走队头"></a>二、止损：先停消费者，再取走队头</h2><p>发现死循环后的动作顺序很关键，做反了会让故障继续：</p>
+<ol>
+<li><strong>先保留现场</strong>：<code>list_queues</code> 记录队列长度，消费者日志里记下毒消息的内容（标识）。现场一旦被消费掉就找不回来了。</li>
+<li><strong>先停掉这个消费者</strong>，防止它继续空转占住 CPU 和网络。这一步最容易被忽略——很多人第一反应是”重启试试”，但毒消息还在队头，<strong>重启后会立刻重现</strong>。</li>
+<li><strong>停掉消费者后再处理毒消息</strong>：在 Management 界面用 <code>Get messages</code> 把队头取出来（<code>requeue=false</code>），或写个小脚本用 <code>basic_get(auto_ack=True)</code> 取走队头【经验值，本篇没测】。</li>
+<li>修好消费逻辑后再启动消费者。</li>
+</ol>
+<blockquote>
+<p>顺序总结：<strong>停 &gt; 取 &gt; 修 &gt; 启</strong>。直接重启等于把 14,265 次空转再跑一遍。</p>
+</blockquote>
+<h2 id="三、排查：三个信号锁定毒消息"><a href="#三、排查：三个信号锁定毒消息" class="headerlink" title="三、排查：三个信号锁定毒消息"></a>三、排查：三个信号锁定毒消息</h2><p>不用等日志刷屏到满屏，三个信号就能确认：</p>
+<ul>
+<li>**队头消息的 <code>redelivered</code> 标志为 <code>true</code>**，Management 界面里 <code>message_stats.redeliver</code> 速率很高【经验值】；</li>
+<li><strong><code>messages_ready</code> 不降，而 <code>ack</code> 速率为 0</strong>——消息一直在被投递，但从没被确认；</li>
+<li><strong>quorum 队列的消息带有 <code>x-delivery-count</code> 头</strong>，它是重投次数的直接证据（第一次投递没有这个头，之后每次重投 +1）——<strong>但仅限 ≤4.2</strong>：4.3+ 用 <code>basic.nack(requeue=true)</code> 重投时只增加 <code>x-acquired-count</code>，<code>x-delivery-count</code> 不动，此时要看的是 acquired-count。</li>
+</ul>
+<p>对照队列类型也能给出线索：<strong>经典队列不支持毒消息处理（poison message handling）</strong>，它没有 <code>delivery-limit</code> 这道保护；quorum 队列才有。所以同样一句 <code>nack(requeue=True)</code>，在两种队列上的后果完全不同。</p>
+<h2 id="四、解决：别把重试交给-requeue，给死信一个去处"><a href="#四、解决：别把重试交给-requeue，给死信一个去处" class="headerlink" title="四、解决：别把重试交给 requeue，给死信一个去处"></a>四、解决：别把重试交给 requeue，给死信一个去处</h2><p><strong>核心原则：消费失败不要无限 <code>requeue=True</code>。</strong> 按错误类型分流：</p>
+<ul>
+<li><strong>业务错误</strong>（数据不合法、反序列化失败）→ 直接 <code>nack(requeue=False)</code>，让消息进死信交换机（Dead Letter Exchange, DLX），不再重试；</li>
+<li><strong>真需要重试</strong>的（下游抖动等瞬时故障）→ 在应用里按消息头计数，超过次数就不再 requeue，转死信；</li>
+<li><strong>所有队列都配死信交换机</strong>：DLX 就是普通交换机，消息被死信时会带上 <code>x-death</code> 头，记录来源队列、原因（<code>rejected</code>、<code>expired</code>、<code>maxlen</code>、<code>delivery_limit</code>）和次数，这是排障的取证线索。</li>
+</ul>
+<p>**quorum 队列必须显式设 <code>x-delivery-limit</code>**，并配上 DLX：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># policy 方式：为 qq. 开头的 quorum 队列设置投递上限与死信交换机</span></span><br><span class="line">rabbitmqctl set_policy qq-overrides <span class="string">&quot;^qq\.&quot;</span> \</span><br><span class="line">  <span class="string">&#x27;&#123;&quot;delivery-limit&quot;: 5, &quot;dead-letter-exchange&quot;: &quot;orders.dlx&quot;&#125;&#x27;</span> \</span><br><span class="line">  --priority 123 --apply-to quorum_queues</span><br></pre></td></tr></table></figure>
+
+<p>【实测】<code>delivery-limit=5</code> 时，毒消息在第 6 次投递后被转入死信队列（<strong>第一次投递没有 <code>x-delivery-count</code> 头，之后依次为 1~5，所以是 6 次而不是 5 次</strong>）。超限且<strong>没有配死信交换机</strong>的消息会被直接丢弃【经验值】——这是RabbitMQ 官方文档推荐的”每个 quorum 队列都配某种死信配置”的原因。</p>
+<p><strong>版本差异必须写清楚：</strong></p>
+<ul>
+<li>【实测】在 <strong>3.13</strong> 上，quorum 队列<strong>默认不限制投递次数</strong>：不设 <code>x-delivery-limit</code> 的同一条毒消息 8 秒内被投递 <strong>833 次</strong>（<code>x-delivery-count</code> 到 832），但正常消息仍然 <strong>100 &#x2F; 100</strong> 处理完——quorum 的 requeue 没有把毒消息放回队头，所以不饿死后面的消息，只是空转。</li>
+<li><strong>默认 20 次是 RabbitMQ 4.0 才引入的</strong>（官方文档：<code>delivery-limit</code> “Default is 20 in RabbitMQ 4.0+, was unlimited in 3.x”）。<code>-1</code> 表示禁用限制。这意味着从 3.x 升到 4.x 时，那些没配 DLX 的 quorum 队列会从”无限重试”悄悄变成”21 次后丢弃”。</li>
+<li><strong>【4.3+ 版本红线 · 官方明文】<code>basic.nack(requeue=True)</code> 不再计入 <code>delivery-limit</code>。</strong> 官方文档明确：”Before 4.3, a message requeued using <code>basic.nack</code> counted towards the delivery limit. Starting with 4.3, it does not.”——nack 只增加 <code>acquired-count</code>，因此<strong>反复用 nack 重投永远不会达到 delivery limit</strong>，会无限循环。官方 <code>Quorum Queues</code> 的 “When is delivery count incremented?” 对照表：</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>失败方式</th>
+<th>acquired-count</th>
+<th>delivery-count（计入上限）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>basic.reject(requeue=true)</code></td>
+<td>+1</td>
+<td><strong>+1</strong> ✅</td>
+</tr>
+<tr>
+<td><code>basic.nack(requeue=true)</code>（4.3+）</td>
+<td>+1</td>
+<td>不增加 ❌</td>
+</tr>
+<tr>
+<td><code>basic.nack(requeue=false)</code></td>
+<td>—</td>
+<td><strong>+1</strong> ✅（进死信）</td>
+</tr>
+<tr>
+<td><code>basic.reject(requeue=false)</code></td>
+<td>—</td>
+<td><strong>+1</strong> ✅（进死信）</td>
+</tr>
+<tr>
+<td>AMQP 1.0 <code>rejected</code></td>
+<td>—</td>
+<td><strong>+1</strong> ✅</td>
+</tr>
+<tr>
+<td>AMQP 1.0 <code>modified(delivery_failed=true)</code></td>
+<td>—</td>
+<td><strong>+1</strong> ✅</td>
+</tr>
+<tr>
+<td>消费者崩溃 &#x2F; 连接丢失（持有未确认消息）</td>
+<td>—</td>
+<td><strong>+1</strong> ✅</td>
+</tr>
+<tr>
+<td>消费者超时（未及时 ack）</td>
+<td>—</td>
+<td>不增加 ❌</td>
+</tr>
+</tbody></table>
+<p>  官方给出的修法是：<strong>依赖 delivery-limit 把反复失败的消息送进死信时，要用 <code>basic.reject(requeue=true)</code><strong>（或应用层 delayed retry），而不是 <code>basic.nack(requeue=true)</code>。本文 6 次进死信的实测在 ≤4.2 成立；在 4.3&#x2F;4.4 上同样的 nack 写法会无限重投——</strong>官方文档已明确，本文未在 4.3+ 复现实测该对照</strong>，落地请以目标版本官方文档与压测为准。</p>
+<p>处置路径可以固化成这样：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;messages_ready 不降、ack 速率 0、CPU 空转&quot;] --&gt; B[&quot;先保留现场：队列长度 + 毒消息内容&quot;]
+    B --&gt; C[&quot;停掉该消费者，防止继续空转&quot;]
+    C --&gt; D[&quot;用 basic_get 取走队头毒消息&quot;]
+    D --&gt; E&#123;&quot;队列类型？&quot;&#125;
+    E --&gt;|&quot;经典队列&quot;| F[&quot;无 delivery-limit 保护，必须改消费逻辑&quot;]
+    E --&gt;|&quot;quorum ≤4.2&quot;| G[&quot;显式设 delivery-limit 并配 DLX&quot;]
+    E --&gt;|&quot;quorum 4.3+&quot;| G2[&quot;重试改用 basic.reject&lt;br/&gt;nack 不计 delivery-count&quot;]
+    F --&gt; H[&quot;业务错误改 nack requeue=false 进死信&quot;]
+    G --&gt; H
+    G2 --&gt; G
+    H --&gt; I[&quot;监控死信队列长度并告警&quot;]
+    classDef good fill:#e6f7e6,stroke:#2b8a3e,color:#222
+    classDef bad fill:#ffe6e6,stroke:#c92a2a,color:#222
+    class C,D,H,I good
+    class F bad</code></pre>
+
+<h2 id="五、前后对比：14265-次空转-vs-6-次进死信"><a href="#五、前后对比：14265-次空转-vs-6-次进死信" class="headerlink" title="五、前后对比：14265 次空转 vs 6 次进死信"></a>五、前后对比：14265 次空转 vs 6 次进死信</h2><p>把三套配置放在一起，差异一目了然【实测】：</p>
+<table>
+<thead>
+<tr>
+<th>配置</th>
+<th>毒消息投递次数（8 秒）</th>
+<th>正常消息处理</th>
+<th>队列剩余</th>
+<th>死信</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>经典队列 + <code>nack(requeue=True)</code></td>
+<td><strong>14,265</strong>（约 1,783 次&#x2F;秒）</td>
+<td><strong>0 &#x2F; 100</strong>（全饿死）</td>
+<td>101 条</td>
+<td>—</td>
+</tr>
+<tr>
+<td>quorum，3.13 默认（无限制）</td>
+<td><strong>833</strong>（<code>x-delivery-count</code> 到 832）</td>
+<td><strong>100 &#x2F; 100</strong></td>
+<td>毒消息仍在</td>
+<td>—</td>
+</tr>
+<tr>
+<td>quorum + <code>x-delivery-limit=5</code> + DLX（≤4.2，nack 计数）</td>
+<td><strong>6</strong></td>
+<td><strong>100 &#x2F; 100</strong></td>
+<td>0 条</td>
+<td>1 条</td>
+</tr>
+<tr>
+<td>quorum 4.3+ + <code>delivery-limit=5</code> + <code>nack(requeue=true)</code>【版本事实】</td>
+<td><strong>无限重投</strong>（delivery-count 不增）</td>
+<td>100 &#x2F; 100</td>
+<td>毒消息仍在</td>
+<td>—（永不进死信）</td>
+</tr>
+</tbody></table>
+<p>怎么读这组数据：</p>
+<ul>
+<li><strong>经典队列最危险</strong>：既没有次数保护，又会把毒消息放回队头，低 <code>prefetch</code> 下直接饿死整条队列。</li>
+<li>**无限制的 quorum 只是”不饿死”**：它在空转，但后面的消息还能过；CPU 和带宽照样浪费。</li>
+<li><strong>有限制 + DLX 才算完整</strong>（≤4.2）：有次数上限、有死信去处，正常消息 100% 处理完，失败消息留证可查。</li>
+<li><strong>4.3+ 是另一条路</strong>：<code>nack</code> 不再计数，<code>delivery-limit</code> 对 nack 重试失效；要用 <code>basic.reject(requeue=true)</code> 或 delayed retry 才能触发上限。</li>
+</ul>
+<p>注意：quorum 队列在内存上有自己的代价（本系列后续会讲），不要因为毒消息问题就无脑全量切换。</p>
+<h2 id="六、防复发：把失败策略写进约定"><a href="#六、防复发：把失败策略写进约定" class="headerlink" title="六、防复发：把失败策略写进约定"></a>六、防复发：把失败策略写进约定</h2><ul>
+<li>**约定”消费失败的处理策略”**：重试几次、什么错误不重试、死信怎么处理，写进团队规范，别让每个消费者自己拍脑袋。</li>
+<li><strong>死信队列加告警</strong>：DLQ 长度增长要有人看，否则它只是”慢一点丢数据”。</li>
+<li><strong>每个 quorum 队列都配 DLX</strong>，并显式设置 <code>delivery-limit</code>（不要依赖版本默认值——3.x 无限、4.x 默认 20，行为差异很大）。</li>
+<li><strong>用一条”永远失败”的消息做集成测试</strong>：验证它确实按预期次数重试、确实进了死信，而不是无限空转。4.3+ 上记得用 <code>basic.reject(requeue=true)</code>（不是 nack）做这个测试。</li>
+<li><strong>升级 RabbitMQ 前检查队列策略</strong>：从 3.13 升 4.x 时，逐一确认哪些 quorum 队列没有 DLX，避免升级后消息被静默丢弃。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“<code>requeue=True</code> 只是重试一次，没事”</strong> —— 错。失败原因不变时它会无限循环，经典队列里 8 秒 14,265 次，直接饿死后面的消息。</li>
+<li><strong>“quorum 队列天生能防毒消息”</strong> —— 不完全对。3.x 里默认没有次数限制；4.0 起默认 20 次，但没有 DLX 时超限消息会被<strong>丢弃</strong>而不是保留。要显式设 <code>delivery-limit</code> 并配 DLX。</li>
+<li><strong>“<code>delivery-limit=5</code> 就是投递 5 次”</strong> —— 错。【实测，≤4.2】第一次投递没有 <code>x-delivery-count</code> 头，计数从 1 开始，所以上限 5 时实际投递 <strong>6 次</strong>。另外要看版本：4.3+ 的 <code>nack(requeue=true)</code> 根本不增加 delivery-count，设了上限也没用。</li>
+<li><strong>“重启消费者能解决毒消息”</strong> —— 错。毒消息还在队头，重启只是让死循环从头再跑一遍。必须先停消费者、取走队头、修好逻辑。</li>
+<li><strong>“死信队列里有消息就是失败”</strong> —— 错。死信是<strong>隔离和取证</strong>机制，带 <code>x-death</code> 头说明原因；真正的问题是没有死信队列、消息被静默丢弃或无限空转。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>毒消息死循环的成因是 <code>nack(requeue=True)</code> 把消息放回队头、立刻重投；经典队列 8 秒投递 <strong>14,265 次</strong>，<code>prefetch=1</code> 时后面 100 条消息全被饿死【实测】。</li>
+<li>止损顺序是 <strong>停消费者 → 保留现场 → 取走队头 → 修逻辑 → 再启动</strong>，直接重启只会让死循环重现。</li>
+<li>排查看三个信号：<code>redelivered=true</code>、<code>messages_ready</code> 不降而 <code>ack</code> 为 0、quorum 消息的 <code>x-delivery-count</code> 头。</li>
+<li>正解是**别无限 requeue + 每队列配 DLX + quorum 显式设 <code>delivery-limit</code>**：≤4.2 的实验中 6 次投递、100&#x2F;100 正常消息、1 条进死信【实测】。</li>
+<li>版本差异要看清：3.13 默认无限制（8 秒 833 次但不饿死）、4.0 起默认 20 次；<strong>4.3+ 官方明确 <code>nack</code> 不增加 delivery-count，重试要改用 <code>basic.reject(requeue=true)</code> 或 delayed retry</strong>（作者未在 4.3+ 复现实测）。</li>
+</ol>
+<blockquote>
+<p><strong>实测边界</strong>：本文数字来自单机小规模实验（队头 1 条毒消息 + 100 条正常消息、<code>prefetch=1</code>、消费 8 秒），用于说明机制与量级，<strong>不可外推为生产环境 SLA</strong>。<code>prefetch</code> 较大时”只空转不饿死”、3.13 默认无限制时的表现、”取走队头”的具体操作均为【经验值】或未实测部分；4.3+ 的 <code>nack</code> 不计数是官方文档明文，但本文未在 4.3&#x2F;4.4 上复现实测，请以目标版本官方文档与压测为准。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/RabbitMQ/" rel="tag"># RabbitMQ</a>
+              <a href="/tags/%E6%AF%92%E6%B6%88%E6%81%AF/" rel="tag"># 毒消息</a>
+              <a href="/tags/requeue/" rel="tag"># requeue</a>
+              <a href="/tags/quorum-%E9%98%9F%E5%88%97/" rel="tag"># quorum 队列</a>
+              <a href="/tags/delivery-limit/" rel="tag"># delivery-limit</a>
+              <a href="/tags/%E6%AD%BB%E4%BF%A1%E4%BA%A4%E6%8D%A2%E6%9C%BA/" rel="tag"># 死信交换机</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Nginx%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-504%E4%B8%8E%E9%87%8D%E8%AF%95/" rel="prev" title="504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑">
+                  <i class="fa fa-angle-left"></i> 504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/MySQL%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E8%BF%9E%E6%8E%A5%E6%95%B0%E6%89%93%E6%BB%A1/" rel="next" title="连接数打满，root 只靠 1 个预留名额登录：Too many connections 实测">
+                  连接数打满，root 只靠 1 个预留名额登录：Too many connections 实测 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

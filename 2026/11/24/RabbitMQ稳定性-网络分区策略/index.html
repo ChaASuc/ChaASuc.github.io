@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整三节点 RabbitMQ，把节点 1 和另外两个节点之间的网断掉，但客户端还能连到节点 1——这是线上最容易误判的一类故障。实测发现：quorum 队列在分区期间不会给出”假确认”，多数派一侧 5～11 秒恢复写入；可被隔离节点上的经典队列全程继续确认，这些消息对多数派却不可见。更麻烦的是恢复网络之后">
+<meta property="og:type" content="article">
+<meta property="og:title" content="网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/RabbitMQ%E7%A8%B3%E5%AE%9A%E6%80%A7-%E7%BD%91%E7%BB%9C%E5%88%86%E5%8C%BA%E7%AD%96%E7%95%A5/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整三节点 RabbitMQ，把节点 1 和另外两个节点之间的网断掉，但客户端还能连到节点 1——这是线上最容易误判的一类故障。实测发现：quorum 队列在分区期间不会给出”假确认”，多数派一侧 5～11 秒恢复写入；可被隔离节点上的经典队列全程继续确认，这些消息对多数派却不可见。更麻烦的是恢复网络之后">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="高可用">
+<meta property="article:tag" content="稳定性与运维">
+<meta property="article:tag" content="RabbitMQ">
+<meta property="article:tag" content="网络分区">
+<meta property="article:tag" content="quorum队列">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/RabbitMQ%E7%A8%B3%E5%AE%9A%E6%80%A7-%E7%BD%91%E7%BB%9C%E5%88%86%E5%8C%BA%E7%AD%96%E7%95%A5/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/RabbitMQ%E7%A8%B3%E5%AE%9A%E6%80%A7-%E7%BD%91%E7%BB%9C%E5%88%86%E5%8C%BA%E7%AD%96%E7%95%A5/","path":"2026/11/24/RabbitMQ稳定性-网络分区策略/","title":"网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E7%BD%91%E7%BB%9C%E5%88%86%E5%8C%BA%E4%B8%89%E7%A7%8D%E7%AD%96%E7%95%A5%E5%AE%9E%E6%B5%8B%EF%BC%9Aignore-150-%E7%A7%92%E4%B8%8D%E8%87%AA%E6%84%88%E3%80%81pause-minority-2-4-%E7%A7%92%E5%AE%8C%E6%95%B4"><span class="nav-number">1.</span> <span class="nav-text">网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%AE%9E%E9%AA%8C%E7%8E%AF%E5%A2%83%EF%BC%9A%E5%88%86%E5%8C%BA%E7%9A%84%E6%98%AF%E8%8A%82%E7%82%B9%E9%97%B4%E7%BD%91%E7%BB%9C%EF%BC%8C%E4%B8%8D%E6%98%AF%E5%AE%A2%E6%88%B7%E7%AB%AF%E7%BD%91%E7%BB%9C"><span class="nav-number">1.1.</span> <span class="nav-text">一、实验环境：分区的是节点间网络，不是客户端网络</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%B8%89%E7%A7%8D%E7%AD%96%E7%95%A5%E5%AE%9E%E6%B5%8B%E6%80%BB%E8%A1%A8"><span class="nav-number">1.2.</span> <span class="nav-text">二、三种策略实测总表</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E9%80%90%E7%AD%96%E7%95%A5%E6%8B%86%E8%A7%A3%EF%BC%9A%E5%B7%AE%E5%88%AB%E5%9C%A8%E2%80%9D%E8%A2%AB%E9%9A%94%E7%A6%BB%E7%9A%84%E7%BB%8F%E5%85%B8%E9%98%9F%E5%88%97%E2%80%9D%E5%92%8C%E2%80%9D%E8%83%BD%E4%B8%8D%E8%83%BD%E8%87%AA%E5%B7%B1%E5%A5%BD%E2%80%9D"><span class="nav-number">1.3.</span> <span class="nav-text">三、逐策略拆解：差别在”被隔离的经典队列”和”能不能自己好”</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-ignore%EF%BC%9A%E5%88%86%E5%8C%BA%E6%9C%9F%E9%97%B4%E4%B8%8D%E5%B9%B2%E9%A2%84%EF%BC%8C%E4%BB%A3%E4%BB%B7%E6%98%AF%E7%BB%8F%E5%85%B8%E9%98%9F%E5%88%97%E2%80%9D%E5%81%87%E7%A1%AE%E8%AE%A4%E2%80%9D-%E4%B8%8D%E8%87%AA%E6%84%88"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 ignore：分区期间不干预，代价是经典队列”假确认” + 不自愈</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-pause-minority%EF%BC%9A%E6%81%A2%E5%A4%8D%E6%9C%80%E5%B9%B2%E5%87%80%EF%BC%8C%E4%BB%A3%E4%BB%B7%E6%98%AF%E5%B0%91%E6%95%B0%E6%B4%BE%E4%B8%80%E4%BE%A7%E5%AE%A2%E6%88%B7%E7%AB%AF%E8%BF%9E%E4%B8%8D%E4%B8%8A"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 pause_minority：恢复最干净，代价是少数派一侧客户端连不上</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-autoheal%EF%BC%9A%E8%83%BD%E7%94%A8%EF%BC%8C%E4%BD%86%E5%88%86%E5%8C%BA%E6%A0%87%E8%AE%B0%E8%B5%96%E7%9D%80%E4%B8%8D%E8%B5%B0"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 autoheal：能用，但分区标记赖着不走</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81net-ticktime%EF%BC%9A%E9%BB%98%E8%AE%A4-60-%E7%A7%92%E6%84%8F%E5%91%B3%E7%9D%80%E9%9A%94%E7%A6%BB%E7%BA%A6%E4%B8%80%E5%88%86%E9%92%9F%E6%89%8D%E7%AC%AC%E4%B8%80%E6%AC%A1%E2%80%9D%E6%9A%82%E5%81%9C%E2%80%9D"><span class="nav-number">1.4.</span> <span class="nav-text">四、net_ticktime：默认 60 秒意味着隔离约一分钟才第一次”暂停”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88-quorum-%E4%B8%8D%E4%B8%A2%E7%A1%AE%E8%AE%A4%EF%BC%8C%E7%BB%8F%E5%85%B8%E9%98%9F%E5%88%97%E5%8D%B4%E4%BC%9A%E2%80%9D%E5%81%87%E7%A1%AE%E8%AE%A4%E2%80%9D"><span class="nav-number">1.5.</span> <span class="nav-text">五、为什么 quorum 不丢确认，经典队列却会”假确认”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E7%89%88%E6%9C%AC%E6%8F%90%E9%86%92%EF%BC%9Acluster-partition-handling-%E5%9C%A8-4-3-0-%E4%B9%8B%E5%90%8E%E5%B7%B2%E8%A2%AB%E7%A7%BB%E9%99%A4"><span class="nav-number">1.6.</span> <span class="nav-text">六、版本提醒：cluster_partition_handling 在 4.3.0 之后已被移除</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E6%AD%A2%E6%8D%9F%E4%B8%8E%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.7.</span> <span class="nav-text">七、止损与防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C%E4%B8%8E%E6%9C%AA%E6%B5%8B%E9%A1%B9"><span class="nav-number">1.8.</span> <span class="nav-text">八、适用边界与未测项</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.9.</span> <span class="nav-text">九、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8D%81%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.10.</span> <span class="nav-text">十、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/RabbitMQ%E7%A8%B3%E5%AE%9A%E6%80%A7-%E7%BD%91%E7%BB%9C%E5%88%86%E5%8C%BA%E7%AD%96%E7%95%A5/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%A8%B3%E5%AE%9A%E6%80%A7%E4%B8%8E%E8%BF%90%E7%BB%B4/" itemprop="url" rel="index"><span itemprop="name">稳定性与运维</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="网络分区三种策略实测：ignore-150-秒不自愈、pause-minority-2-4-秒完整"><a href="#网络分区三种策略实测：ignore-150-秒不自愈、pause-minority-2-4-秒完整" class="headerlink" title="网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整"></a>网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整</h1><p>三节点 RabbitMQ，把节点 1 和另外两个节点之间的网断掉，但客户端还能连到节点 1——这是线上最容易误判的一类故障。实测发现：<strong>quorum 队列在分区期间不会给出”假确认”，多数派一侧 5～11 秒恢复写入；可被隔离节点上的经典队列全程继续确认，这些消息对多数派却不可见</strong>。更麻烦的是恢复网络之后：<code>ignore</code> 等 150 秒都不自愈，<code>pause_minority</code> 2.4 秒就完整，<code>autoheal</code> 能用但分区标记 150 秒不消失。本文用同一套三节点实验把三种策略拆开，顺带说明为什么在 RabbitMQ 4.3 之后这些策略已经被移除。</p>
+<span id="more"></span>
+
+<h2 id="一、实验环境：分区的是节点间网络，不是客户端网络"><a href="#一、实验环境：分区的是节点间网络，不是客户端网络" class="headerlink" title="一、实验环境：分区的是节点间网络，不是客户端网络"></a>一、实验环境：分区的是节点间网络，不是客户端网络</h2><p>【实测环境】<code>rabbitmq:3.13-management</code>（3.13.7，Docker），自建 3 节点集群 <code>lab-rq-1/2/3</code>，每容器内存上限 700 MB，内存水位 450 MB；客户端 pika 1.4.4。每个节点两块网卡：<strong>节点之间走一个内部网络，客户端走另一个网络</strong>——<code>docker network disconnect</code> 只断节点间链路，客户端仍连得到被隔离的节点。这正是线上”某节点和同伴失联、但业务还连着它”的场景。</p>
+<p>负载侧：三个发布者逐条等确认——<strong>P1q</strong> 连节点 1 发布到 quorum 队列 <code>qq</code>、同时也是 <code>qq</code> 的 leader 宿主；<strong>P3q</strong> 连节点 3（多数派一侧）发布到 <code>qq</code>；<strong>P1c</strong> 连节点 1 发布到经典队列 <code>cq1</code>。消费者连节点 3 消费 <code>qq</code>。发布失败（报错或超过 6 秒没确认）就换节点重连、重发同一条，所以会产生重复。<code>net_ticktime</code> 实验里设为 10 秒，默认 60 秒另外单独测了 1 次。</p>
+<pre><code class="highlight mermaid">flowchart TB
+    subgraph MIN[&quot;少数派：节点 1（被隔离，客户端仍可达）&quot;]
+        N1[&quot;节点1&lt;br/&gt;qq leader + cq1 宿主&quot;]
+    end
+    subgraph MAJ[&quot;多数派：节点 2 + 节点 3&quot;]
+        N2[&quot;节点2&lt;br/&gt;follower&quot;]
+        N3[&quot;节点3&lt;br/&gt;follower&quot;]
+    end
+    N1 -.-&gt;|&quot;链路断开 · 由 net_ticktime 检测&quot;| N2
+    N1 -.-&gt;|&quot;链路断开&quot;| N3
+    N2 --- N3
+    P1q[&quot;P1q 发布到 qq&quot;] --&gt; N1
+    P1c[&quot;P1c 发布到 cq1&quot;] --&gt; N1
+    P3q[&quot;P3q 发布到 qq&quot;] --&gt; N3
+    classDef iso fill:#ffe6e6,stroke:#c92a2a,color:#222
+    class N1,P1c iso</code></pre>
+
+<p>隔离节点 1 共 60 秒（<code>net_ticktime=10</code>）。统计口径要留意：leader 变化由管理接口每 0.25 秒轮询，精度约 ±0.75 秒；”最大确认空档”是相邻两次确认的最长间隔，而<strong>发布者每次超时实际耗掉 6.2～10 秒</strong>（6 秒超时 + 0.2～4 秒重连），所以”多快恢复”只能给上界，不是精确切换耗时。</p>
+<h2 id="二、三种策略实测总表"><a href="#二、三种策略实测总表" class="headerlink" title="二、三种策略实测总表"></a>二、三种策略实测总表</h2><table>
+<thead>
+<tr>
+<th>策略（次数）</th>
+<th>P1q：被隔离的 leader（确认中断时间段）</th>
+<th>P3q：多数派一侧发布到 <code>qq</code>（最大确认空档）</th>
+<th>P1c：被隔离节点上的经典队列</th>
+<th>恢复网络后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>**<code>ignore</code>**（4 次）</td>
+<td>最大空档 62.4～66.4 秒：<strong>分区期间一条确认都没有</strong>，只有 6 秒超时；恢复网络后才继续</td>
+<td>5.4 &#x2F; 11.0 &#x2F; 7.7 &#x2F; 10.4 秒</td>
+<td><strong>全程继续确认，没有任何失败</strong>（每次 16,500～17,500 条，分区期间也在收）</td>
+<td><strong>150 秒内集群没有自己恢复</strong>：节点 1 认为运行的只有自己，节点 2、3 认为运行的只有彼此；其中 2 次 <code>cluster_status</code> 写着 “Node … cannot communicate with …”</td>
+</tr>
+<tr>
+<td>**<code>pause_minority</code>**（2 次）</td>
+<td>中断 0.3→62.7 秒、0.3→61.9 秒（**&#x3D; 分区 60 秒 + 恢复后约 2 秒**）</td>
+<td>7.7 &#x2F; 10.4 秒</td>
+<td>第一次失败在 12.8 &#x2F; 9.6 秒；确认中断 12.8→23.0 和 27.6→62.8 秒、9.6→17.2 和 24.3→62.0 秒（<strong>中间那 4.6 &#x2F; 7.1 秒重连上后又有确认</strong>）；最大空档 35.2 &#x2F; 37.7 秒</td>
+<td><strong>恢复网络后 2.4 &#x2F; 2.5 秒</strong>，三个节点都认为集群完整、没有分区标记</td>
+</tr>
+<tr>
+<td>**<code>autoheal</code>**（4 次）</td>
+<td>最大空档 62.4～69.8 秒</td>
+<td>7.7 &#x2F; 10.2 &#x2F; 10.8 &#x2F; 10.5 秒</td>
+<td>约 63 秒（恢复网络后约 3 秒）连接被断开一次，之后重连成功，空档 6.6～7.1 秒</td>
+<td>集群<strong>能用</strong>（<code>running_nodes</code> 三个节点都在），但 <strong>150 秒后管理接口仍显示分区标记（4 次都是）</strong>，其中 2 次 <code>cluster_status</code> 仍写着 “Node … cannot communicate with …”</td>
+</tr>
+</tbody></table>
+<p>先看一条贯穿全部 11 次分区运行的核对结果：**”已确认却没收到”全部是 0**（<code>qq</code> 和 <code>cq1</code> 都是）。分区本身不丢已确认消息；重复则是 <code>qq</code> 1～6 条、<code>cq1</code> 0～2 条，来自失败（超时或断连）后的重发——所以消费者必须按消息 id 幂等。</p>
+<h2 id="三、逐策略拆解：差别在”被隔离的经典队列”和”能不能自己好”"><a href="#三、逐策略拆解：差别在”被隔离的经典队列”和”能不能自己好”" class="headerlink" title="三、逐策略拆解：差别在”被隔离的经典队列”和”能不能自己好”"></a>三、逐策略拆解：差别在”被隔离的经典队列”和”能不能自己好”</h2><h3 id="3-1-ignore：分区期间不干预，代价是经典队列”假确认”-不自愈"><a href="#3-1-ignore：分区期间不干预，代价是经典队列”假确认”-不自愈" class="headerlink" title="3.1 ignore：分区期间不干预，代价是经典队列”假确认” + 不自愈"></a>3.1 <code>ignore</code>：分区期间不干预，代价是经典队列”假确认” + 不自愈</h3><p><code>ignore</code> 的字面意思就是不做任何分区处理。实测里：</p>
+<ul>
+<li>被隔离的 <code>qq</code> leader（P1q）<strong>分区期间一条确认都没给</strong>，只有 6 秒超时，最大空档 62.4～66.4 秒；恢复网络后才继续。这是 quorum 队列的安全表现。</li>
+<li>多数派一侧 P3q 的空档 5.4 &#x2F; 11.0 &#x2F; 7.7 &#x2F; 10.4 秒。这些数字受发布超时影响很大：一次超时耗掉 6.2～10 秒，7.7 秒其实是”一次超时 + 重连到节点 2 后立即确认”，5.4 秒是一次没超时的慢确认，10.x 秒是 7.7 秒再加上重连后第一条确认等了 2.5～3.3 秒。<strong>真实切换时间上界约 11 秒，更细的分辨率本篇测不出</strong>。</li>
+<li><strong>真正的风险在经典队列</strong>：P1c 全程继续确认、没有任何失败，每次 16,500～17,500 条，分区期间也在收。但这些消息对多数派不可见。本篇经典队列只建在节点 1 上，所以没有出现”两边各写一份”的数据分叉；<strong>元数据（队列 &#x2F; 交换机 &#x2F; 绑定在两侧分别声明）的分叉没有测</strong>【没有测到】。</li>
+<li>最麻烦的是<strong>恢复网络后不会自己好</strong>：4 次里 150 秒内都没恢复，节点 1 与节点 2&#x2F;3 各自认为只有自己那一边是运行的。</li>
+<li><strong>补救</strong>：在被隔离节点上 <code>rabbitmqctl stop_app &amp;&amp; rabbitmqctl start_app</code>，<strong>5.3 秒后三个节点都认为集群完整、分区标记消失</strong>【实测，1 次；补救期间发布者还在跑，该次 P1c 多了 1 次连接被服务器关闭】。</li>
+</ul>
+<h3 id="3-2-pause-minority：恢复最干净，代价是少数派一侧客户端连不上"><a href="#3-2-pause-minority：恢复最干净，代价是少数派一侧客户端连不上" class="headerlink" title="3.2 pause_minority：恢复最干净，代价是少数派一侧客户端连不上"></a>3.2 <code>pause_minority</code>：恢复最干净，代价是少数派一侧客户端连不上</h3><p><code>pause_minority</code> 让少数派节点暂停。实测里被隔离节点第一次”暂停”发生在约一个 <code>net_ticktime</code> 之后（<code>net_ticktime=10</code> 时是 9.6～12.8 秒），之后<strong>还有几秒能重连上并确认</strong>——这就是 P1c 的确认在 12.8→23.0 和 27.6→62.8 秒两段中断之间，又出现 4.6 秒空档的原因。</p>
+<ul>
+<li>P1q 中断 0.3→62.7 秒 &#x2F; 0.3→61.9 秒，约等于”分区 60 秒 + 恢复后约 2 秒”。</li>
+<li>P1c 最大空档 35.2 &#x2F; 37.7 秒，重连几乎都失败——少数派暂停后，其上的客户端就是连不上。这是干净恢复的代价。</li>
+<li><strong>恢复网络后 2.4 &#x2F; 2.5 秒</strong>，三个节点都认为集群完整，没有分区标记。三种策略里最干净。</li>
+</ul>
+<h3 id="3-3-autoheal：能用，但分区标记赖着不走"><a href="#3-3-autoheal：能用，但分区标记赖着不走" class="headerlink" title="3.3 autoheal：能用，但分区标记赖着不走"></a>3.3 <code>autoheal</code>：能用，但分区标记赖着不走</h3><p><code>autoheal</code> 会在分区后自动选一侧”赢”并让另一侧重启。实测里集群确实能用（<code>running_nodes</code> 三个节点都在），P1q 最大空档 62.4～69.8 秒，P1c 约 63 秒时连接被断开一次、之后重连成功，空档 6.6～7.1 秒。</p>
+<p>问题是<strong>分区标记 150 秒内没清掉（4 次都是）</strong>；在节点 1 上再 <code>stop_app / start_app</code> 一次，120 秒内标记仍没消掉【实测，1 次】。作者推测是 <code>autoheal</code> 重启了”输”的一侧，但没看日志，也没试在被标记的节点 2&#x2F;3 上重启【未查明】。这些标记对 <code>qq</code> &#x2F; <code>cq1</code> 没有影响，但<strong>会让依赖 <code>cluster_status</code> 的监控一直告警</strong>——这是选它之前必须想清楚的运营成本。</p>
+<h2 id="四、net-ticktime：默认-60-秒意味着隔离约一分钟才第一次”暂停”"><a href="#四、net-ticktime：默认-60-秒意味着隔离约一分钟才第一次”暂停”" class="headerlink" title="四、net_ticktime：默认 60 秒意味着隔离约一分钟才第一次”暂停”"></a>四、<code>net_ticktime</code>：默认 60 秒意味着隔离约一分钟才第一次”暂停”</h2><p><code>net_ticktime</code> 是节点间心跳（net tick）的周期，RabbitMQ 官网说明：每个 <code>net_ticktime</code> 周期内一对节点交换 4 次 tick；若在一个 <code>net_ticktime</code>（±25%）内收不到对端消息，就认为该节点 down。默认 60 秒；<strong>调小会降低检测延迟，但会让短暂网络抖动更容易被误判为分区</strong>；集群所有节点必须一致。</p>
+<p>默认 60 秒的这 1 次实测【实测，<code>net_ticktime=60</code>，<code>pause_minority</code>，隔离 150 秒】很说明问题：</p>
+<ul>
+<li>节点 3 的管理接口发现节点 1 不在，是在<strong>第 68.7 秒</strong>（<code>net_ticktime=10</code> 时是 17.7～18.6 秒）。</li>
+<li>被隔离节点上的经典队列发布者第一次失败在<strong>第 63.0 秒</strong>（<code>net_ticktime=10</code> 时是 9.6～12.8 秒）；63.0→73.1 秒中断后重连上，又确认了约 4.6 秒（到 77.7 秒），之后才一直连不上，直到第 152.3 秒恢复网络。<strong>默认设置下，分区的前约 77 秒里少数派节点基本都在接受写入</strong>。</li>
+<li>但多数派一侧 <code>qq</code> 的发布空档<strong>只有 7.7 秒</strong>（<code>net_ticktime=10</code> 时是 7.7 &#x2F; 10.4 秒）——quorum 队列的 leader 切换不等 <code>net_ticktime</code>。注意这是单次（n&#x3D;1），只能说它没有被拉长到 60 秒【实测，不可外推】。</li>
+</ul>
+<p>配置上还有一个坑：<code>net_ticktime</code> 要<strong>写进配置文件</strong>（素材放在 <code>conf.d/90-lab.conf</code>：<code>net_ticktime = 10</code>）；用环境变量 <code>RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS</code> 传 <code>-kernel net_ticktime</code> 在这个镜像里不生效【未存档：当时的 <code>net_kernel:get_net_ticktime()</code> 返回 60，观察没有存档；生效的间接证据是节点 3 发现节点 1 不在的时间——10 秒时 17.7～18.6 秒、60 秒时 68.7 秒】。</p>
+<h2 id="五、为什么-quorum-不丢确认，经典队列却会”假确认”"><a href="#五、为什么-quorum-不丢确认，经典队列却会”假确认”" class="headerlink" title="五、为什么 quorum 不丢确认，经典队列却会”假确认”"></a>五、为什么 quorum 不丢确认，经典队列却会”假确认”</h2><p>quorum 队列基于 <strong>Raft 共识算法</strong>，多数派（quorum）定义为 <code>⌊N/2⌋+1</code>（向下取整后加一：3 节点需 2 票、5 节点需 3 票）：消息只有在复制到多数派成员后才会发出 publisher confirm；已 confirm 的消息在多数派节点未永久不可用的前提下不应丢失。官方对它的定位写得很直白：**”通常偏好一致性而非可用性”（favours data consistency over availability）**。票数不足时队列不可写，这正是被隔离的 <code>qq</code> leader 在分区期间一条确认都不给的原因。</p>
+<p>经典队列没有副本，宿主节点决定可用性：节点 1 被隔离后，<code>cq1</code> 仍在本机接受并确认写入，但这些消息对多数派不可见。这就是 <code>ignore</code> 策略最危险的地方——<strong>业务侧以为写入成功了，实际上那部分消息在分区期间谁也读不到</strong>。</p>
+<p>所以三种策略的选择，本质是回答两个问题：<strong>要不要让少数派继续写入</strong>，以及<strong>网络恢复后集群能不能自己好</strong>。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;集群出现网络分区&quot;] --&gt; B&#123;&quot;RabbitMQ 版本?&quot;&#125;
+    B -- &quot;4.3.0 及以上&quot; --&gt; C[&quot;分区策略已移除&lt;br/&gt;Khepri + Raft 自适应故障检测&quot;]
+    B -- &quot;4.3.0 以下（Mnesia 时代）&quot; --&gt; D&#123;&quot;首要目标?&quot;&#125;
+    D -- &quot;一致性优先：少数派不得写入&quot; --&gt; E[&quot;pause_minority&lt;br/&gt;恢复后 2.4~2.5s 集群完整&quot;]
+    D -- &quot;可用性优先：网络极可靠&quot; --&gt; F[&quot;ignore&lt;br/&gt;150s 不自愈，需手动恢复&quot;]
+    D -- &quot;自动重新选举&quot; --&gt; G[&quot;autoheal&lt;br/&gt;能用但分区标记不消失&quot;]
+    classDef ok fill:#e6f7e6,stroke:#2f9e44,color:#222
+    classDef risk fill:#ffe6e6,stroke:#c92a2a,color:#222
+    class E ok
+    class F,G risk</code></pre>
+
+<h2 id="六、版本提醒：cluster-partition-handling-在-4-3-0-之后已被移除"><a href="#六、版本提醒：cluster-partition-handling-在-4-3-0-之后已被移除" class="headerlink" title="六、版本提醒：cluster_partition_handling 在 4.3.0 之后已被移除"></a>六、版本提醒：<code>cluster_partition_handling</code> 在 4.3.0 之后已被移除</h2><p>这是一条<strong>联网核查到的最新事实，也最容易踩坑</strong>：RabbitMQ 官方文档说明，从 <strong>4.3.0</strong> 起，元数据只剩基于 Raft 的 Khepri 一种存储，Mnesia 被移除，<strong>Mnesia 时代所需的分区处理策略也一并移除</strong>；<code>cluster_partition_handling</code> 等配置项为了向后兼容仍被接受，但<strong>不再有任何效果</strong>（”accepted but have no effect”），应尽快从配置里删掉。4.3.0 之后，quorum 队列、stream 协调器、Khepri 元数据都是 Raft-based，配合自适应故障检测处理节点不可达。</p>
+<p>本文所有实测数字来自 <strong>3.13.7</strong>，也就是 4.3 之前、这些策略仍然生效的版本。如果你的集群已经是 4.3+，请不要照搬 <code>pause_minority</code> 的配置去”解决”分区问题——它根本不会生效，应该按 Raft 特征重新设计（保证多数派在线、节点分布在不同故障域）。</p>
+<h2 id="七、止损与防复发"><a href="#七、止损与防复发" class="headerlink" title="七、止损与防复发"></a>七、止损与防复发</h2><p>先保留现场：各节点 <code>rabbitmqctl cluster_status</code>（看 “Network Partitions” 段）、<code>rabbitmq-queues quorum_status &lt;队列&gt;</code>、各节点日志。</p>
+<ul>
+<li><strong><code>ignore</code> 下恢复网络后手动重启被隔离的一侧</strong>：<code>stop_app</code> + <code>start_app</code>，实测 5.3 秒恢复。</li>
+<li><strong>生产配置（3.13 及之前）</strong>：3 &#x2F; 5 个奇数节点 + <code>cluster_partition_handling = pause_minority</code>；重要队列用 quorum 队列。</li>
+<li><strong><code>net_ticktime</code> 的取舍</strong>：调小能让少数派更早暂停，但也会让短暂抖动更容易被判成分区；默认 60 秒与 10 秒的差别是本篇实测，要不要调是经验判断。</li>
+<li><strong>业务侧</strong>：分区期间要能容忍约 5～11 秒的写入停顿；每次发布设超时（本篇 6 秒）、配置多个节点地址轮换重连、消息带唯一 id、消费者按 id 幂等去重。</li>
+</ul>
+<h2 id="八、适用边界与未测项"><a href="#八、适用边界与未测项" class="headerlink" title="八、适用边界与未测项"></a>八、适用边界与未测项</h2><p>【实测条件：<code>rabbitmq:3.13-management</code>（3.13.7，Docker），3 节点、每节点 700 MB；无磁盘 &#x2F; 内存压力、数据量很小；每项 1～4 次；网络为本机 Docker 网络。所有数字只说明现象与量级，不能外推到生产 SLA】</p>
+<p><strong>未测 &#x2F; 未查明</strong>：</p>
+<ul>
+<li>元数据分叉（队列 &#x2F; 交换机 &#x2F; 绑定在两侧分别声明）没有测；本篇经典队列只在节点 1 上，没有出现两写分叉【没有测到】。</li>
+<li><code>autoheal</code> 分区标记不消失的原因：没看日志，也没试在被标记的节点 2 &#x2F; 3 上重启【未查明】。</li>
+<li>多数派一侧 quorum 切换的精确耗时：受发布超时（6.2～10 秒）影响，只能给上界约 11 秒，没有更细分辨率。</li>
+<li><code>net_ticktime=60</code> 下”切换不等 tick”的结论只有 1 次（n&#x3D;1），不可外推。</li>
+<li>环境变量传 <code>net_ticktime</code> 不生效这件事原始输出没有存档【未存档】。</li>
+<li>4.3.0+ 版本的实际分区行为本篇没有实测，结论来自官方文档。</li>
+</ul>
+<h2 id="九、常见误区澄清"><a href="#九、常见误区澄清" class="headerlink" title="九、常见误区澄清"></a>九、常见误区澄清</h2><ol>
+<li>**”网络分区 &#x3D; 消息丢失”**——11 次分区运行里”已确认却没收到”全部是 0；丢的是”可用性”，不是已确认消息。重复倒是有（quorum 1～6 条、经典 0～2 条），必须幂等。</li>
+<li>**”quorum 队列分区时会假确认”**——被隔离的 <code>qq</code> leader 分区期间一条确认都没给；给确认的只有被隔离的经典队列 <code>cq1</code>，那才是假确认。</li>
+<li>**”<code>ignore</code> 最省事，恢复网络就好”**——4 次里 150 秒内都没自愈，必须手动 <code>stop_app / start_app</code>（5.3 秒）才能恢复。</li>
+<li>**”<code>pause_minority</code> 没有代价”**——恢复最干净（2.4 秒）没错，但少数派一侧客户端约 35～38 秒没有确认，且第一次暂停要等约一个 <code>net_ticktime</code>（默认 60 秒）。</li>
+<li>**”<code>autoheal</code> 能自愈就万事大吉”**——集群能用，但分区标记 150 秒不消失，连重启一次也清不掉，会让依赖 <code>cluster_status</code> 的监控一直告警。</li>
+<li>**”把 <code>net_ticktime</code> 调小就一定更安全”**——调小确实更早暂停，但也会让短暂网络抖动更容易被误判为分区；且必须写进配置文件，环境变量方式在本镜像不生效。</li>
+<li>**”升级到 4.3+ 后继续配 <code>pause_minority</code>“**——这些分区策略在 4.3.0 起已被移除，配置项虽然还能写但不再生效，应删掉并按 Raft 特征设计。</li>
+</ol>
+<h2 id="十、小结"><a href="#十、小结" class="headerlink" title="十、小结"></a>十、小结</h2><ol>
+<li>**<code>ignore</code>**：分区期间经典队列全程假确认（16,500～17,500 条），quorum 不假确认；恢复网络后 150 秒不自愈，需手动重启被隔离一侧（5.3 秒）。只适合网络极可靠、宁可要可用性的场景。</li>
+<li>**<code>pause_minority</code>**：少数派暂停，恢复后 2.4 &#x2F; 2.5 秒集群完整、无分区标记；代价是少数派客户端约 35～38 秒连不上，且第一次暂停要等约一个 <code>net_ticktime</code>。</li>
+<li>**<code>autoheal</code>**：集群能用，但分区标记 150 秒不消失（4 次都是），监控会一直告警；选择前先确认Ops能接受这个尾巴。</li>
+<li><strong>quorum 队列的安全边界</strong>：基于 Raft 多数派 <code>⌊N/2⌋+1</code>（3 节点需 2 票、5 节点需 3 票），confirm 只在复制到多数派后发出；偏好一致性而非可用性，票数不足就不可写——被隔离 leader 分区期间零确认正是这个机制。</li>
+<li><strong>经典队列是风险点</strong>：无副本，宿主节点被隔离后仍确认写入，但这些消息对多数派不可见；<code>ignore</code> 下尤其危险。</li>
+<li><strong><code>net_ticktime</code> 默认 60 秒</strong>：隔离约一分钟才第一次暂停，前约 77 秒少数派基本都在接受写入；多数派 quorum 切换不等它（60 秒时仍 7.7 秒，单次）。要写进配置文件，调小需权衡抖动误判。</li>
+<li><strong>版本红线</strong>：RabbitMQ 4.3.0 起 Mnesia 和分区处理策略被移除，<code>cluster_partition_handling</code> 保留但无效果；本文数字仅适用于 3.13.7 这类 4.3 之前的版本。</li>
+</ol>
+<blockquote>
+<p><strong>数据边界</strong>：以上数字来自 RabbitMQ 3.13.7 的 3 节点 Docker 本机实验，每项 1～4 次，数据量小、本机网络，仅用于说明机制与量级，不可外推为生产 SLA。</p>
+<p><strong>待核实 &#x2F; 未测</strong>：元数据分叉、<code>autoheal</code> 标记残留原因、跨机房与慢磁盘环境、4.3.0+ 分区实际行为均未测；<code>net_ticktime=60</code> 下 quorum 切换结论为单次；环境变量传 <code>net_ticktime</code> 不生效一项原始输出未存档。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E9%AB%98%E5%8F%AF%E7%94%A8/" rel="tag"># 高可用</a>
+              <a href="/tags/%E7%A8%B3%E5%AE%9A%E6%80%A7%E4%B8%8E%E8%BF%90%E7%BB%B4/" rel="tag"># 稳定性与运维</a>
+              <a href="/tags/RabbitMQ/" rel="tag"># RabbitMQ</a>
+              <a href="/tags/%E7%BD%91%E7%BB%9C%E5%88%86%E5%8C%BA/" rel="tag"># 网络分区</a>
+              <a href="/tags/quorum%E9%98%9F%E5%88%97/" rel="tag"># quorum队列</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Redis%E7%A8%B3%E5%AE%9A%E6%80%A7-%E8%84%91%E8%A3%82%E4%B8%8Emin-replicas/" rel="prev" title="脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条">
+                  <i class="fa fa-angle-left"></i> 脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A4%A7key%E4%B8%8E%E6%85%A2%E5%91%BD%E4%BB%A4/" rel="next" title="DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久">
+                  DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

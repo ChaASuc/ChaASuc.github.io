@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="Java 反射完整上手：三种 Class 获取方式 + Field&#x2F;Method 操作 + JDK 17 强封装踩坑[toc] 你写的 @Autowired 为什么能把私有字段悄悄注入进去？为什么同一份反射代码在 Java 8 上跑得好好的，到 Java 17 就抛出了 InaccessibleObjectException？又为什么大家都说”反射慢”，Spring、MyBatis 却一">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Java 反射完整上手：三种 Class 获取方式 + Field&#x2F;Method 操作 + JDK 17 强封装踩坑">
+<meta property="og:url" content="https://chaasuc.github.io/2019/03/12/Java%E5%8F%8D%E5%B0%84/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="Java 反射完整上手：三种 Class 获取方式 + Field&#x2F;Method 操作 + JDK 17 强封装踩坑[toc] 你写的 @Autowired 为什么能把私有字段悄悄注入进去？为什么同一份反射代码在 Java 8 上跑得好好的，到 Java 17 就抛出了 InaccessibleObjectException？又为什么大家都说”反射慢”，Spring、MyBatis 却一">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210313232232665.png">
+<meta property="article:published_time" content="2019-03-12T12:15:24.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="反射">
+<meta property="article:tag" content="模块化">
+<meta property="article:tag" content="MethodHandle">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210313232232665.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/03/12/Java%E5%8F%8D%E5%B0%84/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/03/12/Java%E5%8F%8D%E5%B0%84/","path":"2019/03/12/Java反射/","title":"Java 反射完整上手：三种 Class 获取方式 + Field/Method 操作 + JDK 17 强封装踩坑"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>Java 反射完整上手：三种 Class 获取方式 + Field/Method 操作 + JDK 17 强封装踩坑 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Java-%E5%8F%8D%E5%B0%84%E5%AE%8C%E6%95%B4%E4%B8%8A%E6%89%8B%EF%BC%9A%E4%B8%89%E7%A7%8D-Class-%E8%8E%B7%E5%8F%96%E6%96%B9%E5%BC%8F-Field-Method-%E6%93%8D%E4%BD%9C-JDK-17-%E5%BC%BA%E5%B0%81%E8%A3%85%E8%B8%A9%E5%9D%91"><span class="nav-number">1.</span> <span class="nav-text">Java 反射完整上手：三种 Class 获取方式 + Field&#x2F;Method 操作 + JDK 17 强封装踩坑</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E4%BB%80%E4%B9%88%E6%98%AF%E5%8F%8D%E5%B0%84%EF%BC%9F"><span class="nav-number">1.1.</span> <span class="nav-text">一、什么是反射？</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%8F%8D%E5%B0%84%E7%9A%84%E4%BC%98%E7%BC%BA%E7%82%B9"><span class="nav-number">1.2.</span> <span class="nav-text">二、反射的优缺点</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%8F%8D%E5%B0%84%E7%9A%84%E7%94%A8%E9%80%94"><span class="nav-number">1.3.</span> <span class="nav-text">三、反射的用途</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%8F%8D%E5%B0%84%E5%B8%B8%E7%94%A8%E7%9A%84%E7%B1%BB"><span class="nav-number">1.4.</span> <span class="nav-text">四、反射常用的类</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%8F%8D%E5%B0%84%E7%9A%84%E5%9F%BA%E6%9C%AC%E4%BD%BF%E7%94%A8%EF%BC%9A%E8%8E%B7%E5%8F%96-Class-%E5%AF%B9%E8%B1%A1"><span class="nav-number">1.5.</span> <span class="nav-text">五、反射的基本使用：获取 Class 对象</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#5-1-%E4%B8%89%E7%A7%8D%E8%8E%B7%E5%8F%96-Class-%E7%9A%84%E6%96%B9%E5%BC%8F"><span class="nav-number">1.5.1.</span> <span class="nav-text">5.1 三种获取 Class 的方式</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-2-%E5%88%A4%E6%96%AD%E6%98%AF%E5%90%A6%E4%B8%BA%E6%9F%90%E4%B8%AA%E7%B1%BB%E7%9A%84%E5%AE%9E%E4%BE%8B"><span class="nav-number">1.5.2.</span> <span class="nav-text">5.2 判断是否为某个类的实例</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-3-%E5%88%9B%E5%BB%BA%E5%AE%9E%E4%BE%8B"><span class="nav-number">1.5.3.</span> <span class="nav-text">5.3 创建实例</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E8%AF%BB%E5%86%99%E5%AD%97%E6%AE%B5%E4%B8%8E%E8%B0%83%E7%94%A8%E6%96%B9%E6%B3%95"><span class="nav-number">1.6.</span> <span class="nav-text">六、读写字段与调用方法</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%8F%8D%E5%B0%84%E4%B8%8E%E6%A8%A1%E5%9D%97%E5%8C%96%EF%BC%88JDK-9-%EF%BC%89"><span class="nav-number">1.7.</span> <span class="nav-text">七、反射与模块化（JDK 9+）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#7-1-%E6%BC%94%E8%BF%9B%E6%97%B6%E9%97%B4%E7%BA%BF%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.7.1.</span> <span class="nav-text">7.1 演进时间线（截至 2026-11）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#7-2-%E4%B8%80%E4%B8%AA%E6%9C%80%E5%B0%8F%E5%A4%8D%E7%8E%B0"><span class="nav-number">1.7.2.</span> <span class="nav-text">7.2 一个最小复现</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#7-3-%E4%BF%AE%E6%B3%95%E4%B8%8E%E5%8F%96%E8%88%8D"><span class="nav-number">1.7.3.</span> <span class="nav-text">7.3 修法与取舍</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/03/12/Java%E5%8F%8D%E5%B0%84/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="Java 反射完整上手：三种 Class 获取方式 + Field&#x2F;Method 操作 + JDK 17 强封装踩坑 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Java 反射完整上手：三种 Class 获取方式 + Field/Method 操作 + JDK 17 强封装踩坑
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-03-12 20:15:24" itemprop="dateCreated datePublished" datetime="2019-03-12T20:15:24+08:00">2019-03-12</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Java/" itemprop="url" rel="index"><span itemprop="name">Java</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>10 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="Java-反射完整上手：三种-Class-获取方式-Field-Method-操作-JDK-17-强封装踩坑"><a href="#Java-反射完整上手：三种-Class-获取方式-Field-Method-操作-JDK-17-强封装踩坑" class="headerlink" title="Java 反射完整上手：三种 Class 获取方式 + Field&#x2F;Method 操作 + JDK 17 强封装踩坑"></a>Java 反射完整上手：三种 Class 获取方式 + Field&#x2F;Method 操作 + JDK 17 强封装踩坑</h1><p>[toc]</p>
+<p>你写的 <code>@Autowired</code> 为什么能把私有字段悄悄注入进去？为什么同一份反射代码在 Java 8 上跑得好好的，到 Java 17 就抛出了 <code>InaccessibleObjectException</code>？又为什么大家都说”反射慢”，Spring、MyBatis 却一天也离不开它？</p>
+<p>本文从反射的本质讲起，把”三种拿 <code>Class</code> 对象的方式 → 创建实例 → 读写字段与调用方法 → JDK 9&#x2F;16&#x2F;17&#x2F;18 的版本演进与踩坑”一次讲透。先给结论：<strong>日常优先用 <code>Class.forName(全限定名)</code>；生产代码创建实例用 <code>getDeclaredConstructor().newInstance()</code>；在 JDK 16+ 上访问 JDK 内部私有成员，绕不开模块强封装，要 <code>--add-opens</code> 或改用公开 API。</strong></p>
+<span id="more"></span>
+
+<h2 id="一、什么是反射？"><a href="#一、什么是反射？" class="headerlink" title="一、什么是反射？"></a>一、什么是反射？</h2><ul>
+<li><p>反射（Reflection）是 Java 的<strong>运行时自省（introspection）</strong>能力：程序在运行时动态加载类、获取类的元信息（字段、方法、构造器、修饰符等），并据此操作类或对象的属性与方法。</p>
+</li>
+<li><p>本质：JVM 为每个已加载的类型在方法区（JDK 8 及以前是永久代，JDK 8 起改为元空间）中维护一份类型元数据，<code>java.lang.Class</code> 对象是访问这份元数据的入口。拿到 <code>Class</code> 对象，就等于拿到了这个类的”说明书”——可以在运行时读它、用它创建对象、调用它的方法。</p>
+</li>
+<li><p>类加载与反射原理图：</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210313232232665.png" alt="image-20210313232232665"></p>
+</li>
+</ul>
+<p>反射的核心 API 都围绕 <code>Class</code> 展开，彼此关系如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    C[&quot;Class&amp;lt;?&amp;gt;&lt;br/&gt;反射总入口&quot;] --&gt; Ct[&quot;Constructor&amp;lt;T&amp;gt;&lt;br/&gt;构造器&quot;]
+    C --&gt; F[&quot;Field&lt;br/&gt;字段&quot;]
+    C --&gt; M[&quot;Method&lt;br/&gt;方法&quot;]
+    C --&gt; Mo[&quot;Modifier&lt;br/&gt;修饰符&quot;]
+    Ct --&gt;|&quot;newInstance()&quot;| O[&quot;实例对象&quot;]
+    F --&gt;|&quot;get / set&quot;| FV[&quot;字段值读写&quot;]
+    M --&gt;|&quot;invoke()&quot;| MV[&quot;方法返回值&quot;]
+    classDef center fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    class C center</code></pre>
+
+<blockquote>
+<p>注意：<code>Class</code> 本身并不在 <code>java.lang.reflect</code> 包，而是 <code>java.lang.Class</code>；<code>Field</code> &#x2F; <code>Method</code> &#x2F; <code>Constructor</code> &#x2F; <code>Modifier</code> 才在 <code>java.lang.reflect</code> 包下。这也是为什么用 <code>Class</code> 时通常不需要额外导包。</p>
+</blockquote>
+<h2 id="二、反射的优缺点"><a href="#二、反射的优缺点" class="headerlink" title="二、反射的优缺点"></a>二、反射的优缺点</h2><ul>
+<li><strong>优点</strong>：增加程序的灵活性，避免把类型写死在代码里。Java 是先编译后运行的语言，按照常规方式实例化一个类，往往要修改源代码再重新编译；而反射可以在运行时从配置文件中读取类信息并实例化，无需重新编译——这正是 Spring XML 配置能”声明式”装配 Bean 的基础。</li>
+<li><strong>缺点</strong>：<ul>
+<li><strong>性能开销</strong>：反射是在<strong>运行时</strong>动态解析类信息、查找方法并调用，涉及动态类型解析与访问检查，JVM 难以像静态代码那样做内联等优化，因此效率比直接调用低。在性能敏感的热点路径（hot path）上应谨慎使用，或把反射得到的 <code>Method</code> &#x2F; <code>Field</code> 缓存进 <code>static final</code> 字段，便于 JIT 常量折叠。<strong>版本事实</strong>：自 JDK 18（JEP 416，<em>Reimplement Core Reflection with Method Handles</em>）起，核心反射 <code>Method</code> &#x2F; <code>Constructor</code> &#x2F; <code>Field</code> 已基于 <code>MethodHandle</code> 重新实现，替代了旧的 native + 动态字节码 stub 的”膨胀式（inflating）”实现，性能与可维护性显著提升；<strong>JDK 17 及以前仍是膨胀式实现</strong>。需要澄清的是，JDK 9 引入的是模块系统（JEP 261），并不是 MethodHandle 重实现反射，这一点经常被混淆。即便在 JDK 18+，反射调用仍不及直接调用，热点路径仍需谨慎。截至 2026-11，JDK 21 沿用该实现；JDK 25 是否引入反射相关新增「待核实」。</li>
+<li><strong>内部暴露</strong>：反射可以执行正常情况下不允许的操作（比如访问私有方法和属性），因此会破坏封装、导致出乎意料的行为——表面上功能正常，实则埋下抽象被破坏的隐患。在高版本 JDK 上，这种”越界访问”还会被模块系统直接拦下（见第七节）。</li>
+</ul>
+</li>
+</ul>
+<p>直接调用与反射调用的取舍：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>直接调用</th>
+<th>反射调用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>类型确定时机</td>
+<td>编译期</td>
+<td>运行时</td>
+</tr>
+<tr>
+<td>是否可做内联等优化</td>
+<td>容易</td>
+<td>困难（JDK 18+ 已有改善）</td>
+</tr>
+<tr>
+<td>灵活性</td>
+<td>低，需改代码重编译</td>
+<td>高，可由配置驱动</td>
+</tr>
+<tr>
+<td>访问私有成员</td>
+<td>不允许</td>
+<td>允许（受限版本与模块约束）</td>
+</tr>
+<tr>
+<td>典型场景</td>
+<td>业务逻辑、热点路径</td>
+<td>框架、IOC 容器、通用工具</td>
+</tr>
+</tbody></table>
+<h2 id="三、反射的用途"><a href="#三、反射的用途" class="headerlink" title="三、反射的用途"></a>三、反射的用途</h2><ul>
+<li>框架开发：Spring 读取 XML &#x2F; 注解配置并加载、实例化 Bean，完成依赖注入；MyBatis 把查询结果映射到 Java 对象时，也用反射读写字段。可以说，<strong>没有反射，就没有声明式配置的 Java 框架</strong>——这也是本文把它称为”框架基石”的原因。</li>
+<li>通用工具与测试：序列化 &#x2F; 反序列化框架（如 Jackson）、依赖注入容器、单元测试 Mock 框架，都大量依赖运行时元信息。</li>
+<li>IDE 与调试器：代码补全、断点求值，本质也是在运行&#x2F;分析期读取类型元信息。</li>
+</ul>
+<p>拿到实例只是第一步，反射更常见的用途是读写字段与调用方法——第五节先讲怎么拿到入口，第六节再讲怎么”用起来”。</p>
+<h2 id="四、反射常用的类"><a href="#四、反射常用的类" class="headerlink" title="四、反射常用的类"></a>四、反射常用的类</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">java.lang.Class;              // 反射入口，代表一个类 / 接口 / 枚举等</span><br><span class="line"></span><br><span class="line">java.lang.reflect.Constructor; // 构造器元信息，可实例化对象</span><br><span class="line">java.lang.reflect.Field;       // 字段元信息，可读写字段值</span><br><span class="line">java.lang.reflect.Method;      // 方法元信息，可调用方法</span><br><span class="line">java.lang.reflect.Modifier;    // 解析 public / static / final 等修饰符</span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>类</th>
+<th>中文全称 &#x2F; 含义</th>
+<th>主要能力</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Class</code></td>
+<td>类对象，类型的运行时表示</td>
+<td>获取构造器、字段、方法，判断类型、创建实例</td>
+</tr>
+<tr>
+<td><code>Constructor</code></td>
+<td>构造器</td>
+<td><code>newInstance()</code> 实例化，可指定构造器</td>
+</tr>
+<tr>
+<td><code>Field</code></td>
+<td>字段</td>
+<td><code>get()</code> &#x2F; <code>set()</code> 读写字段值</td>
+</tr>
+<tr>
+<td><code>Method</code></td>
+<td>方法</td>
+<td><code>invoke()</code> 调用方法</td>
+</tr>
+<tr>
+<td><code>Modifier</code></td>
+<td>修饰符</td>
+<td>解析修饰符位掩码</td>
+</tr>
+</tbody></table>
+<h2 id="五、反射的基本使用：获取-Class-对象"><a href="#五、反射的基本使用：获取-Class-对象" class="headerlink" title="五、反射的基本使用：获取 Class 对象"></a>五、反射的基本使用：获取 <code>Class</code> 对象</h2><h3 id="5-1-三种获取-Class-的方式"><a href="#5-1-三种获取-Class-的方式" class="headerlink" title="5.1 三种获取 Class 的方式"></a>5.1 三种获取 <code>Class</code> 的方式</h3><ul>
+<li>调用对象的 <code>getClass()</code> 方法；</li>
+<li>调用类的静态属性 <code>class</code>；</li>
+<li>调用 <code>Class</code> 的静态方法 <code>forName(&quot;类全限定名&quot;)</code>（最常用）。</li>
+</ul>
+<p>选哪种取决于你手里有什么：已持有对象就用 <code>getClass()</code>，编译期已知类型就用 <code>TypeName.class</code>，只有字符串（比如来自配置文件）就用 <code>Class.forName()</code>。决策过程如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    S[&quot;要获取 Class 对象&quot;] --&gt; Q1&#123;&quot;已持有该类的实例?&quot;&#125;
+    Q1 -- 是 --&gt; A[&quot;instance.getClass()&lt;br/&gt;运行时、需先有对象&quot;]
+    Q1 -- 否 --&gt; Q2&#123;&quot;编译期已知具体类型?&quot;&#125;
+    Q2 -- 是 --&gt; B[&quot;TypeName.class&lt;br/&gt;编译期确定、更直接&quot;]
+    Q2 -- 否 --&gt; C[&quot;Class.forName(全限定名)&lt;br/&gt;最灵活、可来自配置&quot;]
+    A --&gt; R[&quot;Class&amp;lt;?&amp;gt; 实例&quot;]
+    B --&gt; R
+    C --&gt; R</code></pre>
+
+<p>三种方式对比：</p>
+<table>
+<thead>
+<tr>
+<th>获取方式</th>
+<th>前提</th>
+<th>是否需要导包</th>
+<th>是否触发类初始化</th>
+<th>典型场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>对象.getClass()</code></td>
+<td>已有实例</td>
+<td>否</td>
+<td>—（类已初始化）</td>
+<td>运行时已知对象，类型不变</td>
+</tr>
+<tr>
+<td><code>类名.class</code></td>
+<td>编译期已知类型</td>
+<td>是（需 import）</td>
+<td>否</td>
+<td>作为常量传递、框架注册</td>
+</tr>
+<tr>
+<td><code>Class.forName(全限定名)</code></td>
+<td>只有字符串</td>
+<td>否</td>
+<td>是（默认）</td>
+<td>配置文件驱动、插件加载</td>
+</tr>
+</tbody></table>
+<p>一般更常用第三种：第一种对象都有了再反射意义不大；第二种需要导入类，依赖太强，不导包就编译报错；第三种一个字符串既可以写死也可以放在配置文件里，灵活得多。</p>
+<p>下面代码假设 <code>Person</code> 位于 <code>cn.deschen.reflect</code> 包下（请按你项目的实际包路径调整）；示例中省略了 <code>import</code>，实际使用时按需引入 <code>java.lang.reflect.*</code>：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">package</span> cn.deschen.reflect;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">ReflectCase</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/**</span></span><br><span class="line"><span class="comment">     * 获取 Class 对象的三种方式</span></span><br><span class="line"><span class="comment">     */</span></span><br><span class="line">    <span class="meta">@Test</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">getClassTest</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="comment">// 1、调用对象的 getClass() 方法</span></span><br><span class="line">        <span class="type">Person</span> <span class="variable">person</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Person</span>(<span class="string">&quot;张三&quot;</span>, <span class="number">12</span>);</span><br><span class="line">        <span class="type">Class</span>&lt;? extends Person&gt; <span class="variable">personClass1</span> <span class="operator">=</span> person.getClass();</span><br><span class="line">        System.out.println(personClass1);</span><br><span class="line"></span><br><span class="line">        <span class="comment">// 2、调用类的静态属性 class</span></span><br><span class="line">        <span class="type">Class</span>&lt;Person&gt; <span class="variable">personClass2</span> <span class="operator">=</span> Person.class;</span><br><span class="line">        System.out.println(personClass2);</span><br><span class="line"></span><br><span class="line">        <span class="comment">// 3、调用 Class 的静态方法 forName(&quot;类全限定名&quot;)</span></span><br><span class="line">        <span class="type">Class</span>&lt;?&gt; <span class="variable">personClass3</span> <span class="operator">=</span> <span class="literal">null</span>;</span><br><span class="line">        <span class="keyword">try</span> &#123;</span><br><span class="line">            <span class="comment">// 注意：forName 参数必须是完整的包限定名 + 类名</span></span><br><span class="line">            personClass3 = Class.forName(<span class="string">&quot;cn.deschen.reflect.Person&quot;</span>);</span><br><span class="line">            System.out.println(personClass3);</span><br><span class="line">        &#125; <span class="keyword">catch</span> (ClassNotFoundException e) &#123;</span><br><span class="line">            e.printStackTrace();</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        <span class="comment">// 在【同一类加载器】下，一个类只有一个 Class 对象，所以三次比较结果都是 true</span></span><br><span class="line">        System.out.println(personClass1 == personClass2);</span><br><span class="line">        System.out.println(personClass2 == personClass3);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">Person</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> String name;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> Integer age;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">Person</span><span class="params">()</span> &#123;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">Person</span><span class="params">(String name, Integer age)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.name = name;</span><br><span class="line">        <span class="built_in">this</span>.age = age;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">String</span> <span class="title function_">getName</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> name;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">setName</span><span class="params">(String name)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.name = name;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">Integer</span> <span class="title function_">getAge</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> age;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">setAge</span><span class="params">(Integer age)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.age = age;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">String</span> <span class="title function_">toString</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;Person&#123;&quot;</span> +</span><br><span class="line">                <span class="string">&quot;name=&#x27;&quot;</span> + name + <span class="string">&#x27;\&#x27;&#x27;</span> +</span><br><span class="line">                <span class="string">&quot;, age=&quot;</span> + age +</span><br><span class="line">                <span class="string">&#x27;&#125;&#x27;</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>关于”唯一 Class 对象”：严格来说，唯一性成立于<strong>同一个类加载器（ClassLoader）之下</strong>。JVM 中一个类由”全限定名 + 定义它的类加载器”共同确定，不同类加载器加载同名类会得到不同的 <code>Class</code> 对象——这正是很多容器隔离、热部署机制的基础。</p>
+</blockquote>
+<h3 id="5-2-判断是否为某个类的实例"><a href="#5-2-判断是否为某个类的实例" class="headerlink" title="5.2 判断是否为某个类的实例"></a>5.2 判断是否为某个类的实例</h3><p>一般地，使用 <code>instanceof</code> 关键字判断是否为某个类的实例；同时也可以借助反射中 <code>Class</code> 对象的 <code>isInstance()</code> 方法来判断是否<strong>是</strong>某个类的实例。后者定义在 <code>Class</code> 中，是一个 native 方法，底层由 JVM 实现。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/**</span></span><br><span class="line"><span class="comment"> * 判断是否为某类实例</span></span><br><span class="line"><span class="comment"> */</span></span><br><span class="line"><span class="meta">@Test</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">void</span> <span class="title function_">isInstanceTest</span><span class="params">()</span> &#123;</span><br><span class="line">    <span class="type">Person</span> <span class="variable">person</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Person</span>();</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 1、使用 instanceof 判断</span></span><br><span class="line">    System.out.println(person <span class="keyword">instanceof</span> Person);</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 2、使用 类.isInstance(实例) 判断</span></span><br><span class="line">    System.out.println(Person.class.isInstance(person));</span><br><span class="line">    System.out.println(ReflectCase.class.isInstance(person));</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="5-3-创建实例"><a href="#5-3-创建实例" class="headerlink" title="5.3 创建实例"></a>5.3 创建实例</h3><p>通过反射生成对象主要有两种方法：</p>
+<ul>
+<li>使用 <code>Class</code> 对象的 <code>newInstance()</code> 方法——**自 Java 9 起已标记 <code>@Deprecated</code>**，仅作历史对照，且不推荐在生产代码中使用；</li>
+<li>先通过 <code>Class</code> 对象获取指定的 <code>Constructor</code> 对象，再调用 <code>Constructor.newInstance()</code> 创建实例——这是<strong>推荐写法</strong>，可以指定构造器、异常处理更明确，也更便于 JIT 优化。</li>
+</ul>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/**</span></span><br><span class="line"><span class="comment"> * 创建实例</span></span><br><span class="line"><span class="comment"> */</span></span><br><span class="line"><span class="meta">@Test</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">void</span> <span class="title function_">getInstance</span><span class="params">()</span> &#123;</span><br><span class="line">    <span class="comment">// 1、历史写法：Class.newInstance() 自 Java 9 起 deprecated，仅作对照</span></span><br><span class="line">    <span class="type">Person</span> <span class="variable">person1</span> <span class="operator">=</span> <span class="literal">null</span>;</span><br><span class="line">    <span class="keyword">try</span> &#123;</span><br><span class="line">        person1 = Person.class.newInstance();</span><br><span class="line">    &#125; <span class="keyword">catch</span> (InstantiationException e) &#123;</span><br><span class="line">        e.printStackTrace();</span><br><span class="line">    &#125; <span class="keyword">catch</span> (IllegalAccessException e) &#123;</span><br><span class="line">        e.printStackTrace();</span><br><span class="line">    &#125;</span><br><span class="line">    System.out.println(person1.toString());</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 2、推荐写法：先获取 Constructor，再调用其 newInstance()</span></span><br><span class="line">    <span class="type">Person</span> <span class="variable">person2</span> <span class="operator">=</span> <span class="literal">null</span>;</span><br><span class="line">    <span class="keyword">try</span> &#123;</span><br><span class="line">        <span class="type">Constructor</span>&lt;Person&gt; <span class="variable">constructor</span> <span class="operator">=</span> Person.class.getConstructor();</span><br><span class="line">        person2 = constructor.newInstance();</span><br><span class="line">    &#125; <span class="keyword">catch</span> (NoSuchMethodException e) &#123;</span><br><span class="line">        e.printStackTrace();</span><br><span class="line">    &#125; <span class="keyword">catch</span> (IllegalAccessException e) &#123;</span><br><span class="line">        e.printStackTrace();</span><br><span class="line">    &#125; <span class="keyword">catch</span> (InstantiationException e) &#123;</span><br><span class="line">        e.printStackTrace();</span><br><span class="line">    &#125; <span class="keyword">catch</span> (InvocationTargetException e) &#123;</span><br><span class="line">        e.printStackTrace();</span><br><span class="line">    &#125;</span><br><span class="line">    System.out.println(person2.toString());</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>两种创建方式的差异：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th><code>Class.newInstance()</code></th>
+<th><code>Constructor.newInstance()</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>废弃状态</td>
+<td>JDK 9 起 <code>@Deprecated</code></td>
+<td>一直可用，官方推荐</td>
+</tr>
+<tr>
+<td>可指定构造器</td>
+<td>否，只能无参且需可见</td>
+<td>是，可选任意构造器</td>
+</tr>
+<tr>
+<td>异常处理</td>
+<td><code>InstantiationException</code> &#x2F; <code>IllegalAccessException</code></td>
+<td>额外 <code>NoSuchMethodException</code> &#x2F; <code>InvocationTargetException</code></td>
+</tr>
+<tr>
+<td>异常包装</td>
+<td>构造器抛出的异常原样传播</td>
+<td>包装进 <code>InvocationTargetException</code></td>
+</tr>
+</tbody></table>
+<h2 id="六、读写字段与调用方法"><a href="#六、读写字段与调用方法" class="headerlink" title="六、读写字段与调用方法"></a>六、读写字段与调用方法</h2><p>拿到实例之后，反射更常见的用途是读写字段、调用方法。核心步骤都是三步：**拿到元信息对象 → 必要时 <code>setAccessible(true)</code> 通过访问检查 → 执行 <code>get</code> &#x2F; <code>set</code> 或 <code>invoke</code>**。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant Caller as 调用方
+    participant C as Class
+    participant M as Method / Field
+    participant Obj as 目标对象
+    Caller-&gt;&gt;C: getDeclaredMethod / getDeclaredField
+    C--&gt;&gt;Caller: 元信息对象
+    Caller-&gt;&gt;M: setAccessible(true)
+    Note over M: 通过访问检查&lt;br/&gt;JDK 9+ 受模块边界约束
+    Caller-&gt;&gt;M: invoke(obj, args) / get(obj) / set(obj, val)
+    Note over M,Obj: JDK 18+ 底层走 MethodHandle&lt;br/&gt;JDK 17 及以前走膨胀式字节码 stub
+    M-&gt;&gt;Obj: 真正调用目标方法 / 读写字段
+    Obj--&gt;&gt;M: 返回值
+    M--&gt;&gt;Caller: 返回值</code></pre>
+
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@Test</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">void</span> <span class="title function_">accessFieldAndMethod</span><span class="params">()</span> <span class="keyword">throws</span> Exception &#123;</span><br><span class="line">    <span class="type">Person</span> <span class="variable">person</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Person</span>(<span class="string">&quot;张三&quot;</span>, <span class="number">12</span>);</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 读写私有字段</span></span><br><span class="line">    <span class="type">Field</span> <span class="variable">nameField</span> <span class="operator">=</span> Person.class.getDeclaredField(<span class="string">&quot;name&quot;</span>);</span><br><span class="line">    nameField.setAccessible(<span class="literal">true</span>);            <span class="comment">// 私有字段需显式打开访问</span></span><br><span class="line">    System.out.println(nameField.get(person)); <span class="comment">// 读：张三</span></span><br><span class="line">    nameField.set(person, <span class="string">&quot;李四&quot;</span>);            <span class="comment">// 写</span></span><br><span class="line">    System.out.println(person.getName());      <span class="comment">// 李四</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">// 调用私有方法</span></span><br><span class="line">    <span class="type">Method</span> <span class="variable">privateMethod</span> <span class="operator">=</span> Person.class.getDeclaredMethod(<span class="string">&quot;getName&quot;</span>);</span><br><span class="line">    privateMethod.setAccessible(<span class="literal">true</span>);</span><br><span class="line">    System.out.println(privateMethod.invoke(person)); <span class="comment">// 李四</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>两个易混点：</p>
+<ul>
+<li><code>setAccessible(true)</code> 与 <code>trySetAccessible()</code>：前者在访问被拒绝时抛 <code>InaccessibleObjectException</code>；后者是 Java 9 引入的，返回 <code>boolean</code>，失败时返回 <code>false</code> 而不抛异常，适合”能访问就用、不能访问就降级”的场景。</li>
+<li>性能建议：把 <code>Method</code> &#x2F; <code>Field</code> 缓存进 <code>static final</code> 字段。JEP 416 的说明也指出，稳定的反射调用点有利于 JIT 常量折叠与内联，能显著缩小与直接调用的差距。</li>
+</ul>
+<h2 id="七、反射与模块化（JDK-9-）"><a href="#七、反射与模块化（JDK-9-）" class="headerlink" title="七、反射与模块化（JDK 9+）"></a>七、反射与模块化（JDK 9+）</h2><p>这是本文与 2026 年技术现状落差最大的一块，也是照着老教程写代码最容易踩坑的地方。反射访问私有成员的能力，<strong>从 JDK 9 起被模块边界约束，JDK 16 起被默认强封装</strong>。</p>
+<h3 id="7-1-演进时间线（截至-2026-11）"><a href="#7-1-演进时间线（截至-2026-11）" class="headerlink" title="7.1 演进时间线（截至 2026-11）"></a>7.1 演进时间线（截至 2026-11）</h3><table>
+<thead>
+<tr>
+<th>版本</th>
+<th>关键变化</th>
+<th>影响</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>JDK 8</td>
+<td>反射为”膨胀式”实现</td>
+<td>可自由 <code>setAccessible(true)</code> 访问 JDK 内部</td>
+</tr>
+<tr>
+<td>JDK 9</td>
+<td>JEP 261 模块系统；<code>Class.newInstance()</code> 起 deprecated</td>
+<td>出现模块边界，但默认仍宽松、仅告警</td>
+</tr>
+<tr>
+<td>JDK 16</td>
+<td>JEP 396 默认强封装 JDK 内部元素</td>
+<td>反射内部私有成员默认被拒绝</td>
+</tr>
+<tr>
+<td>JDK 17</td>
+<td>JEP 403 移除 <code>--illegal-access</code> 宽松开关</td>
+<td>强封装落实，无法一键退回旧行为</td>
+</tr>
+<tr>
+<td>JDK 18</td>
+<td>JEP 416 MethodHandle 重实现核心反射</td>
+<td>性能与可维护性提升</td>
+</tr>
+<tr>
+<td>JDK 21</td>
+<td>沿用 JDK 18 的反射实现</td>
+<td>行为稳定</td>
+</tr>
+<tr>
+<td>JDK 25</td>
+<td>反射相关新增「待核实」</td>
+<td>未确认前不写死结论</td>
+</tr>
+</tbody></table>
+<p>演进脉络：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    V8[&quot;JDK 8&lt;br/&gt;膨胀式反射实现&quot;] --&gt; V9[&quot;JDK 9&lt;br/&gt;JEP 261 模块系统&lt;br/&gt;Class.newInstance() deprecated&quot;]
+    V9 --&gt; V16[&quot;JDK 16&lt;br/&gt;JEP 396 默认强封装&quot;]
+    V16 --&gt; V17[&quot;JDK 17&lt;br/&gt;JEP 403 移除 --illegal-access&quot;]
+    V17 --&gt; V18[&quot;JDK 18&lt;br/&gt;JEP 416 MethodHandle 重实现反射&quot;]
+    V18 --&gt; V21[&quot;JDK 21&lt;br/&gt;沿用该实现&quot;]
+    V21 --&gt; V25[&quot;JDK 25&lt;br/&gt;反射相关新增 待核实&quot;]</code></pre>
+
+<h3 id="7-2-一个最小复现"><a href="#7-2-一个最小复现" class="headerlink" title="7.2 一个最小复现"></a>7.2 一个最小复现</h3><p>在 JDK 17 上运行下面这段代码，试图通过反射读取 <code>String</code> 的内部字段 <code>value</code>：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.lang.reflect.Field;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">StrongEncapsulationDemo</span> &#123;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">void</span> <span class="title function_">main</span><span class="params">(String[] args)</span> <span class="keyword">throws</span> Exception &#123;</span><br><span class="line">        <span class="type">Field</span> <span class="variable">f</span> <span class="operator">=</span> String.class.getDeclaredField(<span class="string">&quot;value&quot;</span>); <span class="comment">// 属于 java.base/java.lang</span></span><br><span class="line">        f.setAccessible(<span class="literal">true</span>); <span class="comment">// JDK 16+ 默认抛 InaccessibleObjectException</span></span><br><span class="line">        System.out.println(f.get(<span class="string">&quot;hello&quot;</span>));</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>默认情况下会抛出：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">java.lang.reflect.InaccessibleObjectException:</span><br><span class="line">  Unable to make field private final byte[] java.lang.String.value accessible:</span><br><span class="line">  module java.base does not &quot;opens java.lang&quot; to unnamed module</span><br></pre></td></tr></table></figure>
+
+<h3 id="7-3-修法与取舍"><a href="#7-3-修法与取舍" class="headerlink" title="7.3 修法与取舍"></a>7.3 修法与取舍</h3><p>高版本反射能否访问私有成员，取决于目标模块是否向调用方开放：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;setAccessible(true) 访问私有成员&quot;] --&gt; B&#123;&quot;目标成员所属模块&lt;br/&gt;是否对调用方开放?&quot;&#125;
+    B -- 是 --&gt; C[&quot;访问检查通过&lt;br/&gt;可读写 / 可调用&quot;]
+    B -- 否 --&gt; D[&quot;抛 InaccessibleObjectException&quot;]
+    D --&gt; E[&quot;运行期加 --add-opens&lt;br/&gt;模块/包=ALL-UNNAMED&quot;]
+    E --&gt; F[&quot;重新访问成功&quot;]
+    D --&gt; G[&quot;优先考虑公开 API&lt;br/&gt;避免依赖内部实现&quot;]</code></pre>
+
+<p>最小修法是在运行期显式打开对应包：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">java --add-opens java.base/java.lang=ALL-UNNAMED StrongEncapsulationDemo</span><br></pre></td></tr></table></figure>
+
+<p>其中 <code>java.base/java.lang</code> 要换成目标类真实的”模块名&#x2F;包名”，例如访问 <code>java.util</code> 下的内部成员就是 <code>--add-opens java.base/java.util=ALL-UNNAMED</code>。<code>ALL-UNNAMED</code> 指未命名模块，即传统的 classpath 代码。</p>
+<blockquote>
+<p>建议：<code>--add-opens</code> 是官方提供的”应急通道”，不要把它当默认方案。优先寻找公开 API 或替代设计；只有确实无公开替代（如兼容老框架）时才使用，并明确记录打开的包和使用原因。</p>
+</blockquote>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“反射就是反编译”<strong>：不准确。反编译是把字节码还原成源码；反射是</strong>运行时自省（introspection）</strong>，通过 <code>Class</code> 对象读取字段、方法等元信息，二者不是一回事。</li>
+<li><strong>“一个类只有一个 <code>Class</code> 对象”<strong>：要加限定——是</strong>同一类加载器</strong>下唯一。不同类加载器加载同名类会得到不同 <code>Class</code> 对象。</li>
+<li>**”JDK 9 起反射就走 MethodHandle 了”**：错误。JDK 9 引入的是模块系统；用 MethodHandle 重实现核心反射是 <strong>JDK 18（JEP 416）</strong> 的事，JDK 17 及以前仍是膨胀式实现。</li>
+<li>**”<code>Class.newInstance()</code> 还能照旧用”**：它自 <strong>Java 9 起已 deprecated</strong>，应改用 <code>getDeclaredConstructor().newInstance()</code>。</li>
+<li>**”<code>setAccessible(true)</code> 在任何版本都能访问私有成员”**：JDK 16+ 默认强封装，访问 JDK 内部私有成员会抛 <code>InaccessibleObjectException</code>，需要 <code>--add-opens</code> 或改用公开 API；访问自己代码里的私有成员则不受此限。</li>
+<li>**”缓存 <code>Method</code> &#x2F; <code>Field</code> 没意义”**：恰恰相反，缓存进 <code>static final</code> 字段有利于 JIT 常量折叠，是反射热点路径最实用的优化手段。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>反射是运行时自省能力，入口是 <code>Class</code> 对象；<code>Field</code> &#x2F; <code>Method</code> &#x2F; <code>Constructor</code> &#x2F; <code>Modifier</code> 围绕它提供读写与调用能力。</li>
+<li>三种获取方式按手里已有的信息选：有对象用 <code>getClass()</code>，编译期已知类型用 <code>类名.class</code>，只有字符串用 <code>Class.forName()</code>；创建实例请用 <code>getDeclaredConstructor().newInstance()</code>。</li>
+<li>反射慢是事实，但 JDK 18（JEP 416）已用 MethodHandle 重写核心反射；热点路径仍应缓存 <code>Method</code> &#x2F; <code>Field</code> 并谨慎使用。</li>
+<li>JDK 9 有模块系统，JDK 16 默认强封装，JDK 17 移除 <code>--illegal-access</code>；访问 JDK 内部私有成员需 <code>--add-opens</code>，更推荐改用公开 API。</li>
+<li>同一类加载器下一个类只有一个 <code>Class</code> 对象；这一限制是理解容器隔离与热部署的关键。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E5%8F%8D%E5%B0%84/" rel="tag"># 反射</a>
+              <a href="/tags/%E6%A8%A1%E5%9D%97%E5%8C%96/" rel="tag"># 模块化</a>
+              <a href="/tags/MethodHandle/" rel="tag"># MethodHandle</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/03/01/jdk1.8%E9%83%A8%E7%BD%B2/" rel="prev" title="CentOS 7 装 JDK 8：从解压到 JAVA_HOME 生效，附 2026 版本选型">
+                  <i class="fa fa-angle-left"></i> CentOS 7 装 JDK 8：从解压到 JAVA_HOME 生效，附 2026 版本选型
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/03/17/springboot%E8%87%AA%E5%8A%A8%E5%8C%96%E9%85%8D%E7%BD%AE%E5%8E%9F%E7%90%86/" rel="next" title="Spring Boot 自动配置原理：从 2.x 的 spring.factories 到 4.x 的 imports 演进">
+                  Spring Boot 自动配置原理：从 2.x 的 spring.factories 到 4.x 的 imports 演进 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

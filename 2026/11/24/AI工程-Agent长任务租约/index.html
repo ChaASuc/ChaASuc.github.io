@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计“这个 Agent 要跑几分钟”和”这个 HTTP 请求要 30 秒内返回”是两种完全不同的工程问题。在【场景设定：单任务 2–10 分钟】下，用户点一次提交、网络抖一下、Worker 重启一次，任务就可能在”看起来还在跑”的状态里僵死，或者更糟——被重复执行两遍。本文按一条完整链路拆解异步 Agent 任务的九个设计点：幂等提交、">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E9%95%BF%E4%BB%BB%E5%8A%A1%E7%A7%9F%E7%BA%A6/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计“这个 Agent 要跑几分钟”和”这个 HTTP 请求要 30 秒内返回”是两种完全不同的工程问题。在【场景设定：单任务 2–10 分钟】下，用户点一次提交、网络抖一下、Worker 重启一次，任务就可能在”看起来还在跑”的状态里僵死，或者更糟——被重复执行两遍。本文按一条完整链路拆解异步 Agent 任务的九个设计点：幂等提交、">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="Agent">
+<meta property="article:tag" content="异步任务">
+<meta property="article:tag" content="租约与心跳">
+<meta property="article:tag" content="幂等设计">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E9%95%BF%E4%BB%BB%E5%8A%A1%E7%A7%9F%E7%BA%A6/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E9%95%BF%E4%BB%BB%E5%8A%A1%E7%A7%9F%E7%BA%A6/","path":"2026/11/24/AI工程-Agent长任务租约/","title":"Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Agent-%E4%BB%BB%E5%8A%A1%E8%B7%91-2%E2%80%9310-%E5%88%86%E9%92%9F%EF%BC%9A%E4%BB%8E%E5%B9%82%E7%AD%89%E6%8F%90%E4%BA%A4%E5%88%B0%E7%A7%9F%E7%BA%A6%E7%BB%AD%E8%B7%91%E7%9A%84%E5%AE%8C%E6%95%B4%E8%AE%BE%E8%AE%A1"><span class="nav-number">1.</span> <span class="nav-text">Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E5%90%8C%E6%AD%A5%E9%93%BE%E8%B7%AF%E4%B8%8A%E7%9A%84%E5%9B%9B%E4%B8%AA%E6%96%AD%E7%82%B9"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：同步链路上的四个断点</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%8F%90%E4%BA%A4%E5%B1%82%EF%BC%9A%E7%AB%8B%E5%8D%B3%E8%BF%94%E5%9B%9E%E4%BB%BB%E5%8A%A1-ID%EF%BC%8C%E5%B9%82%E7%AD%89%E9%94%AE%E6%8C%A1%E4%BD%8F%E9%87%8D%E5%A4%8D%E6%8F%90%E4%BA%A4"><span class="nav-number">1.2.</span> <span class="nav-text">二、提交层：立即返回任务 ID，幂等键挡住重复提交</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E7%94%A8%E5%B9%82%E7%AD%89%E9%94%AE%EF%BC%8C%E8%80%8C%E4%B8%8D%E6%98%AF%E7%94%A8%E5%89%8D%E7%AB%AF%E9%98%B2%E6%8A%96"><span class="nav-number">1.2.1.</span> <span class="nav-text">2.1 用幂等键，而不是用前端防抖</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E4%BB%BB%E5%8A%A1%E8%A1%A8%E9%95%BF%E4%BB%80%E4%B9%88%E6%A0%B7"><span class="nav-number">1.2.2.</span> <span class="nav-text">2.2 任务表长什么样</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%8A%B6%E6%80%81%E6%9C%BA"><span class="nav-number">1.3.</span> <span class="nav-text">三、状态机</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E7%A7%9F%E7%BA%A6%E4%B8%8E%E5%BF%83%E8%B7%B3"><span class="nav-number">1.4.</span> <span class="nav-text">四、租约与心跳</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E4%B8%89%E4%B8%AA%E5%AE%B9%E6%98%93%E5%86%99%E9%94%99%E7%9A%84%E7%BB%86%E8%8A%82"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 三个容易写错的细节</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E5%BF%83%E8%B7%B3%E8%A6%81%E6%90%BA%E5%B8%A6%E4%BB%80%E4%B9%88"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 心跳要携带什么</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%A3%80%E6%9F%A5%E7%82%B9%E7%BB%AD%E8%B7%91%EF%BC%9A%E5%B7%B2%E5%AE%8C%E6%88%90%E4%B8%94%E6%9C%89%E5%89%AF%E4%BD%9C%E7%94%A8%E7%9A%84%E6%AD%A5%E9%AA%A4%E4%B8%8D%E8%83%BD%E9%87%8D%E5%81%9A"><span class="nav-number">1.5.</span> <span class="nav-text">五、检查点续跑：已完成且有副作用的步骤不能重做</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%8D%8F%E4%BD%9C%E5%BC%8F%E5%8F%96%E6%B6%88"><span class="nav-number">1.6.</span> <span class="nav-text">六、协作式取消</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E9%A2%84%E7%AE%97%E4%B8%8A%E9%99%90"><span class="nav-number">1.7.</span> <span class="nav-text">七、预算上限</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E8%BF%9B%E5%BA%A6%E3%80%81%E9%80%9A%E7%9F%A5%E4%B8%8E%E8%A7%82%E6%B5%8B"><span class="nav-number">1.8.</span> <span class="nav-text">八、进度、通知与观测</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E8%AE%BE%E8%AE%A1%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94"><span class="nav-number">1.9.</span> <span class="nav-text">九、设计前后对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.10.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.11.</span> <span class="nav-text">小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BE%85%E6%A0%B8%E5%AE%9E"><span class="nav-number">1.12.</span> <span class="nav-text">待核实</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E9%95%BF%E4%BB%BB%E5%8A%A1%E7%A7%9F%E7%BA%A6/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="Agent-任务跑-2–10-分钟：从幂等提交到租约续跑的完整设计"><a href="#Agent-任务跑-2–10-分钟：从幂等提交到租约续跑的完整设计" class="headerlink" title="Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计"></a>Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计</h1><p>“这个 Agent 要跑几分钟”和”这个 HTTP 请求要 30 秒内返回”是两种完全不同的工程问题。在【场景设定：单任务 2–10 分钟】下，用户点一次提交、网络抖一下、Worker 重启一次，任务就可能在”看起来还在跑”的状态里僵死，或者更糟——被重复执行两遍。本文按一条完整链路拆解异步 Agent 任务的九个设计点：<strong>幂等提交、状态机、租约心跳、检查点续跑、进度通知、协作式取消、预算上限、重试与观测</strong>，重点讲清它们之间的因果关系，并给出可照抄的任务表字段与状态流转。</p>
+<span id="more"></span>
+
+<h2 id="一、问题现象：同步链路上的四个断点"><a href="#一、问题现象：同步链路上的四个断点" class="headerlink" title="一、问题现象：同步链路上的四个断点"></a>一、问题现象：同步链路上的四个断点</h2><p>把 Agent 任务塞进普通请求-响应链路，会在四个位置断裂：</p>
+<table>
+<thead>
+<tr>
+<th>断点</th>
+<th>现象</th>
+<th>根因</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>网关超时</td>
+<td>前端收到 504，后端任务其实还在跑</td>
+<td>网关超时短于任务时长</td>
+</tr>
+<tr>
+<td>客户端重连&#x2F;重复点击</td>
+<td>同一任务被提交两次，产生两份副作用</td>
+<td>提交接口没有幂等键</td>
+</tr>
+<tr>
+<td>Worker 进程重启</td>
+<td>任务永久停在”运行中”，无人接管</td>
+<td>执行状态只在内存里，没有持久化租约</td>
+</tr>
+<tr>
+<td>用户主动取消</td>
+<td>任务继续烧 token，结果仍被写出</td>
+<td>没有让执行者”让出”的机制</td>
+</tr>
+</tbody></table>
+<p>这四类的共同解法是把任务本身持久化为一条有状态、有租约、有检查点的记录，让 HTTP 层只负责提交与查询。</p>
+<h2 id="二、提交层：立即返回任务-ID，幂等键挡住重复提交"><a href="#二、提交层：立即返回任务-ID，幂等键挡住重复提交" class="headerlink" title="二、提交层：立即返回任务 ID，幂等键挡住重复提交"></a>二、提交层：立即返回任务 ID，幂等键挡住重复提交</h2><p>提交接口的正确形态是：接收请求后<strong>立即返回任务 ID（202 Accepted）</strong>，真正的执行交给异步工作进程。关键在于”同一操作重复提交”必须只产生一个任务。</p>
+<h3 id="2-1-用幂等键，而不是用前端防抖"><a href="#2-1-用幂等键，而不是用前端防抖" class="headerlink" title="2.1 用幂等键，而不是用前端防抖"></a>2.1 用幂等键，而不是用前端防抖</h3><p>客户端为每次业务操作生成一个幂等键（建议 UUID v4），服务端把它作为唯一索引的一部分。重复请求命中已有记录时，直接返回原任务 ID，不新建任务。</p>
+<blockquote>
+<p><strong>联网核查事实</strong>：Stripe 的幂等请求机制是”服务端保存同一幂等键下首次请求的状态码与响应体，后续同键请求返回同一结果（包括 500）”；幂等键最长 255 个字符，建议用 UUID v4 等足够随机的字符串，不要用邮箱等敏感信息作为键，键至少保留 24 小时；GET&#x2F;DELETE 天然幂等，不需要键。以上为 Stripe 官方实现（截至 2026-11 官方文档），<strong>255 字符与 24 小时是 Stripe 的实现参数，不是通用标准</strong>，自研系统应结合自身保留策略设定。</p>
+</blockquote>
+<p>这里要分清两种幂等，它们解决的是不同问题：</p>
+<table>
+<thead>
+<tr>
+<th>幂等层次</th>
+<th>解决什么</th>
+<th>实现手段</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>提交幂等</strong></td>
+<td>网络重试不产生第二个任务</td>
+<td><code>Idempotency-Key</code> + 唯一索引 + 返回首次结果</td>
+</tr>
+<tr>
+<td><strong>执行幂等</strong></td>
+<td>任务重试不重复产生副作用</td>
+<td>检查点 + 业务幂等键&#x2F;副作用记录</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p><strong>联网核查事实</strong>：Workflow ID 的冲突&#x2F;复用策略（<code>WorkflowIdReusePolicy</code>）用于阻止同一个工作流被提交两次；Activity ID 用于 Activity 级去重；幂等代码用于重试时副作用不重复——你需要的是”提交层去重 + 执行层幂等”两者。这一区分对自研任务系统同样成立（Temporal 官方原文本次未能直引，标「待核实」）。</p>
+</blockquote>
+<h3 id="2-2-任务表长什么样"><a href="#2-2-任务表长什么样" class="headerlink" title="2.2 任务表长什么样"></a>2.2 任务表长什么样</h3><p>下面是任务表的最小字段集，每个字段都对应后文的一个机制：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>用途</th>
+<th>关键约束&#x2F;说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>task_id</code></td>
+<td>对外任务 ID</td>
+<td>主键，立即返回给客户端</td>
+</tr>
+<tr>
+<td><code>idempotency_key</code></td>
+<td>提交幂等</td>
+<td>与 <code>user_id</code> 联合唯一索引</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td><code>queued</code>&#x2F;<code>running</code>&#x2F;<code>succeeded</code>&#x2F;<code>failed</code>&#x2F;<code>cancelled</code></td>
+<td><strong>只允许条件更新</strong>，禁止无条件覆盖</td>
+</tr>
+<tr>
+<td><code>lease_owner</code> &#x2F; <code>lease_expire_at</code></td>
+<td>租约持有者与到期时间</td>
+<td>接管条件的核心字段</td>
+</tr>
+<tr>
+<td><code>heartbeat_at</code></td>
+<td>最后心跳时间</td>
+<td>僵死判定与观测</td>
+</tr>
+<tr>
+<td><code>checkpoint</code></td>
+<td>每步结果快照（JSON）</td>
+<td>续跑起点</td>
+</tr>
+<tr>
+<td><code>step_index</code></td>
+<td>当前步序号</td>
+<td>单调递增，配合检查点跳过已完成步骤</td>
+</tr>
+<tr>
+<td><code>attempt</code> &#x2F; <code>budget_used</code></td>
+<td>重试次数、已用步数&#x2F;成本&#x2F;时长</td>
+<td>预算上限判定</td>
+</tr>
+<tr>
+<td><code>cancel_requested</code></td>
+<td>协作式取消标志</td>
+<td>步骤之间检查</td>
+</tr>
+<tr>
+<td><code>result_ttl</code></td>
+<td>结果保留期限</td>
+<td>到期清理，避免存储无限增长</td>
+</tr>
+</tbody></table>
+<h2 id="三、状态机"><a href="#三、状态机" class="headerlink" title="三、状态机"></a>三、状态机</h2><p>任务状态流转如下。**”租约超时被接管”这条回边是防僵死的关键**——它让”运行中”不再是一个不可恢复的终态。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;提交请求&quot;] --&gt;|&quot;幂等键命中：返回已有 task_id&quot;| A2[&quot;返回已有任务&quot;]
+    A --&gt;|&quot;新建任务&quot;| B[&quot;queued 排队&quot;]
+    B --&gt;|&quot;Worker 领取：条件更新 + 写入租约&quot;| C[&quot;running 运行&quot;]
+    C --&gt;|&quot;每步检查点 + 心跳续约&quot;| C
+    C --&gt;|&quot;全部步骤完成&quot;| D[&quot;succeeded 成功&quot;]
+    C --&gt;|&quot;重试耗尽 / 预算超限&quot;| E[&quot;failed 失败&quot;]
+    C --&gt;|&quot;用户取消被确认&quot;| F[&quot;cancelled 已取消&quot;]
+    C --&gt;|&quot;心跳超时：租约被接管&quot;| B
+    E --&gt;|&quot;可重试错误：退避后重排&quot;| B</code></pre>
+
+<p>Worker 领取任务时的核心操作是<strong>一次带条件的原子更新</strong>，而不是”先查再改”。下面 SQL <strong>以 PostgreSQL 为例</strong>；MySQL 把时间加法改成 <code>NOW() + INTERVAL 30 SECOND</code>（或 <code>DATE_ADD(NOW(), INTERVAL 30 SECOND)</code>）即可，跨库不可直接照抄：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">UPDATE</span> agent_task</span><br><span class="line"><span class="keyword">SET</span> status <span class="operator">=</span> <span class="string">&#x27;running&#x27;</span>,</span><br><span class="line">    lease_owner <span class="operator">=</span> :worker_id,</span><br><span class="line">    lease_expire_at <span class="operator">=</span> NOW() <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="string">&#x27;30 second&#x27;</span>,</span><br><span class="line">    heartbeat_at <span class="operator">=</span> NOW()</span><br><span class="line"><span class="keyword">WHERE</span> task_id <span class="operator">=</span> :task_id</span><br><span class="line">  <span class="keyword">AND</span> status <span class="operator">=</span> <span class="string">&#x27;queued&#x27;</span></span><br><span class="line">  <span class="keyword">AND</span> (lease_expire_at <span class="keyword">IS</span> <span class="keyword">NULL</span> <span class="keyword">OR</span> lease_expire_at <span class="operator">&lt;</span> NOW());</span><br><span class="line"><span class="comment">-- 影响行数为 0 说明已被别人领走，直接放弃本次领取</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>上述 <code>30 second</code> 是【示例配置】，需要大于单次工具调用的最坏耗时，否则会出现”步骤还在跑、租约已被别人接管”的竞态。真实值必须来自你自己的工具延迟分布，标「待核实」。</p>
+</blockquote>
+<h2 id="四、租约与心跳"><a href="#四、租约与心跳" class="headerlink" title="四、租约与心跳"></a>四、租约与心跳</h2><p>租约（lease）与心跳（heartbeat）配合工作：租约限定执行者还能持有任务多久，心跳用来表明执行者仍在运行。心跳停止且租约过期，任务才允许被其他 Worker 接管。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant U as 客户端
+    participant API as 提交服务
+    participant DB as 任务表
+    participant W1 as Worker A
+    participant W2 as Worker B
+    participant EXT as 模型 / 工具
+    U-&gt;&gt;API: POST /tasks（带 Idempotency-Key）
+    API-&gt;&gt;DB: 插入或命中已有任务
+    API--&gt;&gt;U: 202 + task_id
+    W1-&gt;&gt;DB: 条件领取：queued→running，写租约
+    loop 每一步
+        W1-&gt;&gt;EXT: 调用模型或工具
+        EXT--&gt;&gt;W1: 返回结果
+        W1-&gt;&gt;DB: 写检查点 + 心跳续约
+    end
+    Note over W1: 进程崩溃，心跳停止
+    W2-&gt;&gt;DB: 扫描 lease_expire_at 已过期的 running 任务
+    W2-&gt;&gt;DB: 条件接管（仅当 lease_owner 仍是 W1）
+    W2-&gt;&gt;DB: 读取最后检查点，得到 step_index
+    W2-&gt;&gt;EXT: 跳过已完成步骤，从断点继续
+    Note over W2: 携带 fencing token，旧 Worker 的迟到写入被下游拒绝</code></pre>
+
+<h3 id="4-1-三个容易写错的细节"><a href="#4-1-三个容易写错的细节" class="headerlink" title="4.1 三个容易写错的细节"></a>4.1 三个容易写错的细节</h3><ol>
+<li><strong>心跳超时必须短于执行总超时</strong>。心跳超时用于快速发现僵死，执行总超时用于兜底”整体跑不完”。两者都设成 10 分钟，等于没有快速发现能力。</li>
+<li><strong>接管也必须是条件更新</strong>。接管条件要带上”租约持有者仍是旧 Worker 且已过期”，防止旧 Worker 的迟到心跳把租约”续回来”，造成两个执行者并存。</li>
+<li><strong>租约过期不等于旧执行者已经停下</strong>。这里尤其危险：旧 Worker 可能只是与数据库失联，它发起的模型调用或写操作仍在飞行中。</li>
+</ol>
+<blockquote>
+<p><strong>联网核查事实</strong>：Temporal 官方分布式锁指南明确指出——“租约到期是<strong>恢复机制</strong>，不是旧持有者已经停止使用外部资源的证明”；对于可能被重叠操作破坏的资源，应把持有者的 run ID 作为 <strong>fencing token</strong> 传给下游，由下游拒绝过期持有者。自研系统应同样引入”代次号&#x2F;epoch”，并在写操作入口校验。</p>
+</blockquote>
+<h3 id="4-2-心跳要携带什么"><a href="#4-2-心跳要携带什么" class="headerlink" title="4.2 心跳要携带什么"></a>4.2 心跳要携带什么</h3><p>心跳不只是 <code>UPDATE heartbeat_at = now()</code>。它应同时写入<strong>检查点快照</strong>：当前步序号、已完成步骤的结果摘要、已消耗的步数&#x2F;token&#x2F;成本。这样接管者拿到的是”可以续跑的现场”，而不是只有一个”它还活着”的信号。</p>
+<blockquote>
+<p><strong>联网核查事实</strong>：Temporal 的长任务心跳模式正是这么做的——心跳详情（heartbeat details）被持久化并可供下一次尝试读取，新 Worker 读取最后检查点后从断点继续；并且明确说明”重试是从 Activity 函数顶部重新执行，并不在函数中间恢复”，续跑靠的是代码读取检查点后跳过已完成工作。这意味着<strong>检查点是应用层的责任，框架只负责保存和回传它</strong>。</p>
+</blockquote>
+<h2 id="五、检查点续跑：已完成且有副作用的步骤不能重做"><a href="#五、检查点续跑：已完成且有副作用的步骤不能重做" class="headerlink" title="五、检查点续跑：已完成且有副作用的步骤不能重做"></a>五、检查点续跑：已完成且有副作用的步骤不能重做</h2><p>每一步执行完成后，把结果写入检查点。失败重试时，从最后检查点继续。但”跳过已完成步骤”有一个前提：<strong>已完成步骤的副作用不能重复发生</strong>。</p>
+<p>实践中有两条路：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>适用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>业务幂等</strong></td>
+<td>给副作用操作带业务幂等键（如 <code>task_id + step_index</code>）</td>
+<td>下游支持幂等键时优先</td>
+</tr>
+<tr>
+<td><strong>副作用记录</strong></td>
+<td>先写”待执行”记录，执行成功后标记完成；重试时只处理未完成项</td>
+<td>下游不支持幂等时兜底</td>
+</tr>
+</tbody></table>
+<p>注意顺序：应<strong>先持久化”这一步已完成”的记录，再推进到下一步</strong>。反过来会出现”检查点还没写，下一步已经开始”的窗口。</p>
+<h2 id="六、协作式取消"><a href="#六、协作式取消" class="headerlink" title="六、协作式取消"></a>六、协作式取消</h2><p>对运行中的 Agent 任务发取消，正确做法是”请求取消”而非”强制终止”：</p>
+<ol>
+<li>把 <code>cancel_requested</code> 置位，接口立即返回”取消已受理”。</li>
+<li>Worker 在<strong>步骤之间</strong>检查该标志；发现后置状态为 <code>cancelled</code>，清理资源并退出。</li>
+<li>同时<strong>取消正在进行的上游调用</strong>——包括进行中的模型流式请求和工具调用。否则用户看到”已取消”，后端却仍在为一次长调用计费。</li>
+<li>若 Worker 已失联，由租约超时接管后读取取消标志，直接终止而不重新调度。</li>
+</ol>
+<blockquote>
+<p><strong>联网核查事实</strong>：Temporal 的长任务取消示例是在心跳&#x2F;循环处检查取消信号，捕获取消后先清理资源再退出；这与”协作式取消”的思路一致。纯 <code>kill -9</code> 会丢掉检查点写入的机会，也会让上游调用变成无人认领的孤儿。</p>
+</blockquote>
+<h2 id="七、预算上限"><a href="#七、预算上限" class="headerlink" title="七、预算上限"></a>七、预算上限</h2><p>长任务最容易失控的不是单点故障，而是”每一步都合理，加起来离谱”。必须在任务级别设置硬上限：</p>
+<table>
+<thead>
+<tr>
+<th>上限维度</th>
+<th>触发动作</th>
+<th>终止时的用户反馈</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>总步数</td>
+<td>终止并标记 <code>failed</code></td>
+<td>“任务达到步数上限，已尝试 N 步”</td>
+</tr>
+<tr>
+<td>总时长</td>
+<td>终止，取消上游调用</td>
+<td>“任务超时，请缩小任务范围重试”</td>
+</tr>
+<tr>
+<td>总成本</td>
+<td>终止，停止后续模型调用</td>
+<td>“已达成本上限，剩余步骤未执行”</td>
+</tr>
+<tr>
+<td>每用户并发任务数</td>
+<td>提交时拒绝，返回 429</td>
+<td>“并发任务已满，请等待现有任务完成”</td>
+</tr>
+<tr>
+<td>单步重试次数</td>
+<td>退避重试，超限标记失败</td>
+<td>“该步骤重试 N 次后失败”</td>
+</tr>
+</tbody></table>
+<p>超限必须<strong>明确终止并说明原因</strong>，而不是静默失败或无限重试。可重试错误使用退避（backoff）并设置次数上限；不可重试错误（如参数非法、权限不足）直接失败，不进入重试队列。</p>
+<h2 id="八、进度、通知与观测"><a href="#八、进度、通知与观测" class="headerlink" title="八、进度、通知与观测"></a>八、进度、通知与观测</h2><ul>
+<li><strong>进度</strong>：轮询（简单）、SSE 或 WebSocket（实时）三选一；任务表本身就是进度的权威来源，推送只是它的视图。</li>
+<li><strong>完成通知</strong>：Webhook 或站内消息；注意通知也要带幂等键，避免重复推送。</li>
+<li><strong>结果保留期限</strong>：结果按 <code>result_ttl</code> 到期清理，避免存储与合规风险。</li>
+<li><strong>观测</strong>：每个任务一条完整链路，记录步数、每一步的工具调用、token 与成本、租约接管次数、取消来源。接管次数异常升高通常意味着心跳间隔或租约时长设置不合理。</li>
+</ul>
+<h2 id="九、设计前后对比"><a href="#九、设计前后对比" class="headerlink" title="九、设计前后对比"></a>九、设计前后对比</h2><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>裸实现（同步 + 内存状态）</th>
+<th>完整设计</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>重复提交</td>
+<td>产生两个任务、两份副作用</td>
+<td>幂等键命中返回同一任务 ID</td>
+</tr>
+<tr>
+<td>Worker 崩溃</td>
+<td>任务永久停在”运行中”</td>
+<td>心跳超时后条件接管，从检查点续跑</td>
+</tr>
+<tr>
+<td>旧执行者迟到</td>
+<td>新旧 Worker 双写</td>
+<td>fencing token 拒绝过期代次写入</td>
+</tr>
+<tr>
+<td>用户取消</td>
+<td>任务继续跑并写出结果</td>
+<td>协作式取消 + 取消上游调用</td>
+</tr>
+<tr>
+<td>成本失控</td>
+<td>无上限，账单事后才发现</td>
+<td>步数&#x2F;时长&#x2F;成本&#x2F;并发四重上限</td>
+</tr>
+<tr>
+<td>问题排查</td>
+<td>只有一条报错日志</td>
+<td>全链路记录 + 检查点现场</td>
+</tr>
+</tbody></table>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”用 Redis <code>SETNX</code> 加个锁就够了”**：锁只解决互斥，不提供心跳、检查点和接管后的续跑。进程崩溃后锁要么泄漏，要么到期后出现两个执行者。</li>
+<li>**”租约到期就说明旧 Worker 停了”**：不成立。旧 Worker 可能只是短暂失联，必须配合 fencing token 在下游拒绝过期写入。</li>
+<li>**”取消就是 kill 掉进程”**：会丢掉检查点和清理机会，上游调用变成孤儿。正确做法是置取消标志、步骤间检查、取消上游调用。</li>
+<li>**”重试是免费的，多试几次总能成功”**：每次重试都消耗 token 和工具调用，必须计入预算并设次数上限。</li>
+<li>**”把网关超时调到 30 分钟就行”**：客户端超时、CDN 超时、代理超时并不都由你控制，长任务必须异步化。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>提交层先用幂等键挡住重复任务，执行层再用检查点+业务幂等键挡住重复副作用，两者缺一不可。</li>
+<li>状态机只允许条件更新；”租约超时被接管”这条回边，是把”运行中”从不可恢复状态变成可恢复状态的关键。</li>
+<li>租约负责恢复、心跳负责证明存活、fencing token 负责拦住旧持有者，三者职责不同，不能互相替代。</li>
+<li>检查点由应用代码负责写入与跳过；框架最多帮你保存和回传它。</li>
+<li>取消与预算都是”硬边界”：协作式取消要能取消上游调用，步数&#x2F;时长&#x2F;成本&#x2F;并发超限要明确终止并说明原因。</li>
+</ol>
+<h2 id="待核实"><a href="#待核实" class="headerlink" title="待核实"></a>待核实</h2><ul>
+<li>文中租约时长 <code>30 秒</code>、心跳间隔、各预算阈值均为【示例配置】，需按真实工具延迟分布与成本结构标定。</li>
+<li>本文机制结论依据 13 号素材 Q220 的设计清单，并结合 Stripe、Temporal 官方文档（截至 2026-11）交叉验证；<strong>自研任务系统与 Temporal 等持久化执行引擎的实现细节不完全等价</strong>，落地时应按所选组件重新核对条件更新与接管语义。</li>
+<li>未在本机搭建靶场或压测环境做实测，因此不给出接管耗时、成功率等运行指标。</li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/Agent/" rel="tag"># Agent</a>
+              <a href="/tags/%E5%BC%82%E6%AD%A5%E4%BB%BB%E5%8A%A1/" rel="tag"># 异步任务</a>
+              <a href="/tags/%E7%A7%9F%E7%BA%A6%E4%B8%8E%E5%BF%83%E8%B7%B3/" rel="tag"># 租约与心跳</a>
+              <a href="/tags/%E5%B9%82%E7%AD%89%E8%AE%BE%E8%AE%A1/" rel="tag"># 幂等设计</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E5%BE%AA%E7%8E%AF%E8%B0%83%E7%94%A8/" rel="prev" title="Agent 反复调用同一个工具直到步数上限：循环控制的三层修复">
+                  <i class="fa fa-angle-left"></i> Agent 反复调用同一个工具直到步数上限：循环控制的三层修复
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Spring%20Boot%203%20%E5%8D%87%E7%BA%A7%E5%AE%9E%E6%88%98%E4%B8%8E%E7%89%88%E6%9C%AC%E5%AF%B9%E9%BD%90/" rel="next" title="从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解">
+                  从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

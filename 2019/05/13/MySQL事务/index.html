@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透两个转账同时发生，为什么一个能看到另一个还没提交的数据？为什么改同一行两次，前后读到的值却不一样？隔离级别就是数据库给你的「隔离强度承诺」——它决定了并发事务之间能看到多少对方的行为。 先给结论：隔离级别越高越安全、并发越弱；MySQL 默认 RR（可重复读），靠 MVCC + next-key lock 在性能与一致性之间取平衡。而">
+<meta property="og:type" content="article">
+<meta property="og:title" content="事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透">
+<meta property="og:url" content="https://chaasuc.github.io/2019/05/13/MySQL%E4%BA%8B%E5%8A%A1/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透两个转账同时发生，为什么一个能看到另一个还没提交的数据？为什么改同一行两次，前后读到的值却不一样？隔离级别就是数据库给你的「隔离强度承诺」——它决定了并发事务之间能看到多少对方的行为。 先给结论：隔离级别越高越安全、并发越弱；MySQL 默认 RR（可重复读），靠 MVCC + next-key lock 在性能与一致性之间取平衡。而">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2019-05-13T10:21:45.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="事务">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/05/13/MySQL%E4%BA%8B%E5%8A%A1/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/05/13/MySQL%E4%BA%8B%E5%8A%A1/","path":"2019/05/13/MySQL事务/","title":"事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BA%8B%E5%8A%A1%E9%9A%94%E7%A6%BB%E7%BA%A7%E5%88%AB%E5%88%B0%E5%BA%95%E9%9A%94%E7%9A%84%E6%98%AF%E4%BB%80%E4%B9%88%EF%BC%9F%E4%BB%8E-ACID-%E5%88%B0-MVCC-%E4%B8%80%E6%AC%A1%E8%AE%B2%E9%80%8F"><span class="nav-number">1.</span> <span class="nav-text">事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E4%BA%8B%E5%8A%A1%E7%9A%84%E5%9B%9B%E5%A4%A7%E7%89%B9%E6%80%A7%EF%BC%88ACID%EF%BC%89"><span class="nav-number">1.1.</span> <span class="nav-text">一、事务的四大特性（ACID）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%B9%B6%E5%8F%91%E4%BA%8B%E5%8A%A1%E5%B8%A6%E6%9D%A5%E7%9A%84%E9%97%AE%E9%A2%98"><span class="nav-number">1.2.</span> <span class="nav-text">二、并发事务带来的问题</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E4%BA%8B%E5%8A%A1%E7%9A%84%E5%9B%9B%E4%B8%AA%E9%9A%94%E7%A6%BB%E7%BA%A7%E5%88%AB"><span class="nav-number">1.3.</span> <span class="nav-text">三、事务的四个隔离级别</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#ReadView-%E7%94%9F%E6%88%90%E6%97%B6%E6%9C%BA%EF%BC%9ARC-vs-RR"><span class="nav-number">1.3.1.</span> <span class="nav-text">ReadView 生成时机：RC vs RR</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%BF%AB%E7%85%A7%E8%AF%BB-vs-%E5%BD%93%E5%89%8D%E8%AF%BB"><span class="nav-number">1.3.2.</span> <span class="nav-text">快照读 vs 当前读</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81MVCC-%E4%B8%8E-next-key-lock-%E5%8E%9F%E7%90%86"><span class="nav-number">1.4.</span> <span class="nav-text">四、MVCC 与 next-key lock 原理</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/05/13/MySQL%E4%BA%8B%E5%8A%A1/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-05-13 18:21:45" itemprop="dateCreated datePublished" datetime="2019-05-13T18:21:45+08:00">2019-05-13</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/MySQL/" itemprop="url" rel="index"><span itemprop="name">MySQL</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="事务隔离级别到底隔的是什么？从-ACID-到-MVCC-一次讲透"><a href="#事务隔离级别到底隔的是什么？从-ACID-到-MVCC-一次讲透" class="headerlink" title="事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透"></a>事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透</h1><p>两个转账同时发生，为什么一个能看到另一个还没提交的数据？为什么改同一行两次，前后读到的值却不一样？隔离级别就是数据库给你的「隔离强度承诺」——它决定了并发事务之间能看到多少对方的行为。</p>
+<p><strong>先给结论</strong>：隔离级别越高越安全、并发越弱；MySQL 默认 RR（可重复读），靠 MVCC + next-key lock 在性能与一致性之间取平衡。而很多人以为「读未提交最低效」，事实恰恰相反：它并发最高、开销最小，只是隔离最差。</p>
+<span id="more"></span>
+
+<h2 id="一、事务的四大特性（ACID）"><a href="#一、事务的四大特性（ACID）" class="headerlink" title="一、事务的四大特性（ACID）"></a>一、事务的四大特性（ACID）</h2><ol>
+<li><strong>原子性（Atomicity）</strong>：事务中的操作要么全部成功，要么全部失败回滚到事务开始前的状态。</li>
+<li><strong>一致性（Consistency）</strong>：事务前后数据的完整性必须保持一致。比如 A 转账给 B，A 减少的金额与 B 增加的金额必须相等。</li>
+<li><strong>隔离性（Isolation）</strong>：并发事务之间彼此隔离、互不干扰——但<strong>干扰程度由隔离级别决定</strong>（见第三节），只有串行化才近似完全不干扰。比如 A 转账给 B 的过程中，C 不能干扰这个转账。</li>
+<li><strong>持久性（Durability）</strong>：事务一旦提交，对数据的改变就是永久的。</li>
+</ol>
+<h2 id="二、并发事务带来的问题"><a href="#二、并发事务带来的问题" class="headerlink" title="二、并发事务带来的问题"></a>二、并发事务带来的问题</h2><p>在理解隔离级别前，先看清它要解决的四类问题（按严重程度递减）：</p>
+<ul>
+<li><strong>更新丢失</strong>：两个事务同时更新同一行，后提交的覆盖先提交的更新。注意：这一类<strong>不被隔离级别解决</strong>，要靠乐观锁（版本号）或悲观锁处理。</li>
+<li><strong>脏读</strong>：事务 A 读到了事务 B <strong>尚未提交</strong>的数据（B 可能回滚，A 读到的就是脏数据）。</li>
+<li><strong>不可重复读</strong>：事务 A 多次读取同一行，期间事务 B <strong>修改并提交</strong>了数据，导致 A 前后读到的值不一致。</li>
+<li><strong>幻读</strong>：事务 A 按条件查询一批数据，期间事务 B <strong>新增或删除</strong>了符合该条件的行并提交，导致 A 再次查询时行数不一致。</li>
+</ul>
+<blockquote>
+<p>关键区别：不可重复读针对<strong>同一行数据的修改</strong>（改），幻读针对<strong>符合条件的行数变化</strong>（增删）。</p>
+</blockquote>
+<p>用两条时间线看清脏读与不可重复读是怎么发生的：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant T1 as 事务 T1
+    participant T2 as 事务 T2
+    Note over T1,T2: 脏读：读到未提交的数据
+    T2-&gt;&gt;T2: UPDATE balance = 200（未提交）
+    T1-&gt;&gt;T1: SELECT balance → 读到 200
+    T2-&gt;&gt;T2: ROLLBACK
+    Note over T1,T2: T1 读到的 200 从未真正存在
+    Note over T1,T2: 不可重复读：同一行前后不一致
+    T1-&gt;&gt;T1: SELECT balance → 100
+    T2-&gt;&gt;T2: UPDATE balance = 200 并提交
+    T1-&gt;&gt;T1: SELECT balance → 200（前后不一致）</code></pre>
+
+<h2 id="三、事务的四个隔离级别"><a href="#三、事务的四个隔离级别" class="headerlink" title="三、事务的四个隔离级别"></a>三、事务的四个隔离级别</h2><p>SQL 标准定义了四档隔离级别，从低到高逐步收紧：</p>
+<p>√：可能出现　×：不会出现</p>
+<table>
+<thead>
+<tr>
+<th align="left">事务隔离级别（从低到高）</th>
+<th align="center">脏读</th>
+<th align="center">不可重复读</th>
+<th align="center">幻读</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">读未提交（read-uncommitted）</td>
+<td align="center">√</td>
+<td align="center">√</td>
+<td align="center">√</td>
+</tr>
+<tr>
+<td align="left">读已提交（read-committed）</td>
+<td align="center">×</td>
+<td align="center">√</td>
+<td align="center">√</td>
+</tr>
+<tr>
+<td align="left">可重复读（repeatable-read）</td>
+<td align="center">×</td>
+<td align="center">×</td>
+<td align="center">√</td>
+</tr>
+<tr>
+<td align="left">串行化（serializable）</td>
+<td align="center">×</td>
+<td align="center">×</td>
+<td align="center">×</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p><strong>口径说明</strong>：上表是 <strong>SQL 标准定义</strong>。InnoDB 在 RR 级别下借助 next-key lock 已基本避免幻读，因此工程上常说「MySQL 的 RR 没有幻读」。这是「标准定义 ≠ 引擎实现」的经典差异，与《面试题-MySQL》的口径一致。</p>
+</blockquote>
+<p><strong>版本事实（截至 2026-11）</strong>：MySQL 5.7 &#x2F; 8.0 &#x2F; 8.4 &#x2F; 9.x 默认隔离级别均为 <strong>REPEATABLE READ</strong>；8.0 起默认字符集为 utf8mb4。MySQL 9.x（创新版）与 8.4（LTS）的具体锁行为差异<strong>待核实</strong>，不臆断。</p>
+<p>各级别的行为：</p>
+<ul>
+<li><strong>读未提交（read-uncommitted）</strong>：允许事务读取其他事务未提交的数据。它不加锁、不产生锁等待，因此<strong>并发性能最高、开销最小</strong>；代价是隔离性最差、最不安全，解决不了脏读，生产环境几乎不用。</li>
+<li><strong>读已提交（read-committed）</strong>：只能读取其他事务已提交的数据，<strong>解决了脏读</strong>；但每条 SELECT 都生成新的 ReadView，所以同一事务内两次读取可能得到不同结果（<strong>不可重复读</strong>）。</li>
+<li><strong>可重复读（repeatable-read）</strong>：保证同一事务内多次读取同一行结果一致，<strong>解决了不可重复读</strong>。MySQL InnoDB 的默认隔离级别；事务中<strong>第一次一致性读（普通 SELECT）</strong>时才生成 ReadView，之后整个事务复用该快照（不是 <code>BEGIN</code> &#x2F; <code>START TRANSACTION</code> 时就生成）。InnoDB 通过 MVCC + next-key lock 在此级别也基本解决了幻读（见第四节）。</li>
+<li><strong>串行化（serializable）</strong>：所有事务串行执行，完全隔离，并发性能最低，很少使用。</li>
+</ul>
+<h3 id="ReadView-生成时机：RC-vs-RR"><a href="#ReadView-生成时机：RC-vs-RR" class="headerlink" title="ReadView 生成时机：RC vs RR"></a>ReadView 生成时机：RC vs RR</h3><p>ReadView（一致性视图）何时生成，是可重复读与读已提交行为差异的根源：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;事务开始&quot;] --&gt; B&#123;&quot;隔离级别&quot;&#125;
+    B --&gt;|读已提交 RC| C[&quot;每条 SELECT 生成新 ReadView&quot;]
+    B --&gt;|可重复读 RR| D[&quot;第一次一致性读生成 ReadView&quot;]
+    D --&gt; E[&quot;整个事务复用同一快照&quot;]
+    C --&gt; F[&quot;能看到别人已提交的修改&lt;br/&gt;→ 不可重复读&quot;]
+    E --&gt; G[&quot;同一行多次读取结果一致&lt;br/&gt;→ 可重复读&quot;]</code></pre>
+
+<table>
+<thead>
+<tr>
+<th align="left">隔离级别</th>
+<th align="left">ReadView 生成时机</th>
+<th align="left">同一事务内是否复用</th>
+<th align="left">结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">读已提交 RC</td>
+<td align="left">每条 SELECT（一致性读）</td>
+<td align="left">否，每条语句新建</td>
+<td align="left">不可重复读</td>
+</tr>
+<tr>
+<td align="left">可重复读 RR</td>
+<td align="left">事务中第一次一致性读</td>
+<td align="left">是，整个事务复用</td>
+<td align="left">可重复读</td>
+</tr>
+</tbody></table>
+<h3 id="快照读-vs-当前读"><a href="#快照读-vs-当前读" class="headerlink" title="快照读 vs 当前读"></a>快照读 vs 当前读</h3><p>同一个事务里，「怎么读」也决定了走 MVCC 还是走锁：</p>
+<table>
+<thead>
+<tr>
+<th align="left">读取方式</th>
+<th align="left">典型语句</th>
+<th align="left">底层机制</th>
+<th align="left">是否加锁</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">快照读</td>
+<td align="left">普通 <code>SELECT</code></td>
+<td align="left">MVCC + ReadView 读历史版本</td>
+<td align="left">不加锁</td>
+</tr>
+<tr>
+<td align="left">当前读</td>
+<td align="left"><code>SELECT ... FOR UPDATE</code>、<code>UPDATE</code>、<code>DELETE</code>、<code>INSERT</code></td>
+<td align="left">读最新版本，用 next-key lock</td>
+<td align="left">加锁</td>
+</tr>
+</tbody></table>
+<h2 id="四、MVCC-与-next-key-lock-原理"><a href="#四、MVCC-与-next-key-lock-原理" class="headerlink" title="四、MVCC 与 next-key lock 原理"></a>四、MVCC 与 next-key lock 原理</h2><p>MVCC（Multi-Version Concurrency Control，多版本并发控制）是 InnoDB 实现隔离级别的核心机制，可以理解为「数据的多个版本快照」：</p>
+<ul>
+<li>InnoDB 为每行记录保存隐藏列（事务 ID、回滚指针），通过 <strong>undo log</strong> 串联起多个版本，形成一条版本链；</li>
+<li><strong>ReadView</strong> 决定当前事务能看到哪个版本的数据；</li>
+<li>读已提交每条语句生成新 ReadView，可重复读只在第一次一致性读时生成、整个事务复用——这正是一致性读行为不同的根源。</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;当前事务 ID + ReadView&quot;] --&gt; B[&quot;读取 undo log 版本链&quot;]
+    B --&gt; C&#123;&quot;版本对当前事务可见?&quot;&#125;
+    C --&gt;|是| D[&quot;返回该版本数据&quot;]
+    C --&gt;|否| E[&quot;沿回滚指针找更早版本&quot;]
+    E --&gt; C</code></pre>
+
+<p><strong>next-key lock 如何堵住幻读</strong>：next-key lock 是「记录锁 + 间隙锁」的组合——record lock（记录锁）锁住已存在的行，gap lock（间隙锁）锁住行与行之间的空隙，让别的事务无法在空隙里插入新行。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;next-key lock&lt;br/&gt;临键锁&quot;] --&gt; B[&quot;record lock&lt;br/&gt;记录锁：锁已存在的行&quot;]
+    A --&gt; C[&quot;gap lock&lt;br/&gt;间隙锁：锁行间空隙&quot;]
+    B --&gt; D[&quot;当前读加锁&lt;br/&gt;SELECT ... FOR UPDATE / UPDATE&quot;]
+    C --&gt; D</code></pre>
+
+<p>当前读（<code>SELECT ... FOR UPDATE</code>、<code>UPDATE</code> 等）用 next-key lock：不仅锁定扫描到的行，还锁定其间隙，因此别的事务无法在范围内插入新行，幻读被堵住。这也解释了为什么「RR 下先普通 SELECT 再 UPDATE，结果可能不一致」——普通 SELECT 走快照读看旧版本，UPDATE 走当前读看新版本并加锁，两种读混用时要格外小心。</p>
+<p><strong>实战踩坑</strong>：</p>
+<ol>
+<li><strong>混合快照读与当前读</strong>：RR 下先普通 <code>SELECT</code> 再 <code>UPDATE</code>，看到的可能是不同版本；需要用当前读统一口径。</li>
+<li><strong>更新丢失不被隔离级别解决</strong>：<code>UPDATE balance = balance + 100</code> 这类操作要靠乐观锁（版本号字段）或悲观锁，而非指望提高隔离级别。</li>
+<li><strong>长事务导致 undo log 膨胀</strong>：事务长期不提交，版本链无法清理，ReadView 过旧还会拖慢查询，应拆短事务、及时提交。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「读未提交最低效」</strong>——恰恰相反：它不加锁、无锁等待，<strong>并发最高、开销最小</strong>，问题是隔离最差、最不安全，生产几乎不用。</li>
+<li><strong>「RR 在 BEGIN 时就生成 ReadView」</strong>——不是。InnoDB 在事务中<strong>第一次一致性读</strong>时才生成 ReadView，之后整个事务复用；这点与 RC「每条 SELECT 新建」形成精确对照。</li>
+<li><strong>「 InnoDB 的 RR 仍有幻读，和标准表一样」</strong>——标准定义里 RR 允许幻读，但 InnoDB 用 next-key lock 已基本避免，工程上通常认为 MySQL 的 RR 无幻读，注意区分「标准」与「实现」。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>ACID：原子性、一致性、隔离性、持久性；隔离性的「互不干扰」程度由隔离级别决定；</li>
+<li>并发问题：更新丢失、脏读、不可重复读、幻读——不可重复读是「改」，幻读是「增删」；更新丢失要靠锁而非隔离级别；</li>
+<li>四个隔离级别从低到高逐步解决这些问题；读未提交并发最高、开销最小但最不安全，串行化最强但并发最低；</li>
+<li>MySQL InnoDB 默认<strong>可重复读</strong>，靠 <strong>MVCC + next-key lock</strong> 实现：RC 每条 SELECT 生成 ReadView，RR 只在首次一致性读生成并复用，RR 下已基本解决幻读；</li>
+<li>隔离级别的实现不是简单「禁止读写」，而是 MVCC 快照读与当前读加锁的组合；混用两种读、长事务、更新丢失都是常见坑。</li>
+</ol>
+<p>下一篇《MySQL 索引深入理解》将从磁盘 I&#x2F;O 讲透 B+树索引的原理。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E4%BA%8B%E5%8A%A1/" rel="tag"># 事务</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/05/12/Restful%E9%A3%8E%E6%A0%BC%E8%AE%BE%E8%AE%A1/" rel="prev" title="RESTful 接口设计的 5 条硬约束：别再把动词写进 URL">
+                  <i class="fa fa-angle-left"></i> RESTful 接口设计的 5 条硬约束：别再把动词写进 URL
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/05/23/Security%E7%AC%94%E8%AE%B0-%E5%9F%BA%E6%9C%AC%E5%8E%9F%E7%90%86%E5%8F%8A%E8%AE%A4%E8%AF%81%E6%B5%81%E7%A8%8B/" rel="next" title="一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链">
+                  一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

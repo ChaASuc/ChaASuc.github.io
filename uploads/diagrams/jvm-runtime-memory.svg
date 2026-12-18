@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" width="1000" height="560" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="1000" height="560" fill="#f8fafc"/>
+  <text x="500" y="34" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">JVM 运行时数据区：线程私有 vs 线程共享</text>
+  <text x="500" y="56" text-anchor="middle" font-size="12.5" fill="#64748b">注意：这是"运行时数据区"，不是"Java 内存模型（JMM）"——两者是不同的概念</text>
+
+  <!-- 线程私有区 -->
+  <rect x="30" y="80" width="450" height="360" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+  <text x="255" y="110" text-anchor="middle" font-size="17" font-weight="700" fill="#1e3a8a">线程私有（随线程生灭）</text>
+
+  <rect x="55" y="130" width="400" height="66" rx="8" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="75" y="155" font-size="14" font-weight="700" fill="#1e40af">程序计数器（PC Register）</text>
+  <text x="75" y="178" font-size="12.5" fill="#475569">记录当前线程执行的字节码指令地址</text>
+  <text x="75" y="192" font-size="11.5" fill="#16a34a">唯一不会抛出 OOM 的区域</text>
+
+  <rect x="55" y="210" width="400" height="100" rx="8" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="75" y="235" font-size="14" font-weight="700" fill="#1e40af">虚拟机栈（JVM Stack）</text>
+  <text x="75" y="258" font-size="12.5" fill="#475569">每个方法执行创建一个栈帧，含：</text>
+  <text x="75" y="278" font-size="12" fill="#475569">局部变量表 · 操作数栈 · 动态链接 · 方法返回地址</text>
+  <text x="75" y="298" font-size="11.5" fill="#dc2626">栈深度超限 → StackOverflowError</text>
+
+  <rect x="55" y="324" width="400" height="80" rx="8" fill="#ffffff" stroke="#93c5fd"/>
+  <text x="75" y="349" font-size="14" font-weight="700" fill="#1e40af">本地方法栈（Native Method Stack）</text>
+  <text x="75" y="372" font-size="12.5" fill="#475569">服务于 native 方法，与虚拟机栈类似</text>
+
+  <!-- 线程共享区 -->
+  <rect x="510" y="80" width="460" height="360" rx="12" fill="#f0fdf4" stroke="#16a34a" stroke-width="2"/>
+  <text x="740" y="110" text-anchor="middle" font-size="17" font-weight="700" fill="#166534">线程共享（全局唯一）</text>
+
+  <rect x="535" y="130" width="410" height="70" rx="8" fill="#ffffff" stroke="#86efac"/>
+  <text x="555" y="155" font-size="14" font-weight="700" fill="#15803d">方法区（Method Area）→ JDK 8 起：元空间</text>
+  <text x="555" y="178" font-size="12" fill="#475569">存类元数据、常量池、静态变量；元空间使用本地内存</text>
+
+  <rect x="535" y="215" width="410" height="195" rx="8" fill="#ffffff" stroke="#86efac"/>
+  <text x="555" y="240" font-size="14" font-weight="700" fill="#15803d">Java 堆（Heap）—— GC 主战场</text>
+  <!-- 堆内部分区 -->
+  <rect x="555" y="255" width="370" height="60" rx="6" fill="#fef3c7" stroke="#d97706"/>
+  <text x="570" y="278" font-size="13" font-weight="600" fill="#92400e">新生代（约占堆 1/3）</text>
+  <text x="570" y="300" font-size="11.5" fill="#92400e">Eden : From : To = 8 : 1 : 1（80% / 10% / 10%）</text>
+
+  <rect x="555" y="325" width="370" height="60" rx="6" fill="#fee2e2" stroke="#dc2626"/>
+  <text x="570" y="348" font-size="13" font-weight="600" fill="#991b1b">老年代（约占堆 2/3）</text>
+  <text x="570" y="370" font-size="11.5" fill="#991b1b">存放长期存活对象；空间不足触发 Full GC</text>
+
+  <text x="570" y="400" font-size="11.5" fill="#475569">新生代 : 老年代 ≈ 1 : 2（-XX:NewRatio=2）；对象年龄 ≥ 15 晋升老年代</text>
+
+  <!-- 底部说明 -->
+  <rect x="30" y="465" width="940" height="75" rx="8" fill="#dbeafe"/>
+  <text x="50" y="490" font-size="13.5" font-weight="700" fill="#1e3a8a">JDK 版本演进要点</text>
+  <text x="50" y="512" font-size="12.5" fill="#1e3a8a">· JDK 7：永久代（PermGen）　· JDK 8：元空间（Metaspace）取代永久代，使用本地内存　· JDK 9+：结构延续，G1 成为默认 GC</text>
+  <text x="50" y="532" font-size="12.5" fill="#1e3a8a">· "Java 内存模型（JMM）"是另一概念：主内存 / 工作内存 / happens-before，与线程可见性相关，勿与运行时数据区混淆</text>
+</svg>

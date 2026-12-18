@@ -1,0 +1,647 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操）读完本文，你会得到一台跑着 Jenkins 的 CentOS：能从代码仓库拉代码、用容器内 Docker 构建镜像。先从环境检查装到 Docker，再用 Compose V2 一条命令把 Jenkins 拉起来——注意 &#x2F;data&#x2F;jenkins 的权限必须先处理，否则容器起不来。这条链路正是">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操）">
+<meta property="og:url" content="https://chaasuc.github.io/2022/02/03/docker-compose%20+%20jenkins%E6%90%AD%E5%BB%BA%E9%83%A8%E7%BD%B2/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操）读完本文，你会得到一台跑着 Jenkins 的 CentOS：能从代码仓库拉代码、用容器内 Docker 构建镜像。先从环境检查装到 Docker，再用 Compose V2 一条命令把 Jenkins 拉起来——注意 &#x2F;data&#x2F;jenkins 的权限必须先处理，否则容器起不来。这条链路正是">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210323111816853.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210325092428652.png">
+<meta property="article:published_time" content="2022-02-03T10:42:58.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Docker">
+<meta property="article:tag" content="Jenkins">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210323111816853.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2022/02/03/docker-compose%20+%20jenkins%E6%90%AD%E5%BB%BA%E9%83%A8%E7%BD%B2/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2022/02/03/docker-compose%20+%20jenkins%E6%90%AD%E5%BB%BA%E9%83%A8%E7%BD%B2/","path":"2022/02/03/docker-compose + jenkins搭建部署/","title":"从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操）"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操） | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E-Docker-%E5%88%B0-Jenkins%EF%BC%9A%E7%94%A8-Compose-V2-%E4%B8%80%E9%94%AE%E6%90%AD%E8%B5%B7-CI-%E7%8E%AF%E5%A2%83%EF%BC%88CentOS-%E5%AE%9E%E6%93%8D%EF%BC%89"><span class="nav-number">1.</span> <span class="nav-text">从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操）</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%BB%84%E4%BB%B6%E7%89%88%E6%9C%AC%E7%8E%B0%E7%8A%B6%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.1.</span> <span class="nav-text">一、组件版本现状（截至 2026-11）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81Docker-%E7%9A%84%E4%B8%8B%E8%BD%BD%E5%AE%89%E8%A3%85"><span class="nav-number">1.2.</span> <span class="nav-text">二、Docker 的下载安装</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E7%8E%AF%E5%A2%83%E6%A3%80%E6%9F%A5"><span class="nav-number">1.2.1.</span> <span class="nav-text">2.1 环境检查</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E5%8D%B8%E8%BD%BD%E6%97%A7-Docker%EF%BC%88%E4%B8%BA%E5%AE%89%E8%A3%85%E5%81%9A%E5%87%86%E5%A4%87%EF%BC%89"><span class="nav-number">1.2.2.</span> <span class="nav-text">2.2 卸载旧 Docker（为安装做准备）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E5%AE%89%E8%A3%85%E4%BE%9D%E8%B5%96%E5%8F%8A%E8%AE%BE%E7%BD%AE%E5%AD%98%E5%82%A8%E5%BA%93"><span class="nav-number">1.2.3.</span> <span class="nav-text">2.3 安装依赖及设置存储库</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-4-%E5%AE%89%E8%A3%85-Docker"><span class="nav-number">1.2.4.</span> <span class="nav-text">2.4 安装 Docker</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-5-Docker-%E6%9C%8D%E5%8A%A1%E6%93%8D%E4%BD%9C"><span class="nav-number">1.2.5.</span> <span class="nav-text">2.5 Docker 服务操作</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-6-%E9%AA%8C%E8%AF%81-Docker-%E6%98%AF%E5%90%A6%E5%AE%89%E8%A3%85%E6%88%90%E5%8A%9F"><span class="nav-number">1.2.6.</span> <span class="nav-text">2.6 验证 Docker 是否安装成功</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E9%85%8D%E7%BD%AE%E9%95%9C%E5%83%8F%E5%8A%A0%E9%80%9F%E5%99%A8%EF%BC%88%E5%8F%AF%E5%A4%8D%E5%88%B6%E9%85%8D%E7%BD%AE%EF%BC%89"><span class="nav-number">1.3.</span> <span class="nav-text">三、配置镜像加速器（可复制配置）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81Compose-V1-%E2%86%92-V2%EF%BC%9A%E5%AE%89%E8%A3%85%E4%B8%8E%E5%91%BD%E4%BB%A4%E5%B7%AE%E5%BC%82"><span class="nav-number">1.4.</span> <span class="nav-text">四、Compose V1 → V2：安装与命令差异</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E7%94%A8-Compose-V2-%E4%B8%80%E9%94%AE%E5%90%AF%E5%8A%A8-Jenkins"><span class="nav-number">1.5.</span> <span class="nav-text">五、用 Compose V2 一键启动 Jenkins</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81Compose-%E8%BF%90%E7%BB%B4%E5%91%BD%E4%BB%A4%E4%B8%8E%E9%A6%96%E6%AC%A1%E8%A7%A3%E9%94%81"><span class="nav-number">1.6.</span> <span class="nav-text">六、Compose 运维命令与首次解锁</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%8D%B8%E8%BD%BD-Docker%EF%BC%88%E8%B0%A8%E6%85%8E%EF%BC%89"><span class="nav-number">1.8.</span> <span class="nav-text">八、卸载 Docker（谨慎）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">九、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2022/02/03/docker-compose%20+%20jenkins%E6%90%AD%E5%BB%BA%E9%83%A8%E7%BD%B2/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操） | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操）
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2022-02-03 18:42:58" itemprop="dateCreated datePublished" datetime="2022-02-03T18:42:58+08:00">2022-02-03</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E5%AE%B9%E5%99%A8/" itemprop="url" rel="index"><span itemprop="name">容器</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从-Docker-到-Jenkins：用-Compose-V2-一键搭起-CI-环境（CentOS-实操）"><a href="#从-Docker-到-Jenkins：用-Compose-V2-一键搭起-CI-环境（CentOS-实操）" class="headerlink" title="从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操）"></a>从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操）</h1><p>读完本文，你会得到一台跑着 Jenkins 的 CentOS：能从代码仓库拉代码、用容器内 Docker 构建镜像。先从环境检查装到 Docker，再用 Compose V2 一条命令把 Jenkins 拉起来——注意 <code>/data/jenkins</code> 的权限<strong>必须先处理</strong>，否则容器起不来。这条链路正是后续 Java 应用自动化发布（SpringBoot 部署篇）的地基。</p>
+<blockquote>
+<p><strong>版本提示（截至 2026-11）</strong>：CentOS 7 已于 2024-06-30 EOL，生产环境建议迁移到 CentOS Stream 9 &#x2F; Rocky Linux 9 &#x2F; AlmaLinux 9 &#x2F; Anolis OS 8；若在 CentOS 7 上实操，请先完成《Centos7-X 修改 YUM 镜像源》换源，再安装 docker-ce。Docker Compose 请用 V2（<code>docker compose</code>），V1（<code>docker-compose</code>）已停止维护。</p>
+</blockquote>
+<p>[toc]</p>
+<span id="more"></span>
+
+<h2 id="一、组件版本现状（截至-2026-11）"><a href="#一、组件版本现状（截至-2026-11）" class="headerlink" title="一、组件版本现状（截至 2026-11）"></a>一、组件版本现状（截至 2026-11）</h2><table>
+<thead>
+<tr>
+<th>组件</th>
+<th>文中版本</th>
+<th>截至 2026-11 推荐</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Docker CE</td>
+<td>按仓库安装最新版</td>
+<td>当前稳定版（具体小版本<strong>待核实</strong>）</td>
+<td>用官方&#x2F;镜像仓库安装，别用系统自带旧包</td>
+</tr>
+<tr>
+<td>Docker Compose</td>
+<td>V1 1.21.2（2018 年）</td>
+<td>V2 插件（<code>docker compose</code>）</td>
+<td>V1 已于 2023 年停止维护</td>
+</tr>
+<tr>
+<td>Jenkins LTS</td>
+<td><code>jenkins/jenkins:lts</code></td>
+<td>固定 <code>lts-jdk17</code> &#x2F; <code>lts-jdk21</code>（<strong>待核实</strong>基线）</td>
+<td>新版 Jenkins 要求 Java 17+</td>
+</tr>
+<tr>
+<td>CentOS 7</td>
+<td>安装宿主</td>
+<td>已 EOL（2024-06-30）</td>
+<td>建议 Rocky&#x2F;AlmaLinux 9 或 Anolis OS 8</td>
+</tr>
+</tbody></table>
+<h2 id="二、Docker-的下载安装"><a href="#二、Docker-的下载安装" class="headerlink" title="二、Docker 的下载安装"></a>二、Docker 的下载安装</h2><h3 id="2-1-环境检查"><a href="#2-1-环境检查" class="headerlink" title="2.1 环境检查"></a>2.1 环境检查</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1、Docker 运行在 CentOS 7 上，要求系统为 64 位、内核版本 3.10 以上</span></span><br><span class="line"><span class="comment"># 2、CentOS 6.5+ 要求内核 2.6.32-431 以上，且编译时激活 namespace、cgroup、</span></span><br><span class="line"><span class="comment">#    netfilter、veth 等特性，并对 iptables 等工具有依赖</span></span><br><span class="line">rpm -q centos-release    <span class="comment"># 查看系统版本，需 CentOS 7 以上</span></span><br><span class="line"><span class="built_in">uname</span> -r                 <span class="comment"># 查看内核版本</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="2-2-卸载旧-Docker（为安装做准备）"><a href="#2-2-卸载旧-Docker（为安装做准备）" class="headerlink" title="2.2 卸载旧 Docker（为安装做准备）"></a>2.2 卸载旧 Docker（为安装做准备）</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> yum remove docker \</span><br><span class="line">                docker-client \</span><br><span class="line">                docker-client-latest \</span><br><span class="line">                docker-common \</span><br><span class="line">                docker-latest \</span><br><span class="line">                docker-latest-logrotate \</span><br><span class="line">                docker-logrotate \</span><br><span class="line">                docker-engine</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-3-安装依赖及设置存储库"><a href="#2-3-安装依赖及设置存储库" class="headerlink" title="2.3 安装依赖及设置存储库"></a>2.3 安装依赖及设置存储库</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> yum install -y yum-utils                       <span class="comment"># 安装 yum-utils，提供 yum-config-manager</span></span><br><span class="line"><span class="built_in">sudo</span> yum-config-manager \</span><br><span class="line">    --add-repo \</span><br><span class="line">    https://mirrors.aliyun.com/docker-ce/linux/centos/docker-ce.repo   <span class="comment"># 设置稳定存储库（用 https）</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>若 CentOS 7 官方源已失效导致上面的命令报错，请先完成《Centos7-X 修改 YUM 镜像源》换源；<code>docker-ce</code> 的依赖由 yum 从仓库自动解析，无需手动逐项安装。EOL 后该镜像路径是否仍有效<strong>待核实</strong>。</p>
+</blockquote>
+<h3 id="2-4-安装-Docker"><a href="#2-4-安装-Docker" class="headerlink" title="2.4 安装 Docker"></a>2.4 安装 Docker</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> yum -y install docker-ce docker-ce-cli containerd.io   <span class="comment"># 安装最新 Docker 引擎与 CLI</span></span><br><span class="line">docker -v                                                   <span class="comment"># 查看版本，确认安装成功</span></span><br></pre></td></tr></table></figure>
+
+<p>或者安装指定版本：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">yum list docker-ce --showduplicates | <span class="built_in">sort</span> -r                          <span class="comment"># 列出可用版本</span></span><br><span class="line"><span class="built_in">sudo</span> yum install docker-ce-&lt;VERSION_STRING&gt; docker-ce-cli-&lt;VERSION_STRING&gt; containerd.io</span><br><span class="line"><span class="comment"># 例子：sudo yum install docker-ce-18.09.1 docker-ce-cli-18.09.1 containerd.io</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="2-5-Docker-服务操作"><a href="#2-5-Docker-服务操作" class="headerlink" title="2.5 Docker 服务操作"></a>2.5 Docker 服务操作</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> systemctl start docker      <span class="comment"># 启动</span></span><br><span class="line"><span class="built_in">sudo</span> systemctl stop docker       <span class="comment"># 停止</span></span><br><span class="line"><span class="built_in">sudo</span> systemctl restart docker    <span class="comment"># 重启</span></span><br><span class="line"><span class="built_in">sudo</span> systemctl status docker     <span class="comment"># 查看状态</span></span><br><span class="line"><span class="built_in">sudo</span> systemctl <span class="built_in">enable</span> docker     <span class="comment"># 设置开机自启</span></span><br><span class="line">docker info                      <span class="comment"># 查看 Docker 信息</span></span><br><span class="line">docker --<span class="built_in">help</span>                    <span class="comment"># 查看帮助文档</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>完整的卸载与数据清理命令见文末「八、卸载 Docker（谨慎）」，其中 <code>rm -rf /var/lib/docker</code> 不可逆，请勿随意执行。</p>
+</blockquote>
+<h3 id="2-6-验证-Docker-是否安装成功"><a href="#2-6-验证-Docker-是否安装成功" class="headerlink" title="2.6 验证 Docker 是否安装成功"></a>2.6 验证 Docker 是否安装成功</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">docker run hello-world    <span class="comment"># 拉取并运行 hello-world，输出 Hello from Docker 即成功</span></span><br></pre></td></tr></table></figure>
+
+<h2 id="三、配置镜像加速器（可复制配置）"><a href="#三、配置镜像加速器（可复制配置）" class="headerlink" title="三、配置镜像加速器（可复制配置）"></a>三、配置镜像加速器（可复制配置）</h2><p>注册阿里云账号 → 搜索”容器镜像” → 镜像加速器 → 选择 CentOS → 复制命令。仅靠截图不够，下面是可直接执行的 <code>daemon.json</code> 配置：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> <span class="built_in">mkdir</span> -p /etc/docker</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">tee</span> /etc/docker/daemon.json &lt;&lt;<span class="string">&#x27;EOF&#x27;</span></span><br><span class="line">&#123;</span><br><span class="line">  <span class="string">&quot;registry-mirrors&quot;</span>: [<span class="string">&quot;https://&lt;你的加速器ID&gt;.mirror.aliyuncs.com&quot;</span>]</span><br><span class="line">&#125;</span><br><span class="line">EOF</span><br><span class="line"><span class="built_in">sudo</span> systemctl daemon-reload &amp;&amp; <span class="built_in">sudo</span> systemctl restart docker</span><br><span class="line">docker info | grep -A5 <span class="string">&quot;Registry Mirrors&quot;</span>    <span class="comment"># 验证：能列出刚配的地址即生效</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>加速器地址需读者自行在阿里云控制台获取；截至 2026-11 阿里云个人加速器策略可能已调整，<strong>待核实</strong>。</p>
+</blockquote>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210323111816853.png" alt="image-20210323111816853"></p>
+<h2 id="四、Compose-V1-→-V2：安装与命令差异"><a href="#四、Compose-V1-→-V2：安装与命令差异" class="headerlink" title="四、Compose V1 → V2：安装与命令差异"></a>四、Compose V1 → V2：安装与命令差异</h2><p>Compose V1 已于 2023 年停止维护，当前主流是 V2 CLI 插件。两者差异如下：</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>V1（旧）</th>
+<th>V2（当前推荐）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>命令</td>
+<td><code>docker-compose</code>（连字符）</td>
+<td><code>docker compose</code>（空格）</td>
+</tr>
+<tr>
+<td>安装方式</td>
+<td>单独下载二进制到 <code>/usr/local/bin</code></td>
+<td>随 Docker 安装的插件，或 <code>yum install docker-compose-plugin</code></td>
+</tr>
+<tr>
+<td><code>version</code> 字段</td>
+<td>必需</td>
+<td>不再需要，写了会产生警告</td>
+</tr>
+<tr>
+<td>维护状态</td>
+<td>2023 年停止维护</td>
+<td>持续维护</td>
+</tr>
+</tbody></table>
+<p>安装 V2 插件并验证：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> yum install -y docker-compose-plugin</span><br><span class="line">docker compose version    <span class="comment"># 输出 Compose v2.x 即安装成功</span></span><br></pre></td></tr></table></figure>
+
+<p>若仍保留 V1 二进制，可用 <code>docker-compose version</code> 对照查看，但**新命令统一用 <code>docker compose</code>**。V2 完全兼容原有 <code>docker-compose.yml</code>，只是会忽略 <code>version</code> 字段。</p>
+<p>V1 时期的安装命令（仅作历史记录，不再推荐）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 历史做法：sudo curl -L https://github.com/docker/compose/releases/download/1.21.2/docker-compose-$(uname -s)-$(uname -m) -o /usr/local/bin/docker-compose</span></span><br><span class="line"><span class="comment"># 历史做法：sudo chmod +x /usr/local/bin/docker-compose</span></span><br></pre></td></tr></table></figure>
+
+<p>V1 命令示例（仅作对照，实际请用 <code>docker compose</code>）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">docker-compose up                                  <span class="comment"># 前台启动，Ctrl+C 容器即停止</span></span><br><span class="line">docker-compose -f docker-compose.yml -f docker-compose-dev up      <span class="comment"># -f 可多个，按先后顺序覆盖重复配置</span></span><br><span class="line">docker-compose -f docker-compose.yml -f docker-compose-dev up -d   <span class="comment"># -d 后台启动</span></span><br></pre></td></tr></table></figure>
+
+<h2 id="五、用-Compose-V2-一键启动-Jenkins"><a href="#五、用-Compose-V2-一键启动-Jenkins" class="headerlink" title="五、用 Compose V2 一键启动 Jenkins"></a>五、用 Compose V2 一键启动 Jenkins</h2><p>先看清架构关系——<code>docker.sock</code>、数据卷、端口映射三者决定了 Jenkins 的能力与安全边界：</p>
+<pre><code class="highlight mermaid">flowchart LR
+  WEB[&quot;浏览器&lt;br/&gt;http://IP:8080&quot;] --&gt;|&quot;8080 Web / 50000 Agent&quot;| JC[&quot;Jenkins 容器&lt;br/&gt;jenkins/jenkins:lts&quot;]
+  JC --&gt;|&quot;挂载&quot;| VOL[&quot;/data/jenkins 数据卷&lt;br/&gt;需 chown 1000:1000&quot;]
+  JC --&gt;|&quot;挂载&quot;| SOCK[&quot;/var/run/docker.sock&quot;]
+  JC --&gt;|&quot;挂载&quot;| CLI[&quot;/usr/bin/docker CLI&quot;]
+  SOCK --&gt;|&quot;调用宿主机 Docker daemon&quot;| DD[&quot;宿主机 Docker daemon&quot;]
+  CLI --&gt; DD
+  DD --&gt; IMG[&quot;构建 / 运行镜像&quot;]</code></pre>
+
+<blockquote>
+<p><strong>为什么挂 <code>docker.sock</code>？</strong> Jenkins 作为 CI 控制器，需要在构建任务里执行 <code>docker build</code> &#x2F; <code>docker run</code>；容器内没有 Docker daemon，只能通过 socket 调用宿主机的 daemon。<strong>安全代价</strong>：挂载 <code>docker.sock</code> 等价于把宿主机 Docker 控制权交给容器，几乎等同于宿主机 root 权限，请仅在可信环境使用。</p>
+</blockquote>
+<p><code>docker-compose.yml</code>（V2 写法，已去掉 <code>version</code> 字段）：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">services:</span></span><br><span class="line">  <span class="attr">jenkins:</span></span><br><span class="line">    <span class="attr">image:</span> <span class="string">jenkins/jenkins:lts</span></span><br><span class="line">    <span class="comment"># 版本提示（截至 2026-11）：lts 是浮动标签，建议固定为 lts-jdk17 或 lts-jdk21；</span></span><br><span class="line">    <span class="comment"># 新版 Jenkins 要求 Java 17+，具体 LTS 对应的 JDK 基线待核实，请按宿主机情况选择</span></span><br><span class="line">    <span class="attr">volumes:</span>       <span class="comment"># 挂载目录  本地文件夹目录:容器文件夹目录</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/data/jenkins/:/var/jenkins_home</span></span><br><span class="line">      <span class="comment"># 下面两项让容器内可用 docker 命令（构建镜像时常用）</span></span><br><span class="line">      <span class="comment"># 注意：挂载 docker.sock 等价于把宿主机 Docker 控制权交给容器，请仅在可信环境使用</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/var/run/docker.sock:/var/run/docker.sock</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/usr/bin/docker:/usr/bin/docker</span></span><br><span class="line">      <span class="comment"># 说明：libltdl.so.7 是 Debian/Ubuntu 路径，CentOS 上通常在 /usr/lib64/，</span></span><br><span class="line">      <span class="comment"># 且新版镜像已不再需要；如无报错可不挂载这一行（实际依赖库路径待核实）</span></span><br><span class="line">      <span class="comment"># - /usr/lib64/libltdl.so.7:/usr/lib64/libltdl.so.7</span></span><br><span class="line">    <span class="attr">ports:</span>   <span class="comment"># 绑定端口（8080 Web 界面，50000 JNLP Agent 通信）</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">&quot;8080:8080&quot;</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">&quot;50000:50000&quot;</span></span><br><span class="line">    <span class="comment"># 安全建议：不要用 privileged: true + user: root 的组合，</span></span><br><span class="line">    <span class="comment"># 官方镜像默认以 jenkins 用户运行即可。若因权限问题必须调整，</span></span><br><span class="line">    <span class="comment"># 优先用 user: &quot;1000:1000&quot; 或 group_add 精确授权，而非 root</span></span><br><span class="line">    <span class="attr">restart:</span> <span class="string">always</span></span><br><span class="line">    <span class="attr">container_name:</span> <span class="string">jenkins</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>关键前置步骤（不执行则容器启动失败）</strong>：Jenkins 官方镜像以 uid 1000 的 <code>jenkins</code> 用户运行，<code>/data/jenkins</code> 若由 root 创建，容器内用户无写权限，会报 <code>Can not write to /var/jenkins_home</code> &#x2F; <code>Permission denied</code> 并退出。在 <code>up -d</code> <strong>之前</strong>先授权：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> <span class="built_in">mkdir</span> -p /data/jenkins &amp;&amp; <span class="built_in">sudo</span> <span class="built_in">chown</span> -R 1000:1000 /data/jenkins</span><br><span class="line"><span class="comment"># 若宿主机已有其他 UID 占用该目录，按实际 UID 调整；</span></span><br><span class="line"><span class="comment"># 也可在 compose 中用 user: &quot;1000:1000&quot; 显式指定</span></span><br></pre></td></tr></table></figure>
+
+<p>然后在 <code>docker-compose.yml</code> 所在目录执行：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">docker compose up -d    <span class="comment"># V2 命令（空格）；旧写法 docker-compose up -d 仅作历史记录</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>验证容器内 docker 命令可用</strong>（CLI 挂载可能因缺动态库失败）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">docker <span class="built_in">exec</span> jenkins docker version</span><br><span class="line"><span class="comment"># 若报缺 .so 库，可在容器内安装 docker-cli，或按实际路径补挂缺失的 .so（路径待核实）</span></span><br></pre></td></tr></table></figure>
+
+<h2 id="六、Compose-运维命令与首次解锁"><a href="#六、Compose-运维命令与首次解锁" class="headerlink" title="六、Compose 运维命令与首次解锁"></a>六、Compose 运维命令与首次解锁</h2><p>常用运维命令：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">docker compose ps                <span class="comment"># 查看服务状态</span></span><br><span class="line">docker compose logs -f jenkins   <span class="comment"># 跟踪日志，排障首选</span></span><br><span class="line">docker compose restart jenkins   <span class="comment"># 重启 Jenkins</span></span><br><span class="line">docker compose down              <span class="comment"># 停止并移除容器（数据卷保留）</span></span><br></pre></td></tr></table></figure>
+
+<p>首次初始化解锁流程（数据卷挂载使宿主机与容器内密码文件路径一致）：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+  participant B as 浏览器
+  participant T as 宿主机终端
+  participant J as Jenkins 容器
+  participant V as /data/jenkins 数据卷
+  B-&gt;&gt;J: 访问 http://IP:8080 解锁页
+  J--&gt;&gt;B: 提示初始密码路径
+  Note over B,J: 密码来自数据卷中的 initialAdminPassword
+  T-&gt;&gt;J: docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+  J-&gt;&gt;V: 读取密码文件
+  V--&gt;&gt;T: 返回初始管理员密码
+  T--&gt;&gt;B: 把密码粘贴到解锁页
+  B-&gt;&gt;J: 解锁并安装推荐插件
+  B-&gt;&gt;J: 创建管理员账号
+  J--&gt;&gt;B: CI 环境就绪</code></pre>
+
+<p>查看初始管理员密码：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">docker <span class="built_in">exec</span> jenkins <span class="built_in">cat</span> /var/jenkins_home/secrets/initialAdminPassword</span><br></pre></td></tr></table></figure>
+
+<p>浏览器访问 <code>http://&lt;IP&gt;:8080</code>，粘贴密码完成解锁，然后按向导安装推荐插件、创建管理员账号。输入网址 IP + 端口访问，若显示页面，则 Jenkins 启动成功。</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210325092428652.png" alt="image-20210325092428652"></p>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ul>
+<li><strong>误区 1：写好 compose 文件直接 <code>docker compose up -d</code> 就行。</strong> <code>/data/jenkins</code> 必须先 <code>chown -R 1000:1000</code>，否则容器因无写权限启动失败——这是最高频的启动失败原因。</li>
+<li><strong>误区 2：Compose V1 和 V2 只是命令写法不同。</strong> V1 已停止维护；V2 不再需要 <code>version</code> 字段，安装方式也从独立二进制变为 CLI 插件。</li>
+<li><strong>误区 3：挂了 <code>docker.sock</code> 后 Jenkins 一定能执行 <code>docker build</code>。</strong> 还需确认容器内 docker CLI 可用，<code>docker exec jenkins docker version</code> 验证；缺动态库时需补挂 <code>.so</code>（路径待核实）。</li>
+<li><strong>误区 4：<code>jenkins/jenkins:lts</code> 是固定版本。</strong> 它是浮动标签，且新版要求 Java 17+；生产应固定 <code>lts-jdk17</code> &#x2F; <code>lts-jdk21</code> 标签（基线待核实）。</li>
+<li><strong>误区 5：50000 端口必须开放。</strong> 50000 是 JNLP inbound agent 通信端口，若使用 WebSocket agent 则可以不需要。</li>
+</ul>
+<h2 id="八、卸载-Docker（谨慎）"><a href="#八、卸载-Docker（谨慎）" class="headerlink" title="八、卸载 Docker（谨慎）"></a>八、卸载 Docker（谨慎）</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1、卸载 Docker 引擎、CLI 和容器包</span></span><br><span class="line"><span class="built_in">sudo</span> yum remove docker-ce docker-ce-cli containerd.io</span><br><span class="line"><span class="comment"># 2、主机上的镜像、容器、卷和自定义配置文件不会自动删除；</span></span><br><span class="line"><span class="comment">#    以下命令会删除所有镜像、容器和卷</span></span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">rm</span> -rf /var/lib/docker</span><br><span class="line"><span class="comment"># 3、必须手动删除任何编辑过的配置文件</span></span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">rm</span> &lt;配置文件路径&gt;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>不可逆警告</strong>：<code>sudo rm -rf /var/lib/docker</code> 会永久删除所有本地镜像、容器和卷数据，执行前<strong>务必备份需要保留的数据卷</strong>（如 <code>/data/jenkins</code>）。</p>
+</blockquote>
+<h2 id="九、小结"><a href="#九、小结" class="headerlink" title="九、小结"></a>九、小结</h2><ol>
+<li>先装 Docker CE（用 https 仓库、先完成 CentOS 7 换源），再装 Compose V2 插件，命令统一用 <code>docker compose</code>。</li>
+<li>启动 Jenkins 前先 <code>mkdir -p /data/jenkins &amp;&amp; chown -R 1000:1000 /data/jenkins</code>，这是容器能否启动的关键。</li>
+<li>compose 文件去掉 <code>version</code> 字段；<code>jenkins/jenkins:lts</code> 是浮动标签，建议固定 <code>lts-jdk17</code> &#x2F; <code>lts-jdk21</code>（截至 2026-11，基线待核实）。</li>
+<li>挂 <code>docker.sock</code> 让 Jenkins 能构建镜像，但等价于交出宿主机 Docker 控制权；用 <code>docker exec jenkins docker version</code> 验证 CLI 可用。</li>
+<li>首次解锁密码在数据卷 <code>/data/jenkins/secrets/initialAdminPassword</code>；卸载时 <code>rm -rf /var/lib/docker</code> 不可逆，务必先备份。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Docker/" rel="tag"># Docker</a>
+              <a href="/tags/Jenkins/" rel="tag"># Jenkins</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2022/01/30/%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F-%E5%8F%8D%E5%B0%84%E7%A0%B4%E5%9D%8F/" rel="prev" title="反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）">
+                  <i class="fa fa-angle-left"></i> 反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%AB%98%E5%9F%BA%E6%95%B0%E7%BB%B4%E5%BA%A6%E6%8B%86%E8%A7%A3/" rel="next" title="5000 客户 × 20 模板 × 20 通道：1200 万组合（加号段 12 亿）怎么存">
+                  5000 客户 × 20 模板 × 20 通道：1200 万组合（加号段 12 亿）怎么存 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

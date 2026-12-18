@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）你写了一个私有构造器的单例，自觉高枕无忧。直到有人 setAccessible(true) 一行反射，你的”唯一实例”瞬间变成两个。五种常见单例写法，到底谁能挡住反射？答案藏在构造器和 JDK 源码里。 TL;DR：① 懒汉 &#x2F; DCL 的构造器判断只在 getInstance() 调用过、字段已赋值之后才有效，之前存在”先反射”窗">
+<meta property="og:type" content="article">
+<meta property="og:title" content="反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）">
+<meta property="og:url" content="https://chaasuc.github.io/2022/01/30/%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F-%E5%8F%8D%E5%B0%84%E7%A0%B4%E5%9D%8F/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）你写了一个私有构造器的单例，自觉高枕无忧。直到有人 setAccessible(true) 一行反射，你的”唯一实例”瞬间变成两个。五种常见单例写法，到底谁能挡住反射？答案藏在构造器和 JDK 源码里。 TL;DR：① 懒汉 &#x2F; DCL 的构造器判断只在 getInstance() 调用过、字段已赋值之后才有效，之前存在”先反射”窗">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2022-01-30T13:53:20.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="设计模式">
+<meta property="article:tag" content="单例模式">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2022/01/30/%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F-%E5%8F%8D%E5%B0%84%E7%A0%B4%E5%9D%8F/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2022/01/30/%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F-%E5%8F%8D%E5%B0%84%E7%A0%B4%E5%9D%8F/","path":"2022/01/30/单例模式-反射破坏/","title":"反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫） | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%8F%8D%E5%B0%84%E8%83%BD%E6%89%93%E7%A0%B4%E4%BD%A0%E7%9A%84%E5%8D%95%E4%BE%8B%E5%90%97%EF%BC%9F%E4%BA%94%E7%A7%8D%E5%86%99%E6%B3%95%E7%9A%84%E6%94%BB%E9%98%B2%E5%AE%9E%E6%B5%8B%EF%BC%88%E6%9E%9A%E4%B8%BE%E4%B8%BA%E4%BD%95%E5%85%8D%E7%96%AB%EF%BC%89"><span class="nav-number">1.</span> <span class="nav-text">反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%8F%8D%E5%B0%84%E7%A0%B4%E5%9D%8F%E4%B8%8E%E9%98%B2%E5%BE%A1%E7%9A%84%E5%89%8D%E6%8F%90"><span class="nav-number">1.1.</span> <span class="nav-text">一、反射破坏与防御的前提</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%BA%94%E7%A7%8D%E5%86%99%E6%B3%95%E9%80%90%E4%B8%80%E9%AA%8C%E8%AF%81"><span class="nav-number">1.2.</span> <span class="nav-text">二、五种写法逐一验证</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E6%87%92%E6%B1%89%E6%A8%A1%E5%BC%8F"><span class="nav-number">1.2.1.</span> <span class="nav-text">2.1 懒汉模式</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E5%8F%8C%E9%87%8D%E6%A3%80%E6%B5%8B%E9%94%81%EF%BC%88DCL%EF%BC%89"><span class="nav-number">1.2.2.</span> <span class="nav-text">2.2 双重检测锁（DCL）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E9%A5%BF%E6%B1%89%E6%A8%A1%E5%BC%8F"><span class="nav-number">1.2.3.</span> <span class="nav-text">2.3 饿汉模式</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-4-%E9%9D%99%E6%80%81%E5%86%85%E9%83%A8%E7%B1%BB"><span class="nav-number">1.2.4.</span> <span class="nav-text">2.4 静态内部类</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-5-%E6%9E%9A%E4%B8%BE%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F"><span class="nav-number">1.2.5.</span> <span class="nav-text">2.5 枚举单例模式</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-6-%E9%AB%98%E7%89%88%E6%9C%AC%E7%8E%B0%E7%8A%B6%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.2.6.</span> <span class="nav-text">2.6 高版本现状（截至 2026-11）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E4%BA%94%E7%A7%8D%E5%86%99%E6%B3%95%E9%98%B2%E5%8F%8D%E5%B0%84%E8%83%BD%E5%8A%9B%E5%AF%B9%E6%AF%94%E4%B8%8E%E7%BB%93%E8%AE%BA"><span class="nav-number">1.3.</span> <span class="nav-text">三、五种写法防反射能力对比与结论</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.4.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.5.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2022/01/30/%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F-%E5%8F%8D%E5%B0%84%E7%A0%B4%E5%9D%8F/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫） | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2022-01-30 21:53:20" itemprop="dateCreated datePublished" datetime="2022-01-30T21:53:20+08:00">2022-01-30</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F/" itemprop="url" rel="index"><span itemprop="name">设计模式</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>11 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）"><a href="#反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）" class="headerlink" title="反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）"></a>反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）</h1><p>你写了一个私有构造器的单例，自觉高枕无忧。直到有人 <code>setAccessible(true)</code> 一行反射，你的”唯一实例”瞬间变成两个。五种常见单例写法，到底谁能挡住反射？答案藏在构造器和 JDK 源码里。</p>
+<p><strong>TL;DR</strong>：① 懒汉 &#x2F; DCL 的构造器判断只在 <code>getInstance()</code> 调用过、字段已赋值之后才有效，之前存在”先反射”窗口期；② 饿汉 &#x2F; 静态内部类靠类初始化唯一性免疫；③ 枚举被 JDK <code>newInstance</code> 直接拒绝反射，最简洁安全。</p>
+<span id="more"></span>
+
+<h2 id="一、反射破坏与防御的前提"><a href="#一、反射破坏与防御的前提" class="headerlink" title="一、反射破坏与防御的前提"></a>一、反射破坏与防御的前提</h2><p><strong>概念</strong>：通过反射机制调用私有构造器创建新实例，破坏单例的唯一性约束。</p>
+<p><strong>解决措施</strong>：</p>
+<ul>
+<li>懒汉模式、双重检测锁模式：在私有构造器中判断实例是否已创建。但要注意——<strong>这一判断只有在 <code>getInstance()</code> 已经调用过、单例字段已被赋值之后才生效</strong>。如果反射发生在首次 <code>getInstance()</code> 之前，字段仍为 null，构造器判断放行，反射可以创建多个实例。这就是”先反射”窗口期。</li>
+<li>饿汉模式、静态内部类模式：构造器内引用类字段会触发类初始化，而 <code>&lt;clinit&gt;</code> 由 JVM 加锁保证只执行一次，因此天然免疫反射。</li>
+<li>枚举单例模式：JDK 在 <code>Constructor.newInstance</code> 中直接拒绝反射创建枚举对象，进而避免反射破坏。</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart TD
+    A[尝试反射创建实例] --&gt; B&#123;单例字段是否已赋值?&#125;
+    B -- 懒汉DCL 未调用 getInstance --&gt; C[可创建多个实例 破坏]
+    B -- 懒汉DCL 已赋值 --&gt; D[构造器抛异常 挡住]
+    B -- 饿汉/静态内部类 --&gt; E[触发类初始化 唯一实例 天然免疫]
+    B -- 枚举 --&gt; F[JDK newInstance 直接拒绝]
+    F --&gt; G[结论: 枚举最简洁安全]</code></pre>
+
+<p><strong>版本声明</strong>：以下命令输出与源码片段基于 <strong>JDK 8</strong>（堆栈路径为 <code>sun.reflect.*</code>）。JDK 9+ 堆栈路径改为 <code>jdk.internal.reflect.*</code>；JDK 18（JEP 416）核心反射改用 method handle 实现（替代动态字节码 stub + Unsafe），堆栈类名与行号均不同，但”枚举拒绝反射”的结论一致。高版本源码细节以官方文档为准（<strong>待核实</strong>）。</p>
+<h2 id="二、五种写法逐一验证"><a href="#二、五种写法逐一验证" class="headerlink" title="二、五种写法逐一验证"></a>二、五种写法逐一验证</h2><p>完整单例代码可结合<a target="_blank" rel="noopener" href="https://deschen.cn/2022/01/29/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F-%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F/">设计模式-单例模式</a>阅读，这里把每种模式的 <code>getInstance()</code> 一并补全，确保可独立复现。</p>
+<h3 id="2-1-懒汉模式"><a href="#2-1-懒汉模式" class="headerlink" title="2.1 懒汉模式"></a>2.1 懒汉模式</h3><ul>
+<li>优点：类的方法被调用、字段赋值后，反射无法再创建新实例。</li>
+<li>缺点：类的方法没被调用时，字段仍为 null，反射可以无限创建实例，破坏单例约束。</li>
+</ul>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">LazySingleton</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="type">LazySingleton</span> <span class="variable">singleton</span> <span class="operator">=</span> <span class="literal">null</span>;</span><br><span class="line"></span><br><span class="line">    <span class="type">private</span> <span class="title function_">LazySingleton</span><span class="params">()</span> &#123;</span><br><span class="line">        System.out.println(Thread.currentThread().getName() + <span class="string">&quot;LazySingleton创建&quot;</span>);</span><br><span class="line">        <span class="keyword">if</span> (<span class="literal">null</span> != singleton) &#123;</span><br><span class="line">            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">RuntimeException</span>(<span class="string">&quot;单例模式被侵犯！&quot;</span>);</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">LazySingleton</span> <span class="title function_">getInstance</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">if</span> (singleton == <span class="literal">null</span>) &#123;</span><br><span class="line">            singleton = <span class="keyword">new</span> <span class="title class_">LazySingleton</span>(); <span class="comment">// 字段赋值后，构造器判断才生效</span></span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> singleton;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>用例与输出：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">Constructor</span>&lt;LazySingleton&gt; <span class="variable">constructor</span> <span class="operator">=</span></span><br><span class="line">        LazySingleton.class.getDeclaredConstructor(<span class="literal">null</span>);</span><br><span class="line">constructor.setAccessible(<span class="literal">true</span>);</span><br><span class="line"><span class="comment">// 反射先于 getInstance：字段为 null，判断放行</span></span><br><span class="line"><span class="type">LazySingleton</span> <span class="variable">r1</span> <span class="operator">=</span> constructor.newInstance();</span><br><span class="line"><span class="type">LazySingleton</span> <span class="variable">r2</span> <span class="operator">=</span> constructor.newInstance();</span><br><span class="line"><span class="type">LazySingleton</span> <span class="variable">s</span> <span class="operator">=</span> LazySingleton.getInstance();</span><br><span class="line">System.out.println(<span class="string">&quot;先反射两次: r1 == r2 ? &quot;</span> + (r1 == r2));</span><br><span class="line">System.out.println(<span class="string">&quot;先反射再 getInstance: s == r1 ? &quot;</span> + (s == r1));</span><br><span class="line"><span class="comment">// getInstance 之后字段已赋值，再反射被构造器挡住</span></span><br><span class="line"><span class="type">LazySingleton</span> <span class="variable">r3</span> <span class="operator">=</span> constructor.newInstance();</span><br><span class="line">System.out.println(<span class="string">&quot;先 getInstance 再反射: s == r3 ? &quot;</span> + (s == r3));</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line">mainLazySingleton创建</span><br><span class="line">mainLazySingleton创建</span><br><span class="line">mainLazySingleton创建</span><br><span class="line">先反射两次: r1 == r2 ? false</span><br><span class="line">先反射再 getInstance: s == r1 ? false</span><br><span class="line">mainLazySingleton创建</span><br><span class="line">java.lang.reflect.InvocationTargetException</span><br><span class="line">    at sun.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method)</span><br><span class="line">    at sun.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:62)</span><br><span class="line">    at sun.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45)</span><br><span class="line">    at java.lang.reflect.Constructor.newInstance(Constructor.java:423)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.lazySingleton(Demo.java:117)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.main(Demo.java:28)</span><br><span class="line">Caused by: java.lang.RuntimeException: 单例模式被侵犯！</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.LazySingleton.&lt;init&gt;(LazySingleton.java:15)</span><br><span class="line">    ... 6 more</span><br></pre></td></tr></table></figure>
+
+<p>注意最后一行 <code>s == r3</code> 的打印<strong>不会执行</strong>——<code>newInstance()</code> 已经抛异常，这正说明字段赋值后构造器判断生效。</p>
+<p>懒加载型靠构造器判断，但有明显窗口期。反射与 <code>getInstance</code> 的先后时序决定了防御是否有效：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant T as 测试代码
+    participant C as 私有构造器
+    participant S as 单例字段
+    T-&gt;&gt;C: 反射 newInstance 先于 getInstance
+    Note over T,S: 字段为 null 构造器判断放行
+    C--&gt;&gt;T: 实例1 破坏
+    T-&gt;&gt;S: getInstance
+    S--&gt;&gt;T: 实例2
+    Note over T,S: 两次得到不同实例</code></pre>
+
+<h3 id="2-2-双重检测锁（DCL）"><a href="#2-2-双重检测锁（DCL）" class="headerlink" title="2.2 双重检测锁（DCL）"></a>2.2 双重检测锁（DCL）</h3><p>优缺点跟懒汉模式一样：字段赋值后能挡反射，赋值前有窗口期。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">DoubleCheckLockSingleton</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">volatile</span> DoubleCheckLockSingleton singleton;</span><br><span class="line"></span><br><span class="line">    <span class="type">private</span> <span class="title function_">DoubleCheckLockSingleton</span><span class="params">()</span> &#123;</span><br><span class="line">        System.out.println(Thread.currentThread().getName() + <span class="string">&quot;DoubleCheckLockSingleton创建&quot;</span>);</span><br><span class="line">        <span class="keyword">if</span> (<span class="literal">null</span> != singleton) &#123;</span><br><span class="line">            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">RuntimeException</span>(<span class="string">&quot;单例模式被侵犯！&quot;</span>);</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">DoubleCheckLockSingleton</span> <span class="title function_">getInstance</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">if</span> (singleton == <span class="literal">null</span>) &#123;</span><br><span class="line">            System.out.println(<span class="string">&quot;thread of passing the first lock：&quot;</span> + Thread.currentThread().getName());</span><br><span class="line">            <span class="keyword">synchronized</span> (DoubleCheckLockSingleton.class) &#123;</span><br><span class="line">                System.out.println(<span class="string">&quot;thread of creating instance: &quot;</span> + Thread.currentThread().getName());</span><br><span class="line">                <span class="keyword">if</span> (singleton == <span class="literal">null</span>) &#123;</span><br><span class="line">                    singleton = <span class="keyword">new</span> <span class="title class_">DoubleCheckLockSingleton</span>();</span><br><span class="line">                &#125;</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> singleton;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>用例与输出（结构同懒汉模式，变量换成 DCL 类型）：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">Constructor</span>&lt;DoubleCheckLockSingleton&gt; <span class="variable">constructor</span> <span class="operator">=</span></span><br><span class="line">        DoubleCheckLockSingleton.class.getDeclaredConstructor(<span class="literal">null</span>);</span><br><span class="line">constructor.setAccessible(<span class="literal">true</span>);</span><br><span class="line"><span class="type">DoubleCheckLockSingleton</span> <span class="variable">r1</span> <span class="operator">=</span> constructor.newInstance();</span><br><span class="line"><span class="type">DoubleCheckLockSingleton</span> <span class="variable">r2</span> <span class="operator">=</span> constructor.newInstance();</span><br><span class="line"><span class="type">DoubleCheckLockSingleton</span> <span class="variable">s</span> <span class="operator">=</span> DoubleCheckLockSingleton.getInstance();</span><br><span class="line">System.out.println(<span class="string">&quot;先反射两次: r1 == r2 ? &quot;</span> + (r1 == r2));</span><br><span class="line">System.out.println(<span class="string">&quot;先反射再 getInstance: s == r1 ? &quot;</span> + (s == r1));</span><br><span class="line"><span class="type">DoubleCheckLockSingleton</span> <span class="variable">r3</span> <span class="operator">=</span> constructor.newInstance();</span><br><span class="line">System.out.println(<span class="string">&quot;先 getInstance 再反射: s == r3 ? &quot;</span> + (s == r3));</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line">mainDoubleCheckLockSingleton创建</span><br><span class="line">mainDoubleCheckLockSingleton创建</span><br><span class="line">thread of passing the first lock：main</span><br><span class="line">thread of creating instance: main</span><br><span class="line">mainDoubleCheckLockSingleton创建</span><br><span class="line">先反射两次: r1 == r2 ? false</span><br><span class="line">先反射再 getInstance: s == r1 ? false</span><br><span class="line">mainDoubleCheckLockSingleton创建</span><br><span class="line">java.lang.reflect.InvocationTargetException</span><br><span class="line">    at sun.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method)</span><br><span class="line">    at sun.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:62)</span><br><span class="line">    at sun.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45)</span><br><span class="line">    at java.lang.reflect.Constructor.newInstance(Constructor.java:423)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.doubleCheckLockSingleton(Demo.java:145)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.main(Demo.java:30)</span><br><span class="line">Caused by: java.lang.RuntimeException: 单例模式被侵犯！</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.DoubleCheckLockSingleton.&lt;init&gt;(DoubleCheckLockSingleton.java:18)</span><br><span class="line">    ... 6 more</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-3-饿汉模式"><a href="#2-3-饿汉模式" class="headerlink" title="2.3 饿汉模式"></a>2.3 饿汉模式</h3><ul>
+<li>优点：反射触发类加载，而类初始化有且只有一个实例，因此能避免反射破坏（构造器内引用 <code>singleton</code> 字段也会触发初始化）。</li>
+<li>缺点：类一加载就创建实例，无论是否使用，可能造成资源浪费。</li>
+</ul>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">HungrySingleton</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">HungrySingleton</span> <span class="variable">singleton</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">HungrySingleton</span>();</span><br><span class="line"></span><br><span class="line">    <span class="type">private</span> <span class="title function_">HungrySingleton</span><span class="params">()</span> &#123;</span><br><span class="line">        System.out.println(Thread.currentThread().getName() + <span class="string">&quot;HungrySingleton创建&quot;</span>);</span><br><span class="line">        <span class="keyword">if</span> (<span class="literal">null</span> != singleton) &#123;</span><br><span class="line">            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">RuntimeException</span>(<span class="string">&quot;单例模式被侵犯！&quot;</span>);</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">HungrySingleton</span> <span class="title function_">getInstance</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> singleton;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>用例与输出：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">Constructor</span>&lt;HungrySingleton&gt; <span class="variable">constructor</span> <span class="operator">=</span></span><br><span class="line">        HungrySingleton.class.getDeclaredConstructor(<span class="literal">null</span>);</span><br><span class="line">constructor.setAccessible(<span class="literal">true</span>);</span><br><span class="line"><span class="type">HungrySingleton</span> <span class="variable">r1</span> <span class="operator">=</span> constructor.newInstance();</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">mainHungrySingleton创建</span><br><span class="line">mainHungrySingleton创建</span><br><span class="line">java.lang.reflect.InvocationTargetException</span><br><span class="line">    at sun.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method)</span><br><span class="line">    at sun.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:62)</span><br><span class="line">    at sun.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45)</span><br><span class="line">    at java.lang.reflect.Constructor.newInstance(Constructor.java:423)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.hungrySingleton(Demo.java:90)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.main(Demo.java:32)</span><br><span class="line">Caused by: java.lang.RuntimeException: 单例模式被侵犯！</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.HungrySingleton.&lt;init&gt;(HungrySingleton.java:21)</span><br><span class="line">    ... 6 more</span><br></pre></td></tr></table></figure>
+
+<p>第一条”创建”来自类初始化时 <code>new HungrySingleton()</code>（此时 <code>singleton</code> 尚未赋值，判断放行）；第二条来自反射调用，此时 <code>singleton</code> 已赋值，构造器抛异常。</p>
+<h3 id="2-4-静态内部类"><a href="#2-4-静态内部类" class="headerlink" title="2.4 静态内部类"></a>2.4 静态内部类</h3><ul>
+<li>优点：访问 <code>StaticInner.singleton</code> 触发静态内部类加载，类初始化有且只有一个实例，避免反射破坏；同时兼顾懒加载。</li>
+</ul>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">StaticInnerSingleton</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="type">private</span> <span class="title function_">StaticInnerSingleton</span><span class="params">()</span> &#123;</span><br><span class="line">        System.out.println(<span class="string">&quot;StaticInnerSingleton创建&quot;</span>);</span><br><span class="line">        <span class="keyword">if</span> (<span class="literal">null</span> != StaticInner.singleton) &#123;</span><br><span class="line">            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">RuntimeException</span>(<span class="string">&quot;单例模式被侵犯！&quot;</span>);</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">StaticInnerSingleton</span> <span class="title function_">getInstance</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> StaticInner.singleton;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">class</span> <span class="title class_">StaticInner</span> &#123;</span><br><span class="line">        <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">StaticInnerSingleton</span> <span class="variable">singleton</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">StaticInnerSingleton</span>();</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>用例与输出：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">Constructor</span>&lt;StaticInnerSingleton&gt; <span class="variable">constructor</span> <span class="operator">=</span></span><br><span class="line">        StaticInnerSingleton.class.getDeclaredConstructor(<span class="literal">null</span>);</span><br><span class="line">constructor.setAccessible(<span class="literal">true</span>);</span><br><span class="line"><span class="type">StaticInnerSingleton</span> <span class="variable">r1</span> <span class="operator">=</span> constructor.newInstance();</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">StaticInnerSingleton创建</span><br><span class="line">StaticInnerSingleton创建</span><br><span class="line">java.lang.reflect.InvocationTargetException</span><br><span class="line">    at sun.reflect.NativeConstructorAccessorImpl.newInstance0(Native Method)</span><br><span class="line">    at sun.reflect.NativeConstructorAccessorImpl.newInstance(NativeConstructorAccessorImpl.java:62)</span><br><span class="line">    at sun.reflect.DelegatingConstructorAccessorImpl.newInstance(DelegatingConstructorAccessorImpl.java:45)</span><br><span class="line">    at java.lang.reflect.Constructor.newInstance(Constructor.java:423)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.staticInnerSingleton(Demo.java:74)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.main(Demo.java:34)</span><br><span class="line">Caused by: java.lang.RuntimeException: 单例模式被侵犯！</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.StaticInnerSingleton.&lt;init&gt;(StaticInnerSingleton.java:14)</span><br><span class="line">    ... 6 more</span><br></pre></td></tr></table></figure>
+
+<p>构造器访问 <code>StaticInner.singleton</code> 触发内部类初始化，产生第一条”创建”；回到外部构造器时字段已赋值，反射调用抛异常，产生第二条”创建”。</p>
+<h3 id="2-5-枚举单例模式"><a href="#2-5-枚举单例模式" class="headerlink" title="2.5 枚举单例模式"></a>2.5 枚举单例模式</h3><ul>
+<li>优点：反射创建实例时，JDK 在 <code>Constructor.newInstance</code> 中针对枚举做了硬编码拦截，直接抛异常，避免多实例化。</li>
+</ul>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">enum</span> <span class="title class_">EnumSingleton</span> &#123;</span><br><span class="line">    ENUM_SINGLETON,</span><br><span class="line">    ;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>用例与输出：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 枚举的父类构造器签名是 (String, int)</span></span><br><span class="line"><span class="type">Constructor</span>&lt;EnumSingleton&gt; <span class="variable">constructor</span> <span class="operator">=</span></span><br><span class="line">        EnumSingleton.class.getDeclaredConstructor(String.class, <span class="type">int</span>.class);</span><br><span class="line">constructor.setAccessible(<span class="literal">true</span>);</span><br><span class="line"><span class="type">EnumSingleton</span> <span class="variable">singleton</span> <span class="operator">=</span> constructor.newInstance(<span class="string">&quot;ENUM_SINGLETON&quot;</span>, <span class="number">666</span>);</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">Exception in thread &quot;main&quot; java.lang.IllegalArgumentException: Cannot reflectively create enum objects</span><br><span class="line">    at java.lang.reflect.Constructor.newInstance(Constructor.java:417)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.enumSingleton(Demo.java:59)</span><br><span class="line">    at cn.deschen.designPattern.singleton.reflect.Demo.main(Demo.java:36)</span><br></pre></td></tr></table></figure>
+
+<p>枚举能避免反射的原因，源码如下（JDK 8 实现）：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">package</span> java.lang.reflect;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">final</span> <span class="keyword">class</span> <span class="title class_">Constructor</span>&lt;T&gt; <span class="keyword">extends</span> <span class="title class_">Executable</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@CallerSensitive</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">T</span> <span class="title function_">newInstance</span><span class="params">(Object ... initargs)</span></span><br><span class="line">        <span class="keyword">throws</span> InstantiationException, IllegalAccessException,</span><br><span class="line">               IllegalArgumentException, InvocationTargetException</span><br><span class="line">    &#123;</span><br><span class="line">        <span class="keyword">if</span> (!override) &#123;</span><br><span class="line">            <span class="keyword">if</span> (!Reflection.quickCheckMemberAccess(clazz, modifiers)) &#123;</span><br><span class="line">                <span class="type">Class</span>&lt;?&gt; <span class="variable">caller</span> <span class="operator">=</span> Reflection.getCallerClass();</span><br><span class="line">                checkAccess(caller, clazz, <span class="literal">null</span>, modifiers);</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        <span class="comment">// 如果反射的类是枚举，直接抛异常</span></span><br><span class="line">        <span class="keyword">if</span> ((clazz.getModifiers() &amp; Modifier.ENUM) != <span class="number">0</span>)</span><br><span class="line">            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">IllegalArgumentException</span>(<span class="string">&quot;Cannot reflectively create enum objects&quot;</span>);</span><br><span class="line">        <span class="type">ConstructorAccessor</span> <span class="variable">ca</span> <span class="operator">=</span> constructorAccessor;   <span class="comment">// read volatile</span></span><br><span class="line">        <span class="keyword">if</span> (ca == <span class="literal">null</span>) &#123;</span><br><span class="line">            ca = acquireConstructorAccessor();</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="meta">@SuppressWarnings(&quot;unchecked&quot;)</span></span><br><span class="line">        <span class="type">T</span> <span class="variable">inst</span> <span class="operator">=</span> (T) ca.newInstance(initargs);</span><br><span class="line">        <span class="keyword">return</span> inst;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>这个 <code>Modifier.ENUM</code> 判断在后续 JDK 版本中保留，但源码形态随反射实现演进而变化（JDK 18 起核心反射改用 method handle），具体差异以官方文档为准（<strong>待核实</strong>）。</p>
+<h3 id="2-6-高版本现状（截至-2026-11）"><a href="#2-6-高版本现状（截至-2026-11）" class="headerlink" title="2.6 高版本现状（截至 2026-11）"></a>2.6 高版本现状（截至 2026-11）</h3><ul>
+<li>JDK 9 引入模块系统，<strong>JDK 16+ 默认强封装</strong>：反射 JDK 内部类需要 <code>--add-opens</code>；但对<strong>用户自定义类</strong>的私有构造器反射仍然可用。</li>
+<li>JDK 18（JEP 416）核心反射改用 method handle 实现，替代动态字节码 stub + Unsafe——注意这是 <strong>JDK 18</strong>，不是 JDK 9。</li>
+<li><code>Class.newInstance()</code> 自 JDK 9 起被标记 deprecated，推荐使用 <code>Class.getDeclaredConstructor().newInstance()</code>。</li>
+<li>结论：本节针对用户自定义单例的攻防实验在高版本 JDK 上依然成立，变化的只是堆栈路径与异常细节。</li>
+</ul>
+<h2 id="三、五种写法防反射能力对比与结论"><a href="#三、五种写法防反射能力对比与结论" class="headerlink" title="三、五种写法防反射能力对比与结论"></a>三、五种写法防反射能力对比与结论</h2><table>
+<thead>
+<tr>
+<th>写法</th>
+<th>线程安全</th>
+<th>是否防反射</th>
+<th>防反射前提</th>
+<th>是否防序列化</th>
+<th>推荐度</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>懒汉式</td>
+<td>否（需 <code>synchronized</code>）</td>
+<td>有条件</td>
+<td>必须先调用 <code>getInstance()</code> 使字段赋值</td>
+<td>否（需 <code>readResolve</code>）</td>
+<td>低</td>
+</tr>
+<tr>
+<td>DCL</td>
+<td>是（<code>volatile</code> + 同步）</td>
+<td>有条件</td>
+<td>同上，存在”先反射”窗口期</td>
+<td>否（需 <code>readResolve</code>）</td>
+<td>中</td>
+</tr>
+<tr>
+<td>饿汉式</td>
+<td>是（类初始化）</td>
+<td>是</td>
+<td>反射触发类初始化，唯一实例已创建</td>
+<td>否（需 <code>readResolve</code>）</td>
+<td>中</td>
+</tr>
+<tr>
+<td>静态内部类</td>
+<td>是（类初始化）</td>
+<td>是</td>
+<td>访问内部类字段触发初始化</td>
+<td>否（需 <code>readResolve</code>）</td>
+<td>中高</td>
+</tr>
+<tr>
+<td>枚举</td>
+<td>是</td>
+<td>是</td>
+<td>JDK <code>newInstance</code> 直接拒绝</td>
+<td>是</td>
+<td>最高</td>
+</tr>
+</tbody></table>
+<p><strong>结论</strong>：从”防反射”这一单一维度看，<strong>枚举最简洁安全</strong>——无需构造器判断、无需关心调用时序，JDK 层面直接兜底；静态内部类是兼顾懒加载的稳妥折中；懒汉与 DCL 的构造器判断有窗口期，只能作为辅助手段。</p>
+<p>序列化与克隆也能破坏普通单例（需 <code>readResolve</code> 或重写 <code>clone</code>），本文聚焦反射，不再展开，另文再述。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”私有构造器就能挡住反射”**——错。<code>setAccessible(true)</code> 可以绕过私有访问限制，这正是反射破坏成立的前提。</li>
+<li>**”构造器里判断 <code>singleton != null</code> 就能防反射”**——只在字段已赋值后成立；在首次 <code>getInstance()</code> 之前反射，字段为 null，判断放行。</li>
+<li>**”饿汉 &#x2F; 静态内部类的防御也是靠构造器判断”**——不准确。它们真正的护城河是 JVM 类初始化的唯一性（<code>&lt;clinit&gt;</code> 加锁且仅执行一次）。</li>
+<li><strong>“枚举防反射是 JDK 8 的特例”<strong>——错。<code>Modifier.ENUM</code> 判断在 <code>Constructor.newInstance</code> 中长期保留；JDK 18 改用 method handle 实现后结论不变，仅源码形态变化（细节</strong>待核实</strong>）。</li>
+<li>**”高版本强封装让反射彻底失效”**——错。强封装主要限制对 JDK 内部成员的反射；对用户自定义类的私有构造器，反射依然可用。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>反射通过 <code>setAccessible(true)</code> 调用私有构造器破坏单例；构造器内判断只有在 <code>getInstance()</code> 已调用、字段已赋值后才有效，此前存在”先反射”窗口期。</li>
+<li>饿汉式与静态内部类借助类初始化唯一性天然免疫反射；懒汉与 DCL 的构造器判断只是辅助手段。</li>
+<li>枚举被 JDK <code>Constructor.newInstance</code> 中的 <code>Modifier.ENUM</code> 判断直接拒绝反射，且天然防序列化破坏，是最简洁安全的写法。</li>
+<li>上面输出基于 JDK 8；JDK 9+ 堆栈路径变化，JDK 18（JEP 416）反射改用 method handle，但攻防结论一致（高版本源码细节待核实）。</li>
+<li>防反射之外，序列化 &#x2F; 克隆也会破坏普通单例，需 <code>readResolve</code> 等手段；选型时按”是否需要懒加载 + 是否需要防序列化”综合判断。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E8%AE%BE%E8%AE%A1%E6%A8%A1%E5%BC%8F/" rel="tag"># 设计模式</a>
+              <a href="/tags/%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F/" rel="tag"># 单例模式</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2021/08/10/%E9%9D%A2%E8%AF%95%E9%A2%98-MySQL/" rel="prev" title="从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）">
+                  <i class="fa fa-angle-left"></i> 从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2022/02/03/docker-compose%20+%20jenkins%E6%90%AD%E5%BB%BA%E9%83%A8%E7%BD%B2/" rel="next" title="从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操）">
+                  从 Docker 到 Jenkins：用 Compose V2 一键搭起 CI 环境（CentOS 实操） <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="审计日志防篡改：为什么哈希链挡不住内部人给审计日志加一条哈希链——每条记录带上一条的哈希，改一格后面全断——看起来已经”防篡改”了。但设想一个场景：那个有数据库写权限的内部人，正是你想防的人。他不需要破解哈希，只要从被改的那条开始，把后面整条链重算一遍即可，得到的仍是一条内部自洽、校验全过的链。哈希链证明的是”内部一致性”，证明不了”没人改过”。下面按问题现象、攻击复现、根因、外部锚定、对象存储模">
+<meta property="og:type" content="article">
+<meta property="og:title" content="审计日志防篡改：为什么哈希链挡不住内部人">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%AE%A1%E8%AE%A1%E6%97%A5%E5%BF%97%E9%98%B2%E7%AF%A1%E6%94%B9/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="审计日志防篡改：为什么哈希链挡不住内部人给审计日志加一条哈希链——每条记录带上一条的哈希，改一格后面全断——看起来已经”防篡改”了。但设想一个场景：那个有数据库写权限的内部人，正是你想防的人。他不需要破解哈希，只要从被改的那条开始，把后面整条链重算一遍即可，得到的仍是一条内部自洽、校验全过的链。哈希链证明的是”内部一致性”，证明不了”没人改过”。下面按问题现象、攻击复现、根因、外部锚定、对象存储模">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="审计日志">
+<meta property="article:tag" content="哈希链">
+<meta property="article:tag" content="防篡改">
+<meta property="article:tag" content="对象存储">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%AE%A1%E8%AE%A1%E6%97%A5%E5%BF%97%E9%98%B2%E7%AF%A1%E6%94%B9/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%AE%A1%E8%AE%A1%E6%97%A5%E5%BF%97%E9%98%B2%E7%AF%A1%E6%94%B9/","path":"2026/11/24/AI工程-审计日志防篡改/","title":"审计日志防篡改：为什么哈希链挡不住内部人"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>审计日志防篡改：为什么哈希链挡不住内部人 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%AE%A1%E8%AE%A1%E6%97%A5%E5%BF%97%E9%98%B2%E7%AF%A1%E6%94%B9%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E5%93%88%E5%B8%8C%E9%93%BE%E6%8C%A1%E4%B8%8D%E4%BD%8F%E5%86%85%E9%83%A8%E4%BA%BA"><span class="nav-number">1.</span> <span class="nav-text">审计日志防篡改：为什么哈希链挡不住内部人</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E4%B8%80%E6%9D%A1%E2%80%9D%E6%A0%A1%E9%AA%8C%E9%80%9A%E8%BF%87%E2%80%9D%E7%9A%84%E4%BC%AA%E9%80%A0%E6%97%A5%E5%BF%97"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：一条”校验通过”的伪造日志</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%A8%A1%E6%8B%9F%E5%A4%8D%E7%8E%B0%EF%BC%9A%E9%87%8D%E7%AE%97%E4%B8%80%E6%9D%A1%E9%93%BE%E6%9C%89%E5%A4%9A%E5%AE%B9%E6%98%93"><span class="nav-number">1.2.</span> <span class="nav-text">二、模拟复现：重算一条链有多容易</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%EF%BC%9A%E5%93%88%E5%B8%8C%E9%93%BE%E7%BC%BA%E7%9A%84%E6%98%AF%E2%80%9D%E5%A4%96%E9%83%A8%E8%A7%81%E8%AF%81%E4%BA%BA%E2%80%9D"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因：哈希链缺的是”外部见证人”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%96%B9%E6%A1%88%EF%BC%9A%E6%8A%8A%E9%93%BE%E5%A4%B4%E7%AD%BE%E5%90%8D%E5%A4%96%E5%AD%98%E5%88%B0%E5%8F%A6%E4%B8%80%E6%9D%83%E9%99%90%E5%9F%9F"><span class="nav-number">1.4.</span> <span class="nav-text">四、方案：把链头签名外存到另一权限域</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%EF%BC%9A%E7%94%A8%E4%B8%8D%E5%8F%AF%E7%BB%95%E8%BF%87%E7%9A%84%E5%90%88%E8%A7%84%E6%A8%A1%E5%BC%8F"><span class="nav-number">1.5.</span> <span class="nav-text">五、对象存储：用不可绕过的合规模式</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%AE%A1%E8%AE%A1%E6%97%A5%E5%BF%97%E7%9A%84%E5%AE%8C%E6%95%B4%E9%98%B2%E7%BA%BF%EF%BC%88%E4%B8%8D%E6%AD%A2%E9%98%B2%E7%AF%A1%E6%94%B9%EF%BC%89"><span class="nav-number">1.6.</span> <span class="nav-text">六、审计日志的完整防线（不止防篡改）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%AE%A1%E8%AE%A1%E6%97%A5%E5%BF%97%E9%98%B2%E7%AF%A1%E6%94%B9/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="审计日志防篡改：为什么哈希链挡不住内部人 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          审计日志防篡改：为什么哈希链挡不住内部人
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="审计日志防篡改：为什么哈希链挡不住内部人"><a href="#审计日志防篡改：为什么哈希链挡不住内部人" class="headerlink" title="审计日志防篡改：为什么哈希链挡不住内部人"></a>审计日志防篡改：为什么哈希链挡不住内部人</h1><p>给审计日志加一条哈希链——每条记录带上一条的哈希，改一格后面全断——看起来已经”防篡改”了。但设想一个场景：那个有数据库写权限的内部人，正是你想防的人。他不需要破解哈希，只要<strong>从被改的那条开始，把后面整条链重算一遍</strong>即可，得到的仍是一条内部自洽、校验全过的链。哈希链证明的是”内部一致性”，证明不了”没人改过”。下面按问题现象、攻击复现、根因、外部锚定、对象存储模式和边界展开，看审计日志要防内部人缺的是哪一块。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>事实核查声明</strong>：本文关键机制已联网核对（截至 2026-11）。<strong>哈希链弱点</strong>：多个独立安全工程来源（pyramidledger、machinetestimony、NoireBox 作者等）一致指出——拥有写权限的操作者可从改动点起重算整条链、重新签名、回填时间戳，”a chain that verifies against itself proves only that somebody with the key built it”；哈希链只能防外部改动与意外损坏，防不住能重算链的写入方。<strong>外部锚定</strong>：RFC 3161 时间戳权威（TSA）用自己的私钥对”摘要 + 时间”签名，验证方用自己信任库里的 TSA 根证书校验，不依赖日志方提供的证书；这是把链头”外存到另一权限域”的标准做法，eIDAS 合格时间戳在欧盟有法律推定效力（具体条款<strong>待核实</strong>）。<strong>对象存储不可绕过模式</strong>：AWS 官方文档明确 S3 Object Lock 的<strong>合规模式（Compliance mode）</strong>下任何用户（含账户 root 用户）都无法覆盖或删除受保护对象版本、无法改保留模式或缩短保留期，保留期内删除的唯一方法是删除账户；<strong>治理模式（Governance mode）</strong>则可被 <code>s3:BypassGovernanceRetention</code> 权限配合请求头绕过（且控制台默认带该请求头）。Cohasset Associates 已评估其满足 SEC 17a-4(f)、FINRA 4511、CFTC 1.31。本文的模拟复现为<strong>推导&#x2F;演示</strong>，非真实渗透实测；不编造任何”实测拦截率”数字。保留 3 年等为素材给出的合规示例，具体以适用法规为准。</p>
+</blockquote>
+<h2 id="一、问题现象：一条”校验通过”的伪造日志"><a href="#一、问题现象：一条”校验通过”的伪造日志" class="headerlink" title="一、问题现象：一条”校验通过”的伪造日志"></a>一、问题现象：一条”校验通过”的伪造日志</h2><p>审计日志的日常是这样的：写入时算 <code>h_n = SHA256(h_&#123;n-1&#125; || payload_n)</code>，每条记录存上前一条的哈希，验证时从头重放一遍，哈希都对得上就算”没被改过”。这套机制能挡住两类情况：磁盘位翻转的意外损坏，以及外部攻击者事后改一条记录。但它挡不住第三类——<strong>写入方自己</strong>。</p>
+<p>设想被审计的对象恰好是运维或 DBA：</p>
+<ol>
+<li>他删掉了第 N 条”违规导出”记录（或把操作人改成别人）；</li>
+<li>第 N 条哈希变了，第 N+1 条里存的 <code>h_N</code> 对不上，从 N 开始全链断裂；</li>
+<li>于是他顺手把 N 到链尾的哈希<strong>全部重算</strong>，本地校验瞬间恢复全绿。</li>
+</ol>
+<p>对审计员来说，重算后的链和原始链在密码学上无法区分——因为验证用的规则他也能执行，签名用的私钥很可能也在他的权限范围内。</p>
+<h2 id="二、模拟复现：重算一条链有多容易"><a href="#二、模拟复现：重算一条链有多容易" class="headerlink" title="二、模拟复现：重算一条链有多容易"></a>二、模拟复现：重算一条链有多容易</h2><p>下面用一段演示代码还原攻击（【模拟&#x2F;推导】，用于说明机制，不是渗透实测）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> hashlib</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">compute</span>(<span class="params">entry</span>):</span><br><span class="line">    raw = <span class="string">f&quot;<span class="subst">&#123;entry[<span class="string">&#x27;seq&#x27;</span>]&#125;</span>|<span class="subst">&#123;entry[<span class="string">&#x27;actor&#x27;</span>]&#125;</span>|<span class="subst">&#123;entry[<span class="string">&#x27;action&#x27;</span>]&#125;</span>|<span class="subst">&#123;entry[<span class="string">&#x27;prev&#x27;</span>]&#125;</span>&quot;</span></span><br><span class="line">    <span class="keyword">return</span> hashlib.sha256(raw.encode()).hexdigest()</span><br><span class="line"></span><br><span class="line"><span class="comment"># 原始链：三条记录</span></span><br><span class="line">chain = [&#123;<span class="string">&quot;seq&quot;</span>: <span class="number">1</span>, <span class="string">&quot;actor&quot;</span>: <span class="string">&quot;alice&quot;</span>, <span class="string">&quot;action&quot;</span>: <span class="string">&quot;login&quot;</span>,    <span class="string">&quot;prev&quot;</span>: <span class="string">&quot;0&quot;</span>*<span class="number">64</span>&#125;]</span><br><span class="line">chain[<span class="number">0</span>][<span class="string">&quot;hash&quot;</span>] = compute(chain[<span class="number">0</span>])</span><br><span class="line"><span class="keyword">for</span> e <span class="keyword">in</span> [</span><br><span class="line">    &#123;<span class="string">&quot;seq&quot;</span>: <span class="number">2</span>, <span class="string">&quot;actor&quot;</span>: <span class="string">&quot;bob&quot;</span>,   <span class="string">&quot;action&quot;</span>: <span class="string">&quot;export&quot;</span>,  <span class="string">&quot;prev&quot;</span>: chain[<span class="number">0</span>][<span class="string">&quot;hash&quot;</span>]&#125;,</span><br><span class="line">    &#123;<span class="string">&quot;seq&quot;</span>: <span class="number">3</span>, <span class="string">&quot;actor&quot;</span>: <span class="string">&quot;carol&quot;</span>, <span class="string">&quot;action&quot;</span>: <span class="string">&quot;approve&quot;</span>, <span class="string">&quot;prev&quot;</span>: <span class="literal">None</span>&#125;,</span><br><span class="line">]:</span><br><span class="line">    e[<span class="string">&quot;hash&quot;</span>] = compute(e)</span><br><span class="line">    chain.append(e)</span><br><span class="line">chain[<span class="number">2</span>][<span class="string">&quot;prev&quot;</span>] = chain[<span class="number">1</span>][<span class="string">&quot;hash&quot;</span>]</span><br><span class="line">chain[<span class="number">2</span>][<span class="string">&quot;hash&quot;</span>] = compute(chain[<span class="number">2</span>])</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">verify</span>(<span class="params">chain</span>):</span><br><span class="line">    expected = <span class="string">&quot;0&quot;</span>*<span class="number">64</span></span><br><span class="line">    <span class="keyword">for</span> e <span class="keyword">in</span> chain:</span><br><span class="line">        <span class="keyword">if</span> e[<span class="string">&quot;prev&quot;</span>] != expected <span class="keyword">or</span> e[<span class="string">&quot;hash&quot;</span>] != compute(e):</span><br><span class="line">            <span class="keyword">return</span> <span class="literal">False</span></span><br><span class="line">        expected = e[<span class="string">&quot;hash&quot;</span>]</span><br><span class="line">    <span class="keyword">return</span> <span class="literal">True</span></span><br><span class="line"></span><br><span class="line"><span class="built_in">print</span>(<span class="string">&quot;原始链校验:&quot;</span>, verify(chain))          <span class="comment"># True</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 攻击：改掉第 2 条的操作人，然后从第 2 条起重算整条链</span></span><br><span class="line">chain[<span class="number">1</span>][<span class="string">&quot;actor&quot;</span>] = <span class="string">&quot;mallory&quot;</span></span><br><span class="line"><span class="keyword">for</span> i <span class="keyword">in</span> <span class="built_in">range</span>(<span class="number">1</span>, <span class="built_in">len</span>(chain)):</span><br><span class="line">    chain[i][<span class="string">&quot;prev&quot;</span>] = chain[i-<span class="number">1</span>][<span class="string">&quot;hash&quot;</span>]</span><br><span class="line">    chain[i][<span class="string">&quot;hash&quot;</span>] = compute(chain[i])</span><br><span class="line"></span><br><span class="line"><span class="built_in">print</span>(<span class="string">&quot;篡改并重算后:&quot;</span>, verify(chain))         <span class="comment"># True —— 校验照样通过！</span></span><br></pre></td></tr></table></figure>
+
+<p>输出会是两次 <code>True</code>。关键点：<strong>验证算法是公开的、哈希函数是确定的，任何能写这条链的人都能重算</strong>。所以”校验通过”只能说明”这条链是由某个持有写入能力的人按规则构造的”，不能说明”它反映的就是当时真实发生的事”。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;攻击者有写权限&quot;] --&gt; B[&quot;篡改第 N 条记录&quot;]
+    B --&gt; C[&quot;第 N 条哈希变化&lt;br/&gt;后续全部断裂&quot;]
+    C --&gt; D[&quot;从 N 起重算所有哈希&lt;br/&gt;并可重新签名&quot;]
+    D --&gt; E[&quot;本地校验: 全绿&quot;]
+    E --&gt; F&#123;&quot;链头是否外存到&lt;br/&gt;另一权限域?&quot;&#125;
+    F -- 否 --&gt; G[&quot;篡改不可发现&lt;br/&gt;防不住内部人&quot;]
+    F -- 是 --&gt; H[&quot;外部锚点仍存原链头哈希&quot;]
+    H --&gt; I[&quot;重放比对: 链头对不上 → 发现篡改&quot;]</code></pre>
+
+<h2 id="三、根因：哈希链缺的是”外部见证人”"><a href="#三、根因：哈希链缺的是”外部见证人”" class="headerlink" title="三、根因：哈希链缺的是”外部见证人”"></a>三、根因：哈希链缺的是”外部见证人”</h2><p><strong>哈希链是”自我证明”结构，而自我证明在持有密钥&#x2F;写权限的对手面前不成立</strong>。它缺的是一个”操作者控制不了、且在他动手之前就见过这条链”的见证人。安全工程里把这个见证人叫 <strong>anchor（锚点）</strong>，要求满足两个性质：</p>
+<ol>
+<li><strong>时间上先于攻击</strong>：锚点在攻击发生前就已生成，攻击发生后无法回头修改；</li>
+<li><strong>权限上独立于写入方</strong>：锚点存放在日志系统写入者无权修改的地方——另一个权限域、另一套凭据。</li>
+</ol>
+<p>行业里有三种主流锚定方式：</p>
+<table>
+<thead>
+<tr>
+<th>方式</th>
+<th>机制</th>
+<th>特点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>RFC 3161 时间戳（TSA）</strong></td>
+<td>把链头摘要发给第三方时间戳权威，TSA 用自己私钥对”摘要 + 时间”签名</td>
+<td>最便宜；验证方用自己信任库里的 TSA 根证书校验，不依赖日志方；可防抵赖时间</td>
+</tr>
+<tr>
+<td><strong>HSM &#x2F; 云 KMS 签名 + 外存</strong></td>
+<td>周期性地把链头用运维无权使用的密钥签名，结果写到运维无权访问的外部存储</td>
+<td>密钥与存储双重隔离；适合企业内部合规</td>
+</tr>
+<tr>
+<td><strong>透明日志（RFC 9162）</strong></td>
+<td>记录进入公开、可审计的 Merkle 树</td>
+<td>更强：还能发现”漏记”（omission），但需要有人运维基础设施</td>
+</tr>
+</tbody></table>
+<p>一种务实做法（来自安全工程实践）：<strong>每天只把 32 字节链头 hash 发到外部 TSA 签名并留存 token</strong>——不发送任何业务内容，兼顾合规与隐私。验证时用 <code>openssl ts -verify</code> 对着自己的证书库校验，篡改会让摘要对不上而报错。</p>
+<h2 id="四、方案：把链头签名外存到另一权限域"><a href="#四、方案：把链头签名外存到另一权限域" class="headerlink" title="四、方案：把链头签名外存到另一权限域"></a>四、方案：把链头签名外存到另一权限域</h2><p>完整方案的时序如下：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant App as 应用写入方
+    participant DB as 审计日志库
+    participant KMS as HSM / KMS 签名
+    participant EXT as 另一权限域&lt;br/&gt;(对象存储/TSA)
+    participant Auditor as 审计员
+
+    App-&gt;&gt;DB: 写审计事件(带前一条哈希)
+    App-&gt;&gt;App: 周期性算链头 hash
+    App-&gt;&gt;KMS: 请求对链头签名
+    KMS--&gt;&gt;App: 返回签名(运维无权签任意数据)
+    App-&gt;&gt;EXT: 存『链头 + 签名 + 时间』
+    Note over EXT,Auditor: EXT 与 DB 属不同权限域,&lt;br/&gt;写入方无权改 EXT
+    Auditor-&gt;&gt;DB: 重放整条链
+    Auditor-&gt;&gt;EXT: 取锚点签名验证
+    EXT--&gt;&gt;Auditor: 原始链头
+    Auditor-&gt;&gt;Auditor: 重算链头 vs 锚点 → 一致则未被篡改</code></pre>
+
+<p>要注意一个陷阱：<strong>仅仅”签名”也不够</strong>。如果签名私钥就放在运维能接触的机器上，运维可以重新签一份伪造链——签名验证照样过。所以官方实践强调两点：<strong>密钥放在 HSM&#x2F;KMS 等运维无法用来签任意数据的地方</strong>，且<strong>链头存到运维无权访问的外部系统</strong>。两者缺一，就又回到”自我证明”。</p>
+<p>还有一个进阶问题：<strong>追溯性问题</strong>。如果今天才开始锚定，链里已经有半年历史，谁能证明那半年不是昨天补写的？行业做法是对历史链做一次性锚定并明确”从此刻起受保护”，或接受”追溯保护从锚定日起生效”——这一点要在合规说明里写清楚，不能含糊。</p>
+<h2 id="五、对象存储：用不可绕过的合规模式"><a href="#五、对象存储：用不可绕过的合规模式" class="headerlink" title="五、对象存储：用不可绕过的合规模式"></a>五、对象存储：用不可绕过的合规模式</h2><p>把归档日志放进对象存储时，保留锁定模式的选择直接决定防篡改是否成立：</p>
+<table>
+<thead>
+<tr>
+<th>模式</th>
+<th>谁能删除锁定对象</th>
+<th>能否绕过</th>
+<th>适用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>治理模式 Governance</strong></td>
+<td>有 <code>s3:BypassGovernanceRetention</code> 权限者</td>
+<td><strong>能</strong>：带 <code>x-amz-bypass-governance-retention:true</code> 请求头即可；控制台默认带</td>
+<td>测试保留期设置，防普通用户误删</td>
+</tr>
+<tr>
+<td><strong>合规模式 Compliance</strong></td>
+<td><strong>任何人，含 root 用户，都不能</strong>在保留期内删&#x2F;改</td>
+<td><strong>不能</strong>：保留期内无法改模式、无法缩短保留期</td>
+<td>满足监管 WORM 要求</td>
+</tr>
+</tbody></table>
+<p>AWS 官方原文：在合规模式下，”受保护的对象版本不能被任何用户覆盖或删除，包括你 AWS 账户中的 root 用户”；保留期内删除的唯一方法是删除整个 AWS 账户。这正是素材强调的”用不可被特权用户绕过的模式（合规模式，而不是可被绕过的治理模式）”。此外，S3 Object Lock 开启时会自动启用版本控制，形成 WORM（Write Once Read Many，一次写入多次读取）模型；法定保留（legal hold）是另一种无到期日的保护，需 <code>s3:PutObjectLegalHold</code> 权限设置与解除。Cohasset Associates 的评估表明合规模式可用于 SEC 17a-4、FINRA、CFTC 等监管场景。</p>
+<blockquote>
+<p><strong>待核实</strong>：阿里云 OSS 的”合规保留策略”、Azure Blob 的”不可变性策略”等其它云厂商对应能力的确切模式名称与绕过条件，本文未逐一核对，落地时须查各厂商最新文档。</p>
+</blockquote>
+<h2 id="六、审计日志的完整防线（不止防篡改）"><a href="#六、审计日志的完整防线（不止防篡改）" class="headerlink" title="六、审计日志的完整防线（不止防篡改）"></a>六、审计日志的完整防线（不止防篡改）</h2><p>素材 Q215&#x2F;Q216&#x2F;Q217 还给出几条容易被忽略的要求，一并收口：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>要求</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>内容</strong></td>
+<td>操作人、动作、对象、变更前后摘要（不含密码&#x2F;令牌明文）、结果、来源地址、请求标识、时间</td>
+</tr>
+<tr>
+<td><strong>写入可靠性</strong></td>
+<td>不能因日志写失败而丢审计记录——事务内先写本地记录或 outbox，再异步投递；同时别让审计写入拖垮主流程</td>
+</tr>
+<tr>
+<td><strong>权限分离</strong></td>
+<td>写入账号无修改和删除权限；数据访问层统一注入数据范围过滤，防水平越权</td>
+</tr>
+<tr>
+<td><strong>查询与 retention</strong></td>
+<td>按操作人&#x2F;对象&#x2F;时间建索引；近期放热存储、历史冷存储；保留 3 年（素材示例，以适用法规为准），到期删除也要有记录</td>
+</tr>
+<tr>
+<td><strong>元审计</strong></td>
+<td>访问审计日志本身同样要记录；临时授权带生效&#x2F;失效时间，离职立即失效</td>
+</tr>
+<tr>
+<td><strong>Agent 场景</strong></td>
+<td>令牌由工具层持有、不让模型看到；每次调用绑定当前会话用户；高危操作二次确认——这些使用记录也要进审计</td>
+</tr>
+</tbody></table>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”哈希链 &#x3D; 防篡改”**——错。哈希链证明的是内部一致性，防的是外部改动与意外损坏；有写权限的内部人能从未改处重算整条链，校验照样全过。</li>
+<li>**”签名了就安全”**——只对了一半。签名私钥若运维可接触，他能重签一份伪造链；密钥要放 HSM&#x2F;KMS 且运维无法用来签任意数据，链头还要外存到另一权限域。</li>
+<li><strong>“存进对象存储开了 Object Lock 就万无一失”<strong>——要看模式。治理模式可被 <code>s3:BypassGovernanceRetention</code> 请求头绕过（控制台默认带），要满足监管 WORM 必须用</strong>合规模式</strong>。</li>
+<li>**”把整段日志发到外部做锚定”**——没必要且有隐私风险。只需把链头 32 字节摘要发 TSA 签名，业务内容不出域。</li>
+<li>**”日志写失败无所谓，主流程成功就行”**——审计记录缺失本身就是违规。用 outbox 或本地先写 + 异步投递，保证审计不丢且不拖垮主流程。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><strong>哈希链挡不住内部人</strong>：有写权限者可从被改处重算整条链、重新签名，链依旧”校验通过”——它证明的是自我一致性，不是未被篡改。</li>
+<li><strong>必须外部锚定</strong>：周期性把链头哈希用运维无权使用的密钥签名，外存到另一权限域（TSA 时间戳 &#x2F; HSM+KMS 外存 &#x2F; 透明日志），让攻击者在动手前就被”见证”。</li>
+<li><strong>签名与存储双隔离</strong>：私钥放 HSM&#x2F;KMS、运维无权签任意数据；锚点存运维无权访问的系统；只外发 32 字节链头摘要以保护隐私。</li>
+<li><strong>对象存储用合规模式</strong>：S3 Object Lock 治理模式可被特权用户绕过，合规模式连 root 用户在保留期内都无法删除&#x2F;改写，才满足监管 WORM。</li>
+<li><strong>审计是体系不是单点</strong>：内容脱敏、写入 outbox、权限分离、冷热分层、元审计、Agent 令牌隔离与二次确认都要到位；自动动作之外的资金&#x2F;不可逆动作仍需人确认。</li>
+</ol>
+<blockquote>
+<p><strong>待核实项</strong>：eIDAS 合格时间戳的法律推定效力条款号；RFC 9162 透明日志的具体部署要求；阿里云 OSS &#x2F; Azure Blob 对应不可变存储的模式名称与绕过条件；保留 3 年等合规期限的具体法规依据。本文攻击复现为模拟推导，非渗透实测；Google&#x2F;Berkeley 等第三方数字未在本文中引用为实测结论。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/%E5%AE%A1%E8%AE%A1%E6%97%A5%E5%BF%97/" rel="tag"># 审计日志</a>
+              <a href="/tags/%E5%93%88%E5%B8%8C%E9%93%BE/" rel="tag"># 哈希链</a>
+              <a href="/tags/%E9%98%B2%E7%AF%A1%E6%94%B9/" rel="tag"># 防篡改</a>
+              <a href="/tags/%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8/" rel="tag"># 对象存储</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E6%A8%A1%E5%9E%8B%E6%8F%90%E8%AE%AE%E6%9C%8D%E5%8A%A1%E7%AB%AF%E5%86%B3%E5%AE%9A/" rel="prev" title="模型只&quot;提议&quot;、服务端&quot;决定&quot;：订单助手 Agent 的越权防线">
+                  <i class="fa fa-angle-left"></i> 模型只"提议"、服务端"决定"：订单助手 Agent 的越权防线
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%8D%95%E5%A4%9AAgent%E6%8B%86%E5%88%86/" rel="next" title="单 Agent 还是多 Agent：一个采购审批流的拆分决策">
+                  单 Agent 还是多 Agent：一个采购审批流的拆分决策 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

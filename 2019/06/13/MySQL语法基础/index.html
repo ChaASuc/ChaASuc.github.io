@@ -1,0 +1,966 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行）每次写 SQL 都要翻文档？这份清单把建表、增删改查、函数、分组、子查询、JOIN、视图、存储过程与事务收在一页：每条都配可运行示例，照着改就能用。文中统一基于 MySQL 8.0（截至 2026-11），并标注与 5.7 的差异；开头的 students &#x2F; orders 两张示例表可直接在本地建出来，边读边跑。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行）">
+<meta property="og:url" content="https://chaasuc.github.io/2019/06/13/MySQL%E8%AF%AD%E6%B3%95%E5%9F%BA%E7%A1%80/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行）每次写 SQL 都要翻文档？这份清单把建表、增删改查、函数、分组、子查询、JOIN、视图、存储过程与事务收在一页：每条都配可运行示例，照着改就能用。文中统一基于 MySQL 8.0（截至 2026-11），并标注与 5.7 的差异；开头的 students &#x2F; orders 两张示例表可直接在本地建出来，边读边跑。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/Sql%E8%AF%AD%E8%A8%80%E5%9F%BA%E7%A1%80.png">
+<meta property="article:published_time" content="2019-06-13T10:21:45.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="SQL">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/Sql%E8%AF%AD%E8%A8%80%E5%9F%BA%E7%A1%80.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/06/13/MySQL%E8%AF%AD%E6%B3%95%E5%9F%BA%E7%A1%80/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/06/13/MySQL%E8%AF%AD%E6%B3%95%E5%9F%BA%E7%A1%80/","path":"2019/06/13/MySQL语法基础/","title":"MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行）"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行） | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#MySQL-%E8%AF%AD%E6%B3%95%E9%80%9F%E6%9F%A5%EF%BC%9A20-%E4%B8%AA%E9%AB%98%E9%A2%91%E8%AF%AD%E5%8F%A5%EF%BC%8C%E4%BB%8E%E5%BB%BA%E8%A1%A8%E5%88%B0%E4%BA%8B%E5%8A%A1%E4%B8%80%E6%AC%A1%E5%A4%87%E9%BD%90%EF%BC%88%E5%8F%AF%E8%BF%90%E8%A1%8C%EF%BC%89"><span class="nav-number">1.</span> <span class="nav-text">MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行）</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81SQL-%E8%AF%AD%E8%A8%80%E5%88%86%E7%B1%BB%E7%9F%A5%E8%AF%86%E5%9B%BE%E8%B0%B1"><span class="nav-number">1.1.</span> <span class="nav-text">一、SQL 语言分类知识图谱</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81DDL%EF%BC%9A%E5%BB%BA%E8%A1%A8%E4%B8%8E%E6%94%B9%E8%A1%A8"><span class="nav-number">1.2.</span> <span class="nav-text">二、DDL：建表与改表</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%88%9B%E5%BB%BA%E8%A1%A8"><span class="nav-number">1.2.1.</span> <span class="nav-text">创建表</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BF%AE%E6%94%B9%E8%A1%A8"><span class="nav-number">1.2.2.</span> <span class="nav-text">修改表</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81DML%EF%BC%9A%E6%8F%92%E5%85%A5%E3%80%81%E6%9B%B4%E6%96%B0%E4%B8%8E%E5%88%A0%E9%99%A4"><span class="nav-number">1.3.</span> <span class="nav-text">三、DML：插入、更新与删除</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%8F%92%E5%85%A5%E6%95%B0%E6%8D%AE"><span class="nav-number">1.3.1.</span> <span class="nav-text">插入数据</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%9B%B4%E6%96%B0%E6%95%B0%E6%8D%AE"><span class="nav-number">1.3.2.</span> <span class="nav-text">更新数据</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%88%A0%E9%99%A4%E6%95%B0%E6%8D%AE"><span class="nav-number">1.3.3.</span> <span class="nav-text">删除数据</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81DQL%EF%BC%9A%E6%9F%A5%E8%AF%A2"><span class="nav-number">1.4.</span> <span class="nav-text">四、DQL：查询</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#DISTINCT"><span class="nav-number">1.4.1.</span> <span class="nav-text">DISTINCT</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#LIMIT"><span class="nav-number">1.4.2.</span> <span class="nav-text">LIMIT</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#ASC-DESC"><span class="nav-number">1.4.3.</span> <span class="nav-text">ASC &#x2F; DESC</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%80%9A%E9%85%8D%E7%AC%A6"><span class="nav-number">1.4.4.</span> <span class="nav-text">通配符</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%AE%A1%E7%AE%97%E5%AD%97%E6%AE%B5"><span class="nav-number">1.4.5.</span> <span class="nav-text">计算字段</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%87%BD%E6%95%B0"><span class="nav-number">1.4.6.</span> <span class="nav-text">函数</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#WHERE"><span class="nav-number">1.4.7.</span> <span class="nav-text">WHERE</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%88%86%E7%BB%84"><span class="nav-number">1.4.8.</span> <span class="nav-text">分组</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%AD%90%E6%9F%A5%E8%AF%A2"><span class="nav-number">1.4.9.</span> <span class="nav-text">子查询</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#JOIN"><span class="nav-number">1.4.10.</span> <span class="nav-text">JOIN</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#UNION"><span class="nav-number">1.4.11.</span> <span class="nav-text">UNION</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%A7%86%E5%9B%BE"><span class="nav-number">1.4.12.</span> <span class="nav-text">视图</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%AD%98%E5%82%A8%E8%BF%87%E7%A8%8B"><span class="nav-number">1.4.13.</span> <span class="nav-text">存储过程</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E4%BA%8B%E5%8A%A1%E7%AE%A1%E7%90%86"><span class="nav-number">1.5.</span> <span class="nav-text">五、事务管理</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/06/13/MySQL%E8%AF%AD%E6%B3%95%E5%9F%BA%E7%A1%80/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行） | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行）
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-06-13 18:21:45" itemprop="dateCreated datePublished" datetime="2019-06-13T18:21:45+08:00">2019-06-13</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/MySQL/" itemprop="url" rel="index"><span itemprop="name">MySQL</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>8 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="MySQL-语法速查：20-个高频语句，从建表到事务一次备齐（可运行）"><a href="#MySQL-语法速查：20-个高频语句，从建表到事务一次备齐（可运行）" class="headerlink" title="MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行）"></a>MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行）</h1><p>每次写 SQL 都要翻文档？这份清单把建表、增删改查、函数、分组、子查询、JOIN、视图、存储过程与事务收在一页：每条都配可运行示例，照着改就能用。文中统一基于 MySQL 8.0（截至 2026-11），并标注与 5.7 的差异；开头的 <code>students</code> &#x2F; <code>orders</code> 两张示例表可直接在本地建出来，边读边跑。</p>
+<img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/Sql%E8%AF%AD%E8%A8%80%E5%9F%BA%E7%A1%80.png" alt="SQL 语言基础思维导图" style="zoom: 25%;" />
+
+<blockquote>
+<p>思维导图与配套网盘链接（如失效请留言）：<br>链接：<a target="_blank" rel="noopener" href="https://pan.baidu.com/s/1whN2oiWZrklR8MCCFUCMSg">https://pan.baidu.com/s/1whN2oiWZrklR8MCCFUCMSg</a> ，提取码：6666</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="一、SQL-语言分类知识图谱"><a href="#一、SQL-语言分类知识图谱" class="headerlink" title="一、SQL 语言分类知识图谱"></a>一、SQL 语言分类知识图谱</h2><p>SQL 按功能分为 DDL（数据定义）、DML（数据操作）、DQL（数据查询）与 DCL（数据控制）四类。本文各节正好落在这四类的分支上：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    SQL[&quot;SQL 语言&quot;] --&gt; DDL[&quot;DDL 数据定义&lt;br/&gt;CREATE / ALTER / DROP&quot;]
+    SQL --&gt; DML[&quot;DML 数据操作&lt;br/&gt;INSERT / UPDATE / DELETE&quot;]
+    SQL --&gt; DQL[&quot;DQL 数据查询&lt;br/&gt;SELECT&quot;]
+    SQL --&gt; DCL[&quot;DCL 数据控制&lt;br/&gt;GRANT / REVOKE / COMMIT / ROLLBACK&quot;]
+    DDL --&gt; S1[&quot;建表 / 改表 / 删表&quot;]
+    DML --&gt; S2[&quot;插入 / 更新 / 删除&quot;]
+    DQL --&gt; S3[&quot;查询 / 函数 / 分组 / 子查询 / JOIN / 视图&quot;]
+    DCL --&gt; S4[&quot;事务管理&quot;]</code></pre>
+
+<blockquote>
+<p>约定：下文示例统一使用 <code>students(id, name, score, class_id)</code> 与 <code>orders(id, cust_id, amount)</code> 两张表。<code>val*</code> &#x2F; <code>col*</code> 等字样若出现，均为占位符，请替换为真实值后执行。</p>
+</blockquote>
+<h2 id="二、DDL：建表与改表"><a href="#二、DDL：建表与改表" class="headerlink" title="二、DDL：建表与改表"></a>二、DDL：建表与改表</h2><h3 id="创建表"><a href="#创建表" class="headerlink" title="创建表"></a>创建表</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> students (</span><br><span class="line">  id       <span class="type">INT</span> <span class="keyword">NOT NULL</span> AUTO_INCREMENT,</span><br><span class="line">  name     <span class="type">VARCHAR</span>(<span class="number">45</span>) <span class="keyword">NOT NULL</span>,</span><br><span class="line">  score    <span class="type">INT</span> <span class="keyword">NOT NULL</span> <span class="keyword">DEFAULT</span> <span class="number">0</span>,</span><br><span class="line">  class_id <span class="type">INT</span> <span class="keyword">NULL</span>,</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (id)</span><br><span class="line">) <span class="keyword">DEFAULT</span> CHARSET <span class="operator">=</span> utf8mb4;</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> orders (</span><br><span class="line">  id      <span class="type">INT</span> <span class="keyword">NOT NULL</span> AUTO_INCREMENT,</span><br><span class="line">  cust_id <span class="type">INT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  amount  <span class="type">DECIMAL</span>(<span class="number">10</span>, <span class="number">2</span>) <span class="keyword">NOT NULL</span>,</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (id)</span><br><span class="line">) <span class="keyword">DEFAULT</span> CHARSET <span class="operator">=</span> utf8mb4;</span><br></pre></td></tr></table></figure>
+
+<p><strong>版本说明</strong>：截至 2026-11，MySQL 8.0 起默认字符集为 <code>utf8mb4</code>（5.7 默认 <code>latin1</code>）；显式声明 <code>DEFAULT CHARSET = utf8mb4</code> 可避免不同版本间出现乱码。MySQL 9.x（创新版）与 8.4（LTS）的建表语法差异<strong>待核实</strong>。</p>
+<h3 id="修改表"><a href="#修改表" class="headerlink" title="修改表"></a>修改表</h3><ul>
+<li><p>添加列</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">ALTER TABLE</span> students <span class="keyword">ADD</span> phone <span class="type">CHAR</span>(<span class="number">20</span>);</span><br></pre></td></tr></table></figure>
+</li>
+<li><p>删除列</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">ALTER TABLE</span> students <span class="keyword">DROP</span> <span class="keyword">COLUMN</span> phone;</span><br></pre></td></tr></table></figure>
+</li>
+<li><p>删除表</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">DROP</span> <span class="keyword">TABLE</span> students;</span><br></pre></td></tr></table></figure></li>
+</ul>
+<h2 id="三、DML：插入、更新与删除"><a href="#三、DML：插入、更新与删除" class="headerlink" title="三、DML：插入、更新与删除"></a>三、DML：插入、更新与删除</h2><h3 id="插入数据"><a href="#插入数据" class="headerlink" title="插入数据"></a>插入数据</h3><ul>
+<li><p>普通插入（给出具体值，可直接运行）</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">INSERT INTO</span> students(name, score, class_id)</span><br><span class="line"><span class="keyword">VALUES</span> (<span class="string">&#x27;Alice&#x27;</span>, <span class="number">92</span>, <span class="number">1</span>);</span><br></pre></td></tr></table></figure>
+</li>
+<li><p>查询内容插入</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">INSERT INTO</span> students_archive(id, name, score)</span><br><span class="line"><span class="keyword">SELECT</span> id, name, score <span class="keyword">FROM</span> students <span class="keyword">WHERE</span> score <span class="operator">&lt;</span> <span class="number">60</span>;</span><br></pre></td></tr></table></figure>
+</li>
+<li><p>表内容插入</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> students_copy <span class="keyword">AS</span></span><br><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span> <span class="keyword">FROM</span> students;</span><br></pre></td></tr></table></figure></li>
+</ul>
+<h3 id="更新数据"><a href="#更新数据" class="headerlink" title="更新数据"></a>更新数据</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">UPDATE</span> students</span><br><span class="line"><span class="keyword">SET</span> score <span class="operator">=</span> <span class="number">95</span></span><br><span class="line"><span class="keyword">WHERE</span> id <span class="operator">=</span> <span class="number">1</span>;</span><br></pre></td></tr></table></figure>
+
+<h3 id="删除数据"><a href="#删除数据" class="headerlink" title="删除数据"></a>删除数据</h3><ul>
+<li><p>DELETE（可回滚，逐行删除）</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">DELETE</span> <span class="keyword">FROM</span> students <span class="keyword">WHERE</span> id <span class="operator">=</span> <span class="number">1</span>;</span><br></pre></td></tr></table></figure>
+</li>
+<li><p>TRUNCATE（立即生效，不可回滚）</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">TRUNCATE</span> <span class="keyword">TABLE</span> students;</span><br></pre></td></tr></table></figure>
+</li>
+<li><p>DELETE &#x2F; TRUNCATE &#x2F; DROP 的区别</p>
+<table>
+<thead>
+<tr>
+<th align="left">对比项</th>
+<th align="left">DELETE</th>
+<th align="left">TRUNCATE</th>
+<th align="left">DROP</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">操作类型</td>
+<td align="left">DML</td>
+<td align="left">DDL</td>
+<td align="left">DDL</td>
+</tr>
+<tr>
+<td align="left">是否可回滚</td>
+<td align="left">可（<code>ROLLBACK</code>）</td>
+<td align="left">不可</td>
+<td align="left">不可</td>
+</tr>
+<tr>
+<td align="left">是否保留表结构</td>
+<td align="left">保留</td>
+<td align="left">保留</td>
+<td align="left">不保留</td>
+</tr>
+<tr>
+<td align="left">自增计数器</td>
+<td align="left">继续递增</td>
+<td align="left"><strong>重置为初始值</strong></td>
+<td align="left">随表删除</td>
+</tr>
+<tr>
+<td align="left">空间释放</td>
+<td align="left">不释放表空间</td>
+<td align="left">释放并恢复到初始大小</td>
+<td align="left">释放</td>
+</tr>
+<tr>
+<td align="left">执行方式</td>
+<td align="left">逐行删除，记录 undo&#x2F;redo log</td>
+<td align="left">释放数据页</td>
+<td align="left">删除表定义与数据</td>
+</tr>
+</tbody></table>
+<p>DELETE 在 InnoDB 中通过 undo log 支持回滚，并写入 redo log 保证持久性；TRUNCATE 通过释放存储表数据的数据页来删除数据，不记录逐行删除日志，因此无法回滚。在没有备份的情况下，谨慎使用 TRUNCATE 与 DROP。</p>
+</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart TD
+    Q[&quot;要清空表数据？&quot;] --&gt; C&#123;&quot;需要保留表结构？&quot;&#125;
+    C --&gt;|&quot;否&quot;| D[&quot;DROP TABLE&lt;br/&gt;删除表结构与数据&quot;]
+    C --&gt;|&quot;是&quot;| R&#123;&quot;需要事务回滚？&quot;&#125;
+    R --&gt;|&quot;是&quot;| DE[&quot;DELETE FROM&lt;br/&gt;可回滚，逐行删除&quot;]
+    R --&gt;|&quot;否&quot;| T[&quot;TRUNCATE TABLE&lt;br/&gt;不可回滚，重置自增计数&quot;]
+    classDef warn fill:#ffeef0,stroke:#d73a49
+    class T,D warn</code></pre>
+
+<blockquote>
+<p><strong>版本说明</strong>：事务依赖存储引擎——截至 2026-11，MySQL 5.5+ 默认 InnoDB（支持事务），MyISAM 不支持事务；具体切换小版本<strong>待核实</strong>。</p>
+</blockquote>
+<h2 id="四、DQL：查询"><a href="#四、DQL：查询" class="headerlink" title="四、DQL：查询"></a>四、DQL：查询</h2><h3 id="DISTINCT"><a href="#DISTINCT" class="headerlink" title="DISTINCT"></a>DISTINCT</h3><p>返回唯一不同的值（去除重复行），作用于所有被选列：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> <span class="keyword">DISTINCT</span> class_id, score</span><br><span class="line"><span class="keyword">FROM</span> students;</span><br></pre></td></tr></table></figure>
+
+<h3 id="LIMIT"><a href="#LIMIT" class="headerlink" title="LIMIT"></a>LIMIT</h3><p>限制返回行数。第一个参数为起始行（可选，默认 0），第二个为返回行数：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span> <span class="keyword">FROM</span> students LIMIT <span class="number">5</span>;</span><br><span class="line"><span class="comment">-- 等同于</span></span><br><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span> <span class="keyword">FROM</span> students LIMIT <span class="number">0</span>, <span class="number">5</span>;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>分页坑</strong>：<code>LIMIT 100000, 20</code> 需要先跳过 10 万行，偏移量越大越慢；可用「上一页最大主键 + <code>WHERE id &gt; last_id</code>」替代。</p>
+</blockquote>
+<h3 id="ASC-DESC"><a href="#ASC-DESC" class="headerlink" title="ASC &#x2F; DESC"></a>ASC &#x2F; DESC</h3><p><code>ASC</code> 升序（默认），<code>DESC</code> 降序；可多列混合排序：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span> <span class="keyword">FROM</span> students</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> score <span class="keyword">DESC</span>, id <span class="keyword">ASC</span>;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>MySQL 5.7 中 <code>ORDER BY</code> 混用 <code>ASC</code>&#x2F;<code>DESC</code> 且存在降序索引时，<code>DESC</code> 可能被静默忽略并触发 <code>filesort</code>；MySQL 8.0.0 起支持真正的降序索引。</p>
+</blockquote>
+<h3 id="通配符"><a href="#通配符" class="headerlink" title="通配符"></a>通配符</h3><p>用于 <code>LIKE</code> 的文本匹配：<code>%</code> 匹配 <strong>0 个或多个</strong>任意字符，<code>_</code> 匹配<strong>恰好 1 个</strong>任意字符。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span> <span class="keyword">FROM</span> students</span><br><span class="line"><span class="keyword">WHERE</span> name <span class="keyword">LIKE</span> <span class="string">&#x27;Al%&#x27;</span>;</span><br></pre></td></tr></table></figure>
+
+<p><strong>注意点</strong>：通配符要配合 <code>LIKE</code> 使用（不能用 <code>=</code>）；尽量写在末尾——<code>LIKE &#39;Al%&#39;</code> 可用索引做范围扫描，<code>LIKE &#39;%li&#39;</code> 或 <code>&#39;%li%&#39;</code> 无法满足最左前缀，会导致全表扫描。</p>
+<h3 id="计算字段"><a href="#计算字段" class="headerlink" title="计算字段"></a>计算字段</h3><p>在数据库服务器上完成转换与格式化，通常比在客户端更快，且能减少网络传输量。计算字段常用 <code>AS</code> 取别名，否则输出列名为表达式本身。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> score <span class="operator">*</span> <span class="number">1.1</span> <span class="keyword">AS</span> adjusted_score</span><br><span class="line"><span class="keyword">FROM</span> students;</span><br></pre></td></tr></table></figure>
+
+<p><code>CONCAT()</code> 连接字符串；<code>CHAR</code> 类型会用空格填充到列宽，连接结果可能带多余空格，<code>TRIM()</code> 可去除首尾空格：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> CONCAT(<span class="built_in">TRIM</span>(name), <span class="string">&#x27;(&#x27;</span>, <span class="built_in">TRIM</span>(class_id), <span class="string">&#x27;)&#x27;</span>) <span class="keyword">AS</span> label</span><br><span class="line"><span class="keyword">FROM</span> students;</span><br></pre></td></tr></table></figure>
+
+<h3 id="函数"><a href="#函数" class="headerlink" title="函数"></a>函数</h3><ul>
+<li><p>汇总函数</p>
+<table>
+<thead>
+<tr>
+<th align="left">函数</th>
+<th align="left">说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>AVG()</code></td>
+<td align="left">返回某列的平均值（忽略 NULL）</td>
+</tr>
+<tr>
+<td align="left"><code>COUNT()</code></td>
+<td align="left">返回行数</td>
+</tr>
+<tr>
+<td align="left"><code>MAX()</code></td>
+<td align="left">返回最大值</td>
+</tr>
+<tr>
+<td align="left"><code>MIN()</code></td>
+<td align="left">返回最小值</td>
+</tr>
+<tr>
+<td align="left"><code>SUM()</code></td>
+<td align="left">返回总和</td>
+</tr>
+</tbody></table>
+<p>配合 <code>DISTINCT</code> 时，先去重再计算平均值：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> <span class="built_in">AVG</span>(<span class="keyword">DISTINCT</span> score) <span class="keyword">AS</span> avg_score</span><br><span class="line"><span class="keyword">FROM</span> students;</span><br></pre></td></tr></table></figure>
+</li>
+<li><p>日期和时间处理</p>
+<p>日期格式 <code>YYYY-MM-DD</code>，时间格式 <code>HH:MM:SS</code>。</p>
+<table>
+<thead>
+<tr>
+<th align="left">函数</th>
+<th align="left">说明</th>
+<th align="left">函数</th>
+<th align="left">说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>AddDate()</code></td>
+<td align="left">增加日期（天、周等）</td>
+<td align="left"><code>AddTime()</code></td>
+<td align="left">增加时间（时、分等）</td>
+</tr>
+<tr>
+<td align="left"><code>CurDate()</code></td>
+<td align="left">返回当前日期</td>
+<td align="left"><code>CurTime()</code></td>
+<td align="left">返回当前时间</td>
+</tr>
+<tr>
+<td align="left"><code>Date()</code></td>
+<td align="left">提取日期部分</td>
+<td align="left"><code>DateDiff()</code></td>
+<td align="left">计算两个日期之差</td>
+</tr>
+<tr>
+<td align="left"><code>Date_Add()</code></td>
+<td align="left">灵活日期运算</td>
+<td align="left"><code>Date_Format()</code></td>
+<td align="left">格式化日期&#x2F;时间串</td>
+</tr>
+<tr>
+<td align="left"><code>Day()</code></td>
+<td align="left">返回天数部分</td>
+<td align="left"><code>DayOfWeek()</code></td>
+<td align="left">返回星期几</td>
+</tr>
+<tr>
+<td align="left"><code>Hour()</code></td>
+<td align="left">返回小时部分</td>
+<td align="left"><code>Minute()</code></td>
+<td align="left">返回分钟部分</td>
+</tr>
+<tr>
+<td align="left"><code>Month()</code></td>
+<td align="left">返回月份部分</td>
+<td align="left"><code>Now()</code></td>
+<td align="left">返回当前日期和时间</td>
+</tr>
+<tr>
+<td align="left"><code>Second()</code></td>
+<td align="left">返回秒部分</td>
+<td align="left"><code>Time()</code></td>
+<td align="left">提取时间部分</td>
+</tr>
+<tr>
+<td align="left"><code>Year()</code></td>
+<td align="left">返回年份部分</td>
+<td align="left"></td>
+<td align="left"></td>
+</tr>
+</tbody></table>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> NOW();</span><br></pre></td></tr></table></figure>
+</li>
+<li><p>数学函数</p>
+<table>
+<thead>
+<tr>
+<th align="left">函数</th>
+<th align="left">说明</th>
+<th align="left">函数</th>
+<th align="left">说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>SIN()</code></td>
+<td align="left">正弦</td>
+<td align="left"><code>COS()</code></td>
+<td align="left">余弦</td>
+</tr>
+<tr>
+<td align="left"><code>TAN()</code></td>
+<td align="left">正切</td>
+<td align="left"><code>ABS()</code></td>
+<td align="left">绝对值</td>
+</tr>
+<tr>
+<td align="left"><code>SQRT()</code></td>
+<td align="left">平方根</td>
+<td align="left"><code>MOD()</code></td>
+<td align="left">余数</td>
+</tr>
+<tr>
+<td align="left"><code>EXP()</code></td>
+<td align="left">指数</td>
+<td align="left"><code>PI()</code></td>
+<td align="left">圆周率</td>
+</tr>
+<tr>
+<td align="left"><code>RAND()</code></td>
+<td align="left">随机数</td>
+<td align="left"></td>
+<td align="left"></td>
+</tr>
+</tbody></table>
+</li>
+<li><p>文本处理函数</p>
+<table>
+<thead>
+<tr>
+<th align="left">函数</th>
+<th align="left">说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>CONCAT()</code></td>
+<td align="left">拼接多个字符串</td>
+</tr>
+<tr>
+<td align="left"><code>TRIM()</code></td>
+<td align="left">去除首尾空格</td>
+</tr>
+<tr>
+<td align="left"><code>LTRIM()</code> &#x2F; <code>RTRIM()</code></td>
+<td align="left">去除左&#x2F;右空格</td>
+</tr>
+<tr>
+<td align="left"><code>SUBSTRING(str, pos, len)</code></td>
+<td align="left">截取子串</td>
+</tr>
+<tr>
+<td align="left"><code>LEFT()</code> &#x2F; <code>RIGHT()</code></td>
+<td align="left">取左&#x2F;右 N 个字符</td>
+</tr>
+<tr>
+<td align="left"><code>LENGTH()</code></td>
+<td align="left">返回字节长度</td>
+</tr>
+<tr>
+<td align="left"><code>REPLACE()</code></td>
+<td align="left">字符串替换</td>
+</tr>
+<tr>
+<td align="left"><code>UPPER()</code> &#x2F; <code>LOWER()</code></td>
+<td align="left">大小写转换</td>
+</tr>
+</tbody></table>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> <span class="built_in">SUBSTRING</span>(name, <span class="number">1</span>, <span class="number">3</span>) <span class="keyword">AS</span> prefix,</span><br><span class="line">       REPLACE(name, <span class="string">&#x27;a&#x27;</span>, <span class="string">&#x27;A&#x27;</span>) <span class="keyword">AS</span> replaced</span><br><span class="line"><span class="keyword">FROM</span> students;</span><br></pre></td></tr></table></figure></li>
+</ul>
+<h3 id="WHERE"><a href="#WHERE" class="headerlink" title="WHERE"></a>WHERE</h3><p>条件查询的操作符如下：</p>
+<table>
+<thead>
+<tr>
+<th align="left">操作符</th>
+<th align="left">说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left"><code>=</code></td>
+<td align="left">等于</td>
+</tr>
+<tr>
+<td align="left"><code>&lt;</code>、<code>!=</code></td>
+<td align="left">小于、不等于（<code>&lt;&gt;</code> 也是不等于）</td>
+</tr>
+<tr>
+<td align="left"><code>&gt;</code></td>
+<td align="left">大于</td>
+</tr>
+<tr>
+<td align="left"><code>&lt;=</code></td>
+<td align="left">小于等于</td>
+</tr>
+<tr>
+<td align="left"><code>&gt;=</code></td>
+<td align="left">大于等于</td>
+</tr>
+<tr>
+<td align="left"><code>BETWEEN ... AND ...</code></td>
+<td align="left">在两个值之间（含边界）</td>
+</tr>
+<tr>
+<td align="left"><code>IS NULL</code></td>
+<td align="left">为 NULL 值</td>
+</tr>
+<tr>
+<td align="left"><code>IN</code></td>
+<td align="left">匹配一组值</td>
+</tr>
+<tr>
+<td align="left"><code>LIKE</code></td>
+<td align="left">模糊匹配</td>
+</tr>
+</tbody></table>
+<p><strong>注意点</strong>：<code>AND</code> 与 <code>OR</code> 连接多个过滤条件，<code>AND</code> 优先级高于 <code>OR</code>，混用时用 <code>()</code> 明确优先级；<code>IN</code> 后可接一组值或一个 <code>SELECT</code> 子查询；<code>NOT</code> 用于否定条件。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span></span><br><span class="line"><span class="keyword">FROM</span> students</span><br><span class="line"><span class="keyword">WHERE</span> name <span class="operator">=</span> <span class="string">&#x27;Alice&#x27;</span>;</span><br></pre></td></tr></table></figure>
+
+<h3 id="分组"><a href="#分组" class="headerlink" title="分组"></a>分组</h3><p>将相同数据值的行划为一组，常与汇总函数配合使用：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> class_id, <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">AS</span> num</span><br><span class="line"><span class="keyword">FROM</span> students</span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> class_id;</span><br></pre></td></tr></table></figure>
+
+<p>结合 <code>ORDER BY</code> 排序：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> class_id, <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">AS</span> num</span><br><span class="line"><span class="keyword">FROM</span> students</span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> class_id</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> num;</span><br></pre></td></tr></table></figure>
+
+<p><code>WHERE</code> 过滤行，<code>HAVING</code> 过滤分组，行过滤先于分组过滤：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> class_id, <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">AS</span> num</span><br><span class="line"><span class="keyword">FROM</span> students</span><br><span class="line"><span class="keyword">WHERE</span> score <span class="operator">&gt;</span> <span class="number">60</span></span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> class_id</span><br><span class="line"><span class="keyword">HAVING</span> num <span class="operator">&gt;=</span> <span class="number">2</span>;</span><br></pre></td></tr></table></figure>
+
+<p><strong>注意点</strong>：<code>GROUP BY</code> 出现在 <code>WHERE</code> 之后、<code>ORDER BY</code> 之前；除汇总字段外，<code>SELECT</code> 中的字段都应在 <code>GROUP BY</code> 中给出；NULL 行会单独成组。MySQL 5.7+ 默认开启 <code>ONLY_FULL_GROUP_BY</code>，这使得”非聚合字段必须出现在 GROUP BY”成为强制要求。</p>
+<h3 id="子查询"><a href="#子查询" class="headerlink" title="子查询"></a>子查询</h3><p>子查询即嵌套在另一个查询中的 <code>SELECT</code>。<strong>用作过滤条件的子查询通常返回单列（可多行）；标量子查询只返回单个值；<code>EXISTS</code> 子查询常写 <code>SELECT *</code>（多行多列）</strong>——并不存在”只能返回一个字段”的限制。</p>
+<ul>
+<li><p>用 <code>IN</code> 匹配子查询得到的一组值：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span></span><br><span class="line"><span class="keyword">FROM</span> students</span><br><span class="line"><span class="keyword">WHERE</span> class_id <span class="keyword">IN</span> (<span class="keyword">SELECT</span> class_id <span class="keyword">FROM</span> orders);</span><br></pre></td></tr></table></figure>
+</li>
+<li><p>相关子查询：外部每行都执行一次子查询，检索出每个学生的订单数量：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> s.name,</span><br><span class="line">       (<span class="keyword">SELECT</span> <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">FROM</span> orders o <span class="keyword">WHERE</span> o.cust_id <span class="operator">=</span> s.id) <span class="keyword">AS</span> orders_num</span><br><span class="line"><span class="keyword">FROM</span> students s</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> s.name;</span><br></pre></td></tr></table></figure></li>
+</ul>
+<h3 id="JOIN"><a href="#JOIN" class="headerlink" title="JOIN"></a>JOIN</h3><p>连接用于按关联条件把两张表的行拼在一起。七种常见”连接形态”如下，其中<strong>只有 INNER &#x2F; LEFT &#x2F; RIGHT 是 MySQL 原生支持的 JOIN 语法</strong>：</p>
+<table>
+<thead>
+<tr>
+<th align="left">形态</th>
+<th align="left">含义</th>
+<th align="left">MySQL 原生支持</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">内连接（INNER JOIN）</td>
+<td align="left">只取两表匹配的行</td>
+<td align="left">是</td>
+</tr>
+<tr>
+<td align="left">左连接（LEFT JOIN）</td>
+<td align="left">保留左表全部行，右表无匹配补 NULL</td>
+<td align="left">是</td>
+</tr>
+<tr>
+<td align="left">右连接（RIGHT JOIN）</td>
+<td align="left">保留右表全部行，左表无匹配补 NULL</td>
+<td align="left">是</td>
+</tr>
+<tr>
+<td align="left">左独有</td>
+<td align="left">只取左表中有、右表中没有的行</td>
+<td align="left"><code>LEFT JOIN ... WHERE 右表主键 IS NULL</code></td>
+</tr>
+<tr>
+<td align="left">右独有</td>
+<td align="left">只取右表中有、左表中没有的行</td>
+<td align="left"><code>RIGHT JOIN ... WHERE 左表主键 IS NULL</code></td>
+</tr>
+<tr>
+<td align="left">全连接（FULL JOIN）</td>
+<td align="left">取两表并集</td>
+<td align="left"><strong>否</strong>，用 <code>LEFT JOIN UNION RIGHT JOIN</code> 模拟</td>
+</tr>
+<tr>
+<td align="left">并集去交集（对称差）</td>
+<td align="left">只取两表各自独有的行</td>
+<td align="left">否，用两个”独有”查询 <code>UNION</code> 模拟</td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;表 A&quot;] --&gt; J&#123;&quot;连接类型&quot;&#125;
+    B[&quot;表 B&quot;] --&gt; J
+    J --&gt; IN[&quot;内连接 INNER&lt;br/&gt;A ∩ B&quot;]
+    J --&gt; LE[&quot;左连接 LEFT&lt;br/&gt;A 的全部&quot;]
+    J --&gt; RI[&quot;右连接 RIGHT&lt;br/&gt;B 的全部&quot;]
+    J --&gt; LO[&quot;左独有&lt;br/&gt;A − B&quot;]
+    J --&gt; RO[&quot;右独有&lt;br/&gt;B − A&quot;]
+    J --&gt; FU[&quot;全连接 FULL&lt;br/&gt;A ∪ B，UNION 模拟&quot;]
+    J --&gt; SY[&quot;并集去交集&lt;br/&gt;A △ B&quot;]
+    classDef native fill:#e6ffed,stroke:#22863a
+    class IN,LE,RI native
+    classDef sim fill:#fff5b1,stroke:#b08800
+    class FU,SY sim</code></pre>
+
+<p>示例 SQL：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 内连接：只返回有订单的学生</span></span><br><span class="line"><span class="keyword">SELECT</span> s.name, o.amount</span><br><span class="line"><span class="keyword">FROM</span> students s</span><br><span class="line"><span class="keyword">INNER</span> <span class="keyword">JOIN</span> orders o <span class="keyword">ON</span> s.id <span class="operator">=</span> o.cust_id;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 左连接：返回所有学生，没订单的 amount 为 NULL</span></span><br><span class="line"><span class="keyword">SELECT</span> s.name, o.amount</span><br><span class="line"><span class="keyword">FROM</span> students s</span><br><span class="line"><span class="keyword">LEFT</span> <span class="keyword">JOIN</span> orders o <span class="keyword">ON</span> s.id <span class="operator">=</span> o.cust_id;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 右连接：返回所有订单，无对应学生的 name 为 NULL</span></span><br><span class="line"><span class="keyword">SELECT</span> s.name, o.amount</span><br><span class="line"><span class="keyword">FROM</span> students s</span><br><span class="line"><span class="keyword">RIGHT</span> <span class="keyword">JOIN</span> orders o <span class="keyword">ON</span> s.id <span class="operator">=</span> o.cust_id;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 左独有：没有订单的学生</span></span><br><span class="line"><span class="keyword">SELECT</span> s.<span class="operator">*</span></span><br><span class="line"><span class="keyword">FROM</span> students s</span><br><span class="line"><span class="keyword">LEFT</span> <span class="keyword">JOIN</span> orders o <span class="keyword">ON</span> s.id <span class="operator">=</span> o.cust_id</span><br><span class="line"><span class="keyword">WHERE</span> o.id <span class="keyword">IS</span> <span class="keyword">NULL</span>;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 全连接：MySQL 无原生 FULL JOIN，用 UNION 模拟</span></span><br><span class="line"><span class="keyword">SELECT</span> s.name, o.amount <span class="keyword">FROM</span> students s <span class="keyword">LEFT</span> <span class="keyword">JOIN</span> orders o <span class="keyword">ON</span> s.id <span class="operator">=</span> o.cust_id</span><br><span class="line"><span class="keyword">UNION</span></span><br><span class="line"><span class="keyword">SELECT</span> s.name, o.amount <span class="keyword">FROM</span> students s <span class="keyword">RIGHT</span> <span class="keyword">JOIN</span> orders o <span class="keyword">ON</span> s.id <span class="operator">=</span> o.cust_id;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 并集去交集：只取两边各自独有的行</span></span><br><span class="line"><span class="keyword">SELECT</span> s.<span class="operator">*</span> <span class="keyword">FROM</span> students s <span class="keyword">LEFT</span> <span class="keyword">JOIN</span> orders o <span class="keyword">ON</span> s.id <span class="operator">=</span> o.cust_id <span class="keyword">WHERE</span> o.id <span class="keyword">IS</span> <span class="keyword">NULL</span></span><br><span class="line"><span class="keyword">UNION</span></span><br><span class="line"><span class="keyword">SELECT</span> s.<span class="operator">*</span> <span class="keyword">FROM</span> students s <span class="keyword">RIGHT</span> <span class="keyword">JOIN</span> orders o <span class="keyword">ON</span> s.id <span class="operator">=</span> o.cust_id <span class="keyword">WHERE</span> s.id <span class="keyword">IS</span> <span class="keyword">NULL</span>;</span><br></pre></td></tr></table></figure>
+
+<h3 id="UNION"><a href="#UNION" class="headerlink" title="UNION"></a>UNION</h3><p><code>UNION</code> 组合两个查询，每个查询必须包含相同的列、表达式和聚集函数；默认去除重复行，<code>UNION ALL</code> 保留重复行；只能包含一个 <code>ORDER BY</code>，且必须位于语句最后。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> id <span class="keyword">FROM</span> students <span class="keyword">WHERE</span> score <span class="operator">=</span> <span class="number">90</span></span><br><span class="line"><span class="keyword">UNION</span></span><br><span class="line"><span class="keyword">SELECT</span> id <span class="keyword">FROM</span> students <span class="keyword">WHERE</span> score <span class="operator">=</span> <span class="number">100</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> id;</span><br></pre></td></tr></table></figure>
+
+<h3 id="视图"><a href="#视图" class="headerlink" title="视图"></a>视图</h3><p>视图（view）是一种虚拟存在的表，本身不包含数据；它以一条 <code>SELECT</code> 语句的形式保存在数据字典中，查询视图时动态生成结果。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE</span> <span class="keyword">VIEW</span> student_label <span class="keyword">AS</span></span><br><span class="line"><span class="keyword">SELECT</span> CONCAT(name, <span class="string">&#x27;(&#x27;</span>, class_id, <span class="string">&#x27;)&#x27;</span>) <span class="keyword">AS</span> label, score <span class="operator">*</span> <span class="number">1.1</span> <span class="keyword">AS</span> adjusted</span><br><span class="line"><span class="keyword">FROM</span> students</span><br><span class="line"><span class="keyword">WHERE</span> class_id <span class="operator">=</span> <span class="number">1</span>;</span><br></pre></td></tr></table></figure>
+
+<h3 id="存储过程"><a href="#存储过程" class="headerlink" title="存储过程"></a>存储过程</h3><p>存储过程是对一系列 SQL 操作的批处理，好处是代码封装（安全性）、代码复用，以及预编译带来的性能提升。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">DELIMITER <span class="operator">/</span><span class="operator">/</span></span><br><span class="line"><span class="keyword">CREATE</span> <span class="keyword">PROCEDURE</span> GetStudent(<span class="keyword">IN</span> sid <span class="type">INT</span>)</span><br><span class="line"><span class="keyword">BEGIN</span></span><br><span class="line">  <span class="keyword">SELECT</span> <span class="operator">*</span> <span class="keyword">FROM</span> students <span class="keyword">WHERE</span> id <span class="operator">=</span> sid;</span><br><span class="line"><span class="keyword">END</span> <span class="operator">/</span><span class="operator">/</span></span><br><span class="line">DELIMITER ;</span><br><span class="line"></span><br><span class="line"><span class="keyword">CALL</span> GetStudent(<span class="number">1</span>);</span><br></pre></td></tr></table></figure>
+
+<h2 id="五、事务管理"><a href="#五、事务管理" class="headerlink" title="五、事务管理"></a>五、事务管理</h2><p>事务（transaction）指一组 SQL 语句；回退（rollback）指撤销指定 SQL 语句的过程；提交（commit）指将未存储的 SQL 语句结果写入数据库表。</p>
+<p><strong>MySQL 默认开启自动提交（<code>autocommit = 1</code>）</strong>：每条语句被视为一个独立事务并自动提交。执行 <code>START TRANSACTION</code> 后暂停自动提交，<code>COMMIT</code> 或 <code>ROLLBACK</code> 结束后恢复自动提交。</p>
+<p>需要特别区分术语：MySQL 中的<strong>隐式提交（implicit commit）</strong>特指 <code>DDL</code>（如 <code>ALTER TABLE</code>、<code>TRUNCATE TABLE</code>、<code>CREATE TABLE</code>）等语句触发的不可回滚提交，它与”自动提交”是两个概念，不可混用。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    S[&quot;autocommit = 1&lt;br/&gt;每条语句自动提交&quot;] --&gt; T[&quot;START TRANSACTION&lt;br/&gt;暂停自动提交&quot;]
+    T --&gt; W[&quot;执行业务 SQL&quot;]
+    W --&gt; SP[&quot;SAVEPOINT s1&quot;]
+    SP --&gt; C&#123;&quot;如何结束？&quot;&#125;
+    C --&gt;|&quot;COMMIT&quot;| OK[&quot;提交，永久生效&quot;]
+    C --&gt;|&quot;ROLLBACK&quot;| RB[&quot;回滚全部，恢复 autocommit&quot;]
+    C --&gt;|&quot;ROLLBACK TO s1&quot;| BACK[&quot;回滚到保存点，事务继续&quot;]
+    BACK --&gt; W
+    OK --&gt; AC[&quot;恢复 autocommit = 1&quot;]
+    RB --&gt; AC</code></pre>
+
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">START</span> TRANSACTION;</span><br><span class="line"><span class="keyword">UPDATE</span> students <span class="keyword">SET</span> score <span class="operator">=</span> score <span class="operator">+</span> <span class="number">1</span> <span class="keyword">WHERE</span> id <span class="operator">=</span> <span class="number">1</span>;</span><br><span class="line"><span class="keyword">SAVEPOINT</span> s1;</span><br><span class="line"><span class="keyword">UPDATE</span> students <span class="keyword">SET</span> score <span class="operator">=</span> score <span class="operator">+</span> <span class="number">1</span> <span class="keyword">WHERE</span> id <span class="operator">=</span> <span class="number">2</span>;</span><br><span class="line"><span class="keyword">ROLLBACK</span> <span class="keyword">TO</span> <span class="keyword">SAVEPOINT</span> s1;</span><br><span class="line"><span class="keyword">COMMIT</span>;</span><br></pre></td></tr></table></figure>
+
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”MySQL 支持 FULL JOIN”**——不支持。需用 <code>LEFT JOIN ... UNION RIGHT JOIN ...</code> 模拟；<code>UNION</code> 会去重，<code>UNION ALL</code> 才保留全部行。</li>
+<li>**”子查询只能返回一个字段”**——不成立。过滤型子查询通常返回单列但可多行，标量子查询返回单值，<code>EXISTS</code> 子查询常写 <code>SELECT *</code> 返回多列。</li>
+<li>**”autocommit 就是隐式提交”**——不是。默认 <code>autocommit = 1</code> 指自动提交；隐式提交特指 DDL 等语句触发的不可回滚提交，DDL 会令未提交事务被强制提交。</li>
+<li>**”通配符放开头也能走索引”**——不能。<code>LIKE &#39;abc%&#39;</code> 可用索引，<code>LIKE &#39;%abc&#39;</code> &#x2F; <code>&#39;%abc%&#39;</code> 无法利用 B+树最左前缀，会全表扫描。</li>
+<li>**”TRUNCATE 可以回滚”**——不能。TRUNCATE 是 DDL，触发隐式提交且重置自增计数器；要回滚请用 DELETE。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>SQL 分 DDL &#x2F; DML &#x2F; DQL &#x2F; DCL，本文示例统一基于可运行的 <code>students</code> &#x2F; <code>orders</code> 表（MySQL 8.0，截至 2026-11）。</li>
+<li>DML 三兄弟要分清：DELETE 可回滚且不释放空间，TRUNCATE 立即生效并重置自增计数，DROP 连表结构一起删。</li>
+<li>DQL 高频要点：<code>DISTINCT</code> 去重、通配符配合 <code>LIKE</code> 且尽量后置、<code>GROUP BY</code> 后 <code>HAVING</code> 过滤、<code>WHERE</code> 操作符表中的 <code>&gt;</code> &#x2F; <code>&gt;=</code> 不可遗漏。</li>
+<li>JOIN 只有 INNER &#x2F; LEFT &#x2F; RIGHT 是原生语法，FULL JOIN 用 <code>UNION</code> 模拟；子查询不受”只能返回一字段”限制。</li>
+<li>事务默认 <code>autocommit = 1</code>，DDL 触发的是隐式提交；配合《MySQL 事务》《MySQL 索引深入理解》两篇一起看，效果更佳。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/SQL/" rel="tag"># SQL</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/06/12/%E6%B7%B1%E5%85%A5%E4%BA%86%E8%A7%A3Redis-Redis%E6%A0%B8%E5%BF%83%E5%8E%9F%E7%90%86/" rel="prev" title="Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰">
+                  <i class="fa fa-angle-left"></i> Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/06/28/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3Redis-%E8%A7%A3%E5%86%B3Redis%E7%BC%93%E5%AD%98%E7%A9%BF%E9%80%8F%E3%80%81%E9%9B%AA%E5%B4%A9%E3%80%81%E5%87%BB%E7%A9%BF%E9%97%AE%E9%A2%98/" rel="next" title="缓存穿透&#x2F;击穿&#x2F;雪崩到底差在哪？一张图 + 三套解法讲透">
+                  缓存穿透/击穿/雪崩到底差在哪？一张图 + 三套解法讲透 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

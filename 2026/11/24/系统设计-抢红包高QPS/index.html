@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作红包雨峰值 10 万 QPS【假设·素材】，红包却可能只有几万份，入口流量远大于红包份数。设计上要让绝大多数请求在上游就被挡掉，真正需要强一致的只有”这一份给谁”这一小步，放在 Redis 里用 Lua 原子完成。这一路的实测数据包括：二倍均值法 20 万组验证、10 元分 10 人每个位置 0.995–1.008 元、Redis Lu">
+<meta property="og:type" content="article">
+<meta property="og:title" content="1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%8A%A2%E7%BA%A2%E5%8C%85%E9%AB%98QPS/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作红包雨峰值 10 万 QPS【假设·素材】，红包却可能只有几万份，入口流量远大于红包份数。设计上要让绝大多数请求在上游就被挡掉，真正需要强一致的只有”这一份给谁”这一小步，放在 Redis 里用 Lua 原子完成。这一路的实测数据包括：二倍均值法 20 万组验证、10 元分 10 人每个位置 0.995–1.008 元、Redis Lu">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Redis">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="限流">
+<meta property="article:tag" content="高并发">
+<meta property="article:tag" content="抢红包">
+<meta property="article:tag" content="Lua">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%8A%A2%E7%BA%A2%E5%8C%85%E9%AB%98QPS/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%8A%A2%E7%BA%A2%E5%8C%85%E9%AB%98QPS/","path":"2026/11/24/系统设计-抢红包高QPS/","title":"1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#1-%E5%88%86%E9%92%9F%E8%AE%B2%E6%B8%85%E6%8A%A2%E7%BA%A2%E5%8C%85%EF%BC%9A10-%E4%B8%87-QPS-%E5%B1%82%E5%B1%82%E6%8B%A6%E5%88%B0%E5%8F%AA%E5%89%A9%E4%B8%80%E4%B8%AA%E5%8E%9F%E5%AD%90%E6%93%8D%E4%BD%9C"><span class="nav-number">1.</span> <span class="nav-text">1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%85%88%E9%97%AE%E6%B8%85%E5%9B%9B%E4%B8%AA%E7%BA%A6%E6%9D%9F"><span class="nav-number">1.1.</span> <span class="nav-text">一、先问清四个约束</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%80%BB%E4%BD%93%E8%AE%BE%E8%AE%A1%EF%BC%9A%E4%B8%89%E5%B1%82%E7%BB%93%E6%9E%84"><span class="nav-number">1.2.</span> <span class="nav-text">二、总体设计：三层结构</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E9%87%91%E9%A2%9D%E6%8B%86%E5%88%86%EF%BC%9A%E4%BA%8C%E5%80%8D%E5%9D%87%E5%80%BC%E6%B3%95"><span class="nav-number">1.3.</span> <span class="nav-text">三、金额拆分：二倍均值法</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%A0%B8%E5%BF%83%EF%BC%9ARedis-%E6%8A%A2%E7%BA%A2%E5%8C%85%E7%9A%84%E5%8E%9F%E5%AD%90%E6%93%8D%E4%BD%9C"><span class="nav-number">1.4.</span> <span class="nav-text">四、核心：Redis 抢红包的原子操作</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E9%99%90%E6%B5%81%EF%BC%9A%E5%9B%9B%E5%B1%82%E6%8B%A6%E6%88%AA%EF%BC%8C%E6%8A%8A-10-%E4%B8%87-QPS-%E5%8E%8B%E4%B8%8B%E6%9D%A5"><span class="nav-number">1.5.</span> <span class="nav-text">五、限流：四层拦截，把 10 万 QPS 压下来</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#5-1-%E5%90%84%E5%B1%82%E9%85%8D%E7%BD%AE%EF%BC%88%E7%A4%BA%E4%BE%8B%EF%BC%8C%E4%BB%A5%E5%AE%98%E6%96%B9%E6%96%87%E6%A1%A3%E4%B8%BA%E5%87%86%EF%BC%89"><span class="nav-number">1.5.1.</span> <span class="nav-text">5.1 各层配置（示例，以官方文档为准）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-2-%E7%AE%97%E6%B3%95%E6%80%8E%E4%B9%88%E9%80%89"><span class="nav-number">1.5.2.</span> <span class="nav-text">5.2 算法怎么选</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-3-%E9%98%88%E5%80%BC%E6%80%8E%E4%B9%88%E5%AE%9A%EF%BC%88%E4%B8%8D%E8%A6%81%E6%8B%8D%E8%84%91%E8%A2%8B%EF%BC%89"><span class="nav-number">1.5.3.</span> <span class="nav-text">5.3 阈值怎么定（不要拍脑袋）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%BC%82%E6%AD%A5%E8%90%BD%E5%BA%93%E4%B8%8E%E5%85%A5%E8%B4%A6%EF%BC%9A%E4%B8%8D%E4%B8%A2%E3%80%81%E4%B8%8D%E9%87%8D%E5%A4%8D"><span class="nav-number">1.6.</span> <span class="nav-text">六、异步落库与入账：不丢、不重复</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E8%BF%87%E6%9C%9F%E9%80%80%E6%AC%BE%E4%B8%8E%E5%AF%B9%E8%B4%A6"><span class="nav-number">1.7.</span> <span class="nav-text">七、过期退款与对账</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E6%95%85%E9%9A%9C%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.8.</span> <span class="nav-text">八、故障与边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E5%BE%85%E6%A0%B8%E5%AE%9E"><span class="nav-number">1.9.</span> <span class="nav-text">九、没测到的与待核实</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8D%81%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.10.</span> <span class="nav-text">十、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8D%81%E4%B8%80%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.11.</span> <span class="nav-text">十一、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%8A%A2%E7%BA%A2%E5%8C%85%E9%AB%98QPS/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>10 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="1-分钟讲清抢红包：10-万-QPS-层层拦到只剩一个原子操作"><a href="#1-分钟讲清抢红包：10-万-QPS-层层拦到只剩一个原子操作" class="headerlink" title="1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作"></a>1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作</h1><p>红包雨峰值 10 万 QPS【假设·素材】，红包却可能只有几万份，入口流量远大于红包份数。设计上要让绝大多数请求在上游就被挡掉，真正需要强一致的只有”这一份给谁”这一小步，放在 Redis 里用 Lua 原子完成。这一路的实测数据包括：二倍均值法 20 万组验证、10 元分 10 人每个位置 0.995–1.008 元、Redis Lua 并发实测，以及从 Nginx 到业务层的四层拦截。</p>
+<span id="more"></span>
+
+<h2 id="一、先问清四个约束"><a href="#一、先问清四个约束" class="headerlink" title="一、先问清四个约束"></a>一、先问清四个约束</h2><p>面试或评审开头先问清这几件事：</p>
+<table>
+<thead>
+<tr>
+<th>问题</th>
+<th>为什么必须先问</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>是群里发红包（几个到几百人抢一个），还是活动红包雨（百万人抢同一批）？</td>
+<td>两种量级差几个数量级</td>
+</tr>
+<tr>
+<td>金额是普通红包（每份相同）还是拼手气（随机）？</td>
+<td>决定要不要做金额拆分算法</td>
+</tr>
+<tr>
+<td>资金谁保证：发的时候就扣了吗？抢到的钱实时入账吗？过期未领完怎么退？</td>
+<td>决定资金链路和状态机</td>
+</tr>
+<tr>
+<td>一致性要求是什么？</td>
+<td>本文假设：绝对不能超发、不能重复领；入账可稍延迟但不能丢</td>
+</tr>
+</tbody></table>
+<p>量级假设（本文采用【假设·素材】）：红包雨峰值 10 万 QPS 的抢红包请求，单个群红包最多几百人同时抢。</p>
+<p><strong>核心矛盾</strong>：入口流量远大于红包份数 → 必须层层拦截，让绝大多数请求在上游被挡掉；真正需要强一致的只有”这一份给谁”，放在 Redis 里用 Lua 原子完成，入账和落库异步做。</p>
+<h2 id="二、总体设计：三层结构"><a href="#二、总体设计：三层结构" class="headerlink" title="二、总体设计：三层结构"></a>二、总体设计：三层结构</h2><pre><code class="highlight mermaid">flowchart LR
+    U[&quot;用户&quot;] --&gt; CDN[&quot;CDN / 接入层 Nginx&lt;br/&gt;按 IP 限速&quot;]
+    CDN --&gt; GW[&quot;网关&lt;br/&gt;鉴权 + 按用户限流&quot;]
+    GW --&gt; APP[&quot;红包服务&lt;br/&gt;应用限流 + 已抢完标记&quot;]
+    APP --&gt; R[&quot;Redis: Lua 原子&lt;br/&gt;去重 + 弹出金额 + 记录&quot;]
+    R --&gt;|&quot;抢到&quot;| MQ[&quot;同步发 MQ&quot;]
+    R --&gt;|&quot;已抢过/已抢完&quot;| BACK[&quot;直接返回&quot;]
+    MQ --&gt; RET[&quot;返回用户:抢到 X 元&quot;]
+    MQ --&gt; C[&quot;MQ 消费者&quot;]
+    C --&gt; DB[&quot;MySQL 明细&lt;br/&gt;唯一键幂等&quot;]
+    DB --&gt; ACC[&quot;账户服务入账&lt;br/&gt;流水唯一键幂等&quot;]
+    JOB[&quot;定时/延迟消息&quot;] --&gt; EXP[&quot;红包过期&lt;br/&gt;剩余金额退回 + 对账&quot;]</code></pre>
+
+<p>发红包的流程：创建红包记录（待支付）→ 发送人支付成功（或余额冻结）后红包才生效（<strong>钱先到位</strong>）→ 预先生成各份金额写入 Redis List，设过期时间（如 24 小时【示例】）→ 投递延迟消息用于到期退款。</p>
+<p><strong>为什么预先生成金额，而不是抢的时候现算？</strong> 抢的时候现算要在并发下读剩余金额和剩余个数、计算、再写回，需要加锁；预先生成后，抢红包就变成”从列表里弹出一个”，一个 Redis 命令就是原子的，没有竞争。代价只是生成时多占一点内存（每份一个数字，可忽略）。</p>
+<h2 id="三、金额拆分：二倍均值法"><a href="#三、金额拆分：二倍均值法" class="headerlink" title="三、金额拆分：二倍均值法"></a>三、金额拆分：二倍均值法</h2><p><strong>二倍均值法</strong>：每次在 <code>[1, 剩余金额 ÷ 剩余人数 × 2 − 1]</code> 范围内随机取值（金额以”分”为单位的整数），保证后面每个人至少还能分到 1 分，最后一个人拿剩下的。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.util.concurrent.ThreadLocalRandom;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">RedPacketSplitter</span> &#123;</span><br><span class="line">    <span class="comment">/** total 与返回值都以&quot;分&quot;为单位 */</span></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">long</span>[] <span class="title function_">split</span><span class="params">(<span class="type">long</span> total, <span class="type">int</span> count)</span> &#123;</span><br><span class="line">        <span class="keyword">if</span> (count &lt;= <span class="number">0</span> || total &lt; count) <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">IllegalArgumentException</span>(<span class="string">&quot;每人至少 1 分&quot;</span>);</span><br><span class="line">        <span class="type">long</span>[] <span class="variable">result</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">long</span>[count];</span><br><span class="line">        <span class="type">long</span> <span class="variable">remain</span> <span class="operator">=</span> total;</span><br><span class="line">        <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">i</span> <span class="operator">=</span> <span class="number">0</span>; i &lt; count - <span class="number">1</span>; i++) &#123;</span><br><span class="line">            <span class="type">int</span> <span class="variable">left</span> <span class="operator">=</span> count - i;</span><br><span class="line">            <span class="type">long</span> <span class="variable">max</span> <span class="operator">=</span> remain / left * <span class="number">2</span> - <span class="number">1</span>;              <span class="comment">// 随机上限：剩余均值的 2 倍</span></span><br><span class="line">            max = Math.min(max, remain - (left - <span class="number">1</span>));      <span class="comment">// 保证后面每人至少 1 分</span></span><br><span class="line">            <span class="type">long</span> <span class="variable">v</span> <span class="operator">=</span> ThreadLocalRandom.current().nextLong(<span class="number">1</span>, Math.max(<span class="number">2</span>, max + <span class="number">1</span>));</span><br><span class="line">            v = Math.min(v, remain - (left - <span class="number">1</span>));</span><br><span class="line">            result[i] = v;</span><br><span class="line">            remain -= v;</span><br><span class="line">        &#125;</span><br><span class="line">        result[count - <span class="number">1</span>] = remain;</span><br><span class="line">        <span class="keyword">return</span> result;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>验证结果（素材实测，已联网核查算法机制）：</p>
+<table>
+<thead>
+<tr>
+<th>数字</th>
+<th>性质</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>20 万组随机的（总额, 份数）</td>
+<td>【实测·素材】JDK 21 下编译并验证</td>
+<td>全部满足”每份 ≥ 1 分、总和等于总额”</td>
+</tr>
+<tr>
+<td>10 元分给 10 人、10 万次试验，每个位置平均 0.995–1.008 元</td>
+<td>【实测·素材】</td>
+<td>每个位置期望相同，<strong>先抢后抢不吃亏</strong></td>
+</tr>
+<tr>
+<td>完全随机拆分会”先抢占便宜”</td>
+<td>机制结论，已联网核查</td>
+<td>第一个人期望是总额的一半，越往后期望越低；二倍均值把每个人上限压到剩余均值的 2 倍，把”平均运气”拉平</td>
+</tr>
+<tr>
+<td>期望公平、方差不同</td>
+<td>机制结论</td>
+<td>前面的人金额分布范围更宽，最后一个人的金额取决于前面的结果——要说清”期望公平，不是每次相同”</td>
+</tr>
+</tbody></table>
+<p><strong>常见追问</strong>：</p>
+<ul>
+<li>“金额为什么用整数的分，不用小数？” 浮点数有精度误差，累加后对不上账。</li>
+<li>“可不可以不预先生成，抢的时候随机？” 可以用 Lua 在 Redis 里按剩余份数和剩余金额现算，也原子；但预生成更简单，且可以先校验再上线。</li>
+<li>“线段切割法呢？” 在总金额上随机切 N−1 刀也是常见方案；注意随机数重复要去重，且有极小份额偏多的情况，一般不如二倍均值法稳。</li>
+</ul>
+<h2 id="四、核心：Redis-抢红包的原子操作"><a href="#四、核心：Redis-抢红包的原子操作" class="headerlink" title="四、核心：Redis 抢红包的原子操作"></a>四、核心：Redis 抢红包的原子操作</h2><p>数据结构：</p>
+<ul>
+<li><code>rp:&#123;红包ID&#125;:amounts</code>：List，存预先生成的各份金额（分）。</li>
+<li><code>rp:&#123;红包ID&#125;:grabbed</code>：Hash，字段是用户 ID，值是抢到的金额，用来去重和查”我抢到多少”。</li>
+<li>两个 key 都带 <code>&#123;红包ID&#125;</code> 这个<strong>哈希标签</strong>，保证集群模式下落在同一个槽位，否则 Lua 同时操作两个 key 会报 <code>CROSSSLOT</code>（已联网核查 Redis 官方文档：多 key 命令、事务、Lua 要求所有 key 在同一槽；哈希标签取第一个 <code>&#123;</code> 到其后第一个 <code>&#125;</code> 之间的子串参与槽位计算）。</li>
+</ul>
+<figure class="highlight lua"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- KEYS[1] = rp:&#123;id&#125;:amounts   KEYS[2] = rp:&#123;id&#125;:grabbed   ARGV[1] = userId</span></span><br><span class="line"><span class="keyword">if</span> redis.call(<span class="string">&#x27;HEXISTS&#x27;</span>, KEYS[<span class="number">2</span>], ARGV[<span class="number">1</span>]) == <span class="number">1</span> <span class="keyword">then</span> <span class="keyword">return</span> <span class="number">-1</span> <span class="keyword">end</span>   <span class="comment">-- 已经抢过</span></span><br><span class="line"><span class="keyword">local</span> amount = redis.call(<span class="string">&#x27;LPOP&#x27;</span>, KEYS[<span class="number">1</span>])</span><br><span class="line"><span class="keyword">if</span> <span class="keyword">not</span> amount <span class="keyword">then</span> <span class="keyword">return</span> <span class="number">-2</span> <span class="keyword">end</span>                                     <span class="comment">-- 已抢完</span></span><br><span class="line">redis.call(<span class="string">&#x27;HSET&#x27;</span>, KEYS[<span class="number">2</span>], ARGV[<span class="number">1</span>], amount)</span><br><span class="line"><span class="keyword">return</span> <span class="built_in">tonumber</span>(amount)</span><br></pre></td></tr></table></figure>
+
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant U as 用户请求
+    participant L as Lua 脚本(Redis)
+    participant A as amounts(List)
+    participant G as grabbed(Hash)
+    U-&gt;&gt;L: userId
+    L-&gt;&gt;G: HEXISTS 检查是否抢过
+    alt 已抢过
+        L--&gt;&gt;U: -1 已抢过
+    else 未抢过
+        L-&gt;&gt;A: LPOP 弹出一份金额
+        alt 列表已空
+            L--&gt;&gt;U: -2 已抢完
+        else 弹出成功
+            L-&gt;&gt;G: HSET 记录归属
+            L--&gt;&gt;U: 金额(分)
+        end
+    end
+    Note over U,G: 三步在 Redis 内作为整体串行执行,中间不会插入别的命令</code></pre>
+
+<p><strong>为什么必须是 Lua（或等价的原子操作）？</strong> 去重检查、弹出金额、记录归属是三步，分开执行时同一个用户的两个并发请求可能同时通过”没抢过”的检查，各弹出一份金额。Lua 脚本在 Redis 里<strong>作为一个整体串行执行</strong>，期间不会插入别的命令。</p>
+<p>【实测·素材】Redis 3.2 本机临时实例：红包 5 份（500、300、200、400、600 分，共 2000 分），20 个用户并发请求 + 2 次 <code>u1</code> 重复请求 → 恰好 5 人抢到且金额各出现一次；2 次重复请求返回 −1；15 个请求返回 −2；金额之和 2000，列表剩余 0。（这是本机实测，<strong>不是生产 SLA</strong>。）</p>
+<p><strong>常见追问</strong>：</p>
+<ul>
+<li>“为什么不用 <code>WATCH</code> + <code>MULTI</code>？” 乐观锁在高并发下大量冲突重试，吞吐很差；Lua 一次往返、无冲突。</li>
+<li>“为什么不用分布式锁（Redisson）？” 每次抢都要加锁解锁，多几次网络往返成为瓶颈，还要处理过期和续期；这里原子脚本已经够了。</li>
+<li>“脚本执行时间长会怎样？” Redis 单线程执行命令，脚本运行期间别的请求排队；所以脚本必须短小，不要在里面循环大量数据。</li>
+<li>“集群模式怎么办？” 用哈希标签让两个 key 同槽，整个红包的操作都在同一分片上。</li>
+</ul>
+<h2 id="五、限流：四层拦截，把-10-万-QPS-压下来"><a href="#五、限流：四层拦截，把-10-万-QPS-压下来" class="headerlink" title="五、限流：四层拦截，把 10 万 QPS 压下来"></a>五、限流：四层拦截，把 10 万 QPS 压下来</h2><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;峰值 10 万 QPS【假设】&quot;] --&gt; B[&quot;接入层: Nginx limit_req&lt;br/&gt;按 IP 限速,挡掉异常流量&quot;]
+    B --&gt;|&quot;剩余&quot;| C[&quot;网关层: RequestRateLimiter&lt;br/&gt;按用户令牌桶&quot;]
+    C --&gt;|&quot;剩余&quot;| D[&quot;应用层: Sentinel&lt;br/&gt;QPS + 并发线程数流控&quot;]
+    D --&gt;|&quot;剩余&quot;| E[&quot;业务层: Redis Lua 去重&lt;br/&gt;同一用户同一红包一次&quot;]
+    E --&gt;|&quot;已抢完标记&quot;| F[&quot;应用层直接返回&lt;br/&gt;不再进 Redis&quot;]
+    E --&gt;|&quot;真实竞争&quot;| G[&quot;少量请求进入 Lua&quot;]</code></pre>
+
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>目的</th>
+<th>工具</th>
+<th>限什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>接入层</td>
+<td>挡掉明显异常流量，保护后端</td>
+<td>Nginx <code>limit_req</code> &#x2F; <code>limit_conn</code>，或云网关</td>
+<td>单 IP 请求速率、并发连接数</td>
+</tr>
+<tr>
+<td>网关层</td>
+<td>按”人”限流</td>
+<td>Spring Cloud Gateway <code>RequestRateLimiter</code>（基于 Redis）</td>
+<td>单用户请求速率</td>
+</tr>
+<tr>
+<td>应用层</td>
+<td>保护服务自身和下游</td>
+<td>Sentinel（QPS、并发线程数、熔断降级）或 Resilience4j</td>
+<td>接口总 QPS、并发线程数</td>
+</tr>
+<tr>
+<td>业务层</td>
+<td>业务规则</td>
+<td>Redis 去重（上文 Lua）</td>
+<td>同一用户同一红包只能抢一次</td>
+</tr>
+</tbody></table>
+<p><strong>为什么分层？</strong> 越靠上游处理成本越低；每层挡一部分，真正到 Redis 的请求量被压到可承受范围。每层阈值要从上游到下游逐层放宽或收紧，下游阈值不能比上游大太多，否则下游限流形同虚设。</p>
+<h3 id="5-1-各层配置（示例，以官方文档为准）"><a href="#5-1-各层配置（示例，以官方文档为准）" class="headerlink" title="5.1 各层配置（示例，以官方文档为准）"></a>5.1 各层配置（示例，以官方文档为准）</h3><p>Nginx 按 IP 限速【示例·素材】：</p>
+<figure class="highlight nginx"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="attribute">limit_req_zone</span> <span class="variable">$binary_remote_addr</span> zone=grab_ip:<span class="number">10m</span> rate=20r/s;</span><br><span class="line"></span><br><span class="line"><span class="section">location</span> /api/redpacket/grab &#123;</span><br><span class="line">    <span class="attribute">limit_req</span> zone=grab_ip burst=<span class="number">40</span> nodelay;</span><br><span class="line">    <span class="attribute">limit_req_status</span> <span class="number">429</span>;</span><br><span class="line">    <span class="attribute">proxy_pass</span> http://redpacket_backend;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>rate</code> 是平均速率，<code>burst</code> 是允许的突发量，<code>nodelay</code> 表示突发部分立刻放行、不排队；<code>10m</code> 共享内存大约能存约 <strong>8 万（64 位平台）&#x2F; 16 万（32 位平台）</strong> 个 IP 的状态（【文档】官方口径为每 1 MB 约 16 thousand 个 64 字节状态或 8 thousand 个 128 字节状态，现代生产多为 64 位，按 8 万估算）。局限是按 IP 限流对”同一出口 IP 下的大量真实用户”（公司、学校、运营商 NAT）不友好，只能作粗粒度保护。</p>
+<p>Spring Cloud Gateway 按用户限速【示例·素材】：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">spring:</span></span><br><span class="line">  <span class="attr">cloud:</span></span><br><span class="line">    <span class="attr">gateway:</span></span><br><span class="line">      <span class="attr">routes:</span></span><br><span class="line">        <span class="bullet">-</span> <span class="attr">id:</span> <span class="string">grab</span></span><br><span class="line">          <span class="attr">uri:</span> <span class="string">lb://redpacket-service</span></span><br><span class="line">          <span class="attr">predicates:</span></span><br><span class="line">            <span class="bullet">-</span> <span class="string">Path=/api/redpacket/grab</span></span><br><span class="line">          <span class="attr">filters:</span></span><br><span class="line">            <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">RequestRateLimiter</span></span><br><span class="line">              <span class="attr">args:</span></span><br><span class="line">                <span class="attr">redis-rate-limiter.replenishRate:</span> <span class="number">5</span></span><br><span class="line">                <span class="attr">redis-rate-limiter.burstCapacity:</span> <span class="number">10</span></span><br><span class="line">                <span class="attr">redis-rate-limiter.requestedTokens:</span> <span class="number">1</span></span><br><span class="line">                <span class="attr">key-resolver:</span> <span class="string">&quot;#&#123;@userKeyResolver&#125;&quot;</span></span><br></pre></td></tr></table></figure>
+
+<p>上面 <code>#&#123;@userKeyResolver&#125;</code> 是按名称从 Spring 容器取 bean 的固定写法，<strong>必须先定义这个 bean</strong>，否则网关上下文初始化就会失败。一个从鉴权结果取 userId 的示例【示例·未实跑，按项目鉴权方式改】：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@Bean</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">KeyResolver</span> <span class="title function_">userKeyResolver</span><span class="params">()</span> &#123;</span><br><span class="line">    <span class="keyword">return</span> exchange -&gt; exchange.getPrincipal()               <span class="comment">// 从 SecurityContext / 鉴权结果取 principal</span></span><br><span class="line">        .map(principal -&gt; (String) principal.getName())      <span class="comment">// 示例：principal 名即 userId</span></span><br><span class="line">        .flatMap(userId -&gt; userId == <span class="literal">null</span> ? Mono.empty() : Mono.just(userId));  <span class="comment">// 未登录/取不到 id → 空键，限流器按默认策略拒绝</span></span><br><span class="line">&#125;</span><br><span class="line"><span class="comment">// 需要 import：reactor.core.publisher.Mono、org.springframework.cloud.gateway.filter.ratelimit.KeyResolver、</span></span><br><span class="line"><span class="comment">// org.springframework.context.annotation.Bean（Principal 由 getPrincipal() 的泛型推断，无需显式引用）</span></span><br></pre></td></tr></table></figure>
+
+<p>已联网核查：<code>RequestRateLimiter</code> 超限返回 429；Redis 实现是令牌桶，<code>replenishRate</code> 是每秒补充的令牌数，<code>burstCapacity</code> 是桶容量，<code>requestedTokens</code> 默认是 1；默认 <code>KeyResolver</code> 取不到键时<strong>会拒绝请求</strong>，要处理未登录情况（上面示例返回 <code>Mono.empty()</code> 即走这一路径，若要引导登录需在网关前置过滤器处理）。另外限流器自己依赖 Redis，Redis 故障时放行还是拒绝要提前确认并测试。</p>
+<p>Sentinel 应用层流控【示例·素材】：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">FlowRule</span> <span class="variable">rule</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">FlowRule</span>(<span class="string">&quot;grabRedPacket&quot;</span>);</span><br><span class="line">rule.setGrade(RuleConstant.FLOW_GRADE_QPS);</span><br><span class="line">rule.setCount(<span class="number">5000</span>);</span><br><span class="line">rule.setControlBehavior(RuleConstant.CONTROL_BEHAVIOR_DEFAULT);   <span class="comment">// 快速失败</span></span><br><span class="line">FlowRuleManager.loadRules(Collections.singletonList(rule));</span><br><span class="line"></span><br><span class="line"><span class="meta">@SentinelResource(value = &quot;grabRedPacket&quot;, blockHandler = &quot;grabBlocked&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">GrabResult</span> <span class="title function_">grab</span><span class="params">(<span class="type">long</span> packetId, <span class="type">long</span> userId)</span> &#123; ... &#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="type">GrabResult</span> <span class="title function_">grabBlocked</span><span class="params">(<span class="type">long</span> packetId, <span class="type">long</span> userId, BlockException e)</span> &#123;</span><br><span class="line">    <span class="keyword">return</span> GrabResult.busy();   <span class="comment">// &quot;太火爆了，请稍后再试&quot;</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>已联网核查：<code>grade</code> 的两种维度是 QPS（<code>FLOW_GRADE_QPS</code>）和并发线程数；<code>controlBehavior</code> 有快速失败（<code>CONTROL_BEHAVIOR_DEFAULT</code>）、预热（WARM_UP）、匀速排队（RATE_LIMITER）三种。单机阈值只管本机，要限集群总量需要集群流控，或用”单机阈值 &#x3D; 总量 ÷ 机器数”的近似做法。</p>
+<p>业务层单用户节流：<code>INCR rate:&#123;红包ID&#125;:&#123;用户ID&#125;</code> 首次设 1 秒过期，超过 3 次直接拒绝。注意 <code>INCR</code> 和 <code>EXPIRE</code> 是两条命令、不原子，要么用 Lua 合成一步，要么用 <code>SET key 1 EX 1 NX</code>。</p>
+<h3 id="5-2-算法怎么选"><a href="#5-2-算法怎么选" class="headerlink" title="5.2 算法怎么选"></a>5.2 算法怎么选</h3><table>
+<thead>
+<tr>
+<th>算法</th>
+<th>原理</th>
+<th>优点</th>
+<th>缺点</th>
+<th>适合</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>固定窗口计数</td>
+<td>每个时间窗口内计数，超限拒绝</td>
+<td>最简单</td>
+<td><strong>窗口边界会突刺</strong>：实际瞬时可能是 2 倍</td>
+<td>精度要求低</td>
+</tr>
+<tr>
+<td>滑动窗口</td>
+<td>统计任意时间窗口内的请求数</td>
+<td>无边界突刺，精确</td>
+<td>要保存时间戳&#x2F;分片，占内存</td>
+<td>严格限制”任意 N 秒内不超过 M 次”</td>
+</tr>
+<tr>
+<td>漏桶</td>
+<td>请求进桶，按固定速率流出</td>
+<td>输出平滑，保护下游</td>
+<td>不允许突发；排队有延迟</td>
+<td>下游处理能力固定，需要匀速</td>
+</tr>
+<tr>
+<td>令牌桶</td>
+<td>按固定速率补充令牌，请求取令牌</td>
+<td><strong>允许一定突发</strong>，又控制平均速率</td>
+<td>两个参数（速率、桶容量）要调</td>
+<td>大多数 Web 场景，包括抢红包</td>
+</tr>
+</tbody></table>
+<p>抢红包倾向令牌桶：用户点击本身就是突发的，允许小范围突发体验更好，平均速率仍被控制；极端流量再用 Sentinel 快速失败兜底。</p>
+<h3 id="5-3-阈值怎么定（不要拍脑袋）"><a href="#5-3-阈值怎么定（不要拍脑袋）" class="headerlink" title="5.3 阈值怎么定（不要拍脑袋）"></a>5.3 阈值怎么定（不要拍脑袋）</h3><ol>
+<li>用 JMeter 单机压测，找出可接受延迟下的最大 QPS，记为容量 C【推算】。</li>
+<li>应用层阈值取容量的 **70%–80%**【经验值·素材】，留出余量应对 GC、抖动、机器故障后流量重新分配。</li>
+<li>用户级阈值取”真人合理操作上限”，比如每秒最多点 3–5 次，超过的基本是脚本【示例】。</li>
+<li>总量验证：所有机器阈值之和不超过 Redis 和数据库容量；Redis 承载能力用 <code>redis-benchmark</code> 自测。</li>
+<li>上线后观察被限流比例；平时就有大量被限流说明阈值太低或容量不足。</li>
+</ol>
+<p>被限流之后：返回 429 或业务错误码，前端提示”人太多，请稍后再试”并做节流和随机延迟重试；红包雨可以让部分请求匀速排队（队列要有长度和时间上限）；<strong>已抢完的红包在本地缓存或 Redis 打标记，后续请求在应用层直接返回，不再进 Redis</strong>——这是削峰最有效的手段之一。限流是有损的，要监控误伤。</p>
+<h2 id="六、异步落库与入账：不丢、不重复"><a href="#六、异步落库与入账：不丢、不重复" class="headerlink" title="六、异步落库与入账：不丢、不重复"></a>六、异步落库与入账：不丢、不重复</h2><p>抢到金额的那一步已在 Redis 确定，用户马上拿到结果；落库和入账走 MQ 慢慢处理，避免 10 万 QPS 直接冲击数据库。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant Lua as Redis Lua
+    participant Svc as 红包服务
+    participant MQ as 消息队列
+    participant DB as MySQL
+    participant Acc as 账户服务
+    Lua--&gt;&gt;Svc: 抢到金额
+    Svc-&gt;&gt;MQ: 同步发送结果(红包ID/用户ID/金额)
+    alt 发送成功
+        MQ-&gt;&gt;DB: 消费者插明细(唯一键幂等)
+        DB-&gt;&gt;Acc: 插入账流水(唯一键幂等)+更新余额
+    else 发送失败
+        Svc-&gt;&gt;Lua: RPUSH 回滚金额 + HDEL 记录(幂等并记录日志)
+        Svc--&gt;&gt;Svc: 返回&quot;稍后重试&quot;
+    end
+    Note over Lua,Acc: 对账任务定期核对 Redis 已抢记录/MQ 消息/DB 明细</code></pre>
+
+<p>表设计（金额统一用”分”）：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> red_packet_grab (</span><br><span class="line">  id         <span class="type">BIGINT</span> <span class="keyword">PRIMARY KEY</span> AUTO_INCREMENT,</span><br><span class="line">  packet_id  <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  user_id    <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  amount     <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  created_at DATETIME <span class="keyword">NOT NULL</span>,</span><br><span class="line">  <span class="keyword">UNIQUE</span> KEY uk_packet_user (packet_id, user_id)   <span class="comment">-- 同一用户同一红包只能有一条</span></span><br><span class="line">);</span><br><span class="line"></span><br><span class="line"><span class="keyword">CREATE TABLE</span> account_flow (</span><br><span class="line">  id        <span class="type">BIGINT</span> <span class="keyword">PRIMARY KEY</span> AUTO_INCREMENT,</span><br><span class="line">  user_id   <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  amount    <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  biz_type  <span class="type">VARCHAR</span>(<span class="number">32</span>) <span class="keyword">NOT NULL</span>,</span><br><span class="line">  biz_no    <span class="type">VARCHAR</span>(<span class="number">64</span>) <span class="keyword">NOT NULL</span>,                  <span class="comment">-- 如 &quot;grab:红包ID:用户ID&quot;</span></span><br><span class="line">  <span class="keyword">UNIQUE</span> KEY uk_biz (biz_type, biz_no)             <span class="comment">-- 重复消息入账会因唯一键失败被忽略</span></span><br><span class="line">);</span><br></pre></td></tr></table></figure>
+
+<p>消费逻辑在一个事务里：插抢红包明细（唯一键冲突说明是重复消息，直接确认结束）→ 插 <code>account_flow</code> → <code>UPDATE account SET balance = balance + ?</code>。任何一步失败整个事务回滚，消息重试。</p>
+<p><strong>避免热点行</strong>：不要每抢一次就 <code>UPDATE red_packet SET remain_count = remain_count - 1</code>——同一红包的所有请求争同一行锁，吞吐上不去。红包的”剩余”以 Redis 为准，数据库只记明细；过期结算时用 <code>total − 明细之和</code> 核对。</p>
+<p>MQ 消息丢了怎么办？同步发送并确认、Broker 持久化和多副本、发送失败回滚，另外有对账任务定期核对三者是否一致，缺失的补发。</p>
+<h2 id="七、过期退款与对账"><a href="#七、过期退款与对账" class="headerlink" title="七、过期退款与对账"></a>七、过期退款与对账</h2><ul>
+<li><strong>谁触发</strong>：创建时登记过期时间，到期由延迟消息或定时任务扫 <code>idx_status_expire</code> 索引触发。</li>
+<li><strong>退多少</strong>：以 Redis 列表剩余金额之和为准，或 <code>总额 − 已落库明细之和</code>，两种算法互相核对。</li>
+<li><strong>幂等</strong>：退款流水用红包 ID 做唯一键；状态用条件更新 <code>WHERE status = &#39;进行中&#39;</code>，保证只退一次。</li>
+<li><strong>先后顺序要小心</strong>：过期时可能仍有在途请求。做法是先把红包标记为”已过期”并让 Lua 检查这个标记（或直接删除剩余金额列表），再结算，避免过期后又被抢走。</li>
+<li><strong>对账</strong>：每天核对”发出总额 &#x3D; 已领取总额 + 已退回总额”，对不上的单独报警。</li>
+</ul>
+<h2 id="八、故障与边界"><a href="#八、故障与边界" class="headerlink" title="八、故障与边界"></a>八、故障与边界</h2><table>
+<thead>
+<tr>
+<th>故障</th>
+<th>影响</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Redis 单点宕机</td>
+<td>抢红包不可用</td>
+<td>主从+哨兵或集群；降级为”稍后重试”；<strong>不要降级成直接读写数据库去抢</strong></td>
+</tr>
+<tr>
+<td>Redis 主从切换</td>
+<td>异步复制可能丢最后几次写入，相同金额可能被再次发出</td>
+<td>以 MQ 和 DB 明细对账；入账靠唯一键拦重复；资金敏感时用更强持久化配置并接受性能代价</td>
+</tr>
+<tr>
+<td>MQ 不可用</td>
+<td>无法记录结果</td>
+<td>抢红包请求直接失败并回滚 Redis</td>
+</tr>
+<tr>
+<td>应用实例宕机</td>
+<td>在途请求丢失</td>
+<td>Lua 已执行但响应没到用户：重进页面通过”我抢到多少”接口（读 Hash）查询</td>
+</tr>
+<tr>
+<td>数据库慢</td>
+<td>消息积压</td>
+<td>消费者限速、监控积压；Redis 里的结果不受影响</td>
+</tr>
+<tr>
+<td>黑产脚本</td>
+<td>刷红包</td>
+<td>设备指纹、账号风控、行为验证码、同设备多账号限制、异常模式识别</td>
+</tr>
+</tbody></table>
+<h2 id="九、没测到的与待核实"><a href="#九、没测到的与待核实" class="headerlink" title="九、没测到的与待核实"></a>九、没测到的与待核实</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>状态</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>二倍均值法 20 万组、10 元分 10 人 0.995–1.008 元</td>
+<td>【实测·素材】JDK 21</td>
+<td>参考值，按自己的随机数实现复测</td>
+</tr>
+<tr>
+<td>Redis Lua 5 人&#x2F;20 用户并发&#x2F;2 次重复</td>
+<td>【实测·素材】Redis 3.2 本机临时实例</td>
+<td>不是生产 SLA，压测时要验证正确性断言而非只看吞吐</td>
+</tr>
+<tr>
+<td>Nginx &#x2F; Spring Cloud Gateway &#x2F; Sentinel &#x2F; Redisson 的配置与代码</td>
+<td><strong>未运行</strong>，凭记忆写</td>
+<td>待核实：配置项名称与默认值以官方文档为准并在测试环境验证（文中令牌桶、429、FlowRule 常量已联网核查）</td>
+</tr>
+<tr>
+<td>MQ 与数据库部分</td>
+<td><strong>未运行</strong></td>
+<td>待核实：按自己的中间件版本验证</td>
+</tr>
+<tr>
+<td>10 万 QPS、5000 QPS、3–5 次&#x2F;秒等阈值</td>
+<td>【假设&#x2F;示例·素材】</td>
+<td>待核实：用自己的压测数据定阈值</td>
+</tr>
+</tbody></table>
+<h2 id="十、常见误区澄清"><a href="#十、常见误区澄清" class="headerlink" title="十、常见误区澄清"></a>十、常见误区澄清</h2><p><strong>误区一：把 10 万 QPS 直接打到数据库。</strong><br>入口流量远大于红包份数，正确思路是层层拦截，让绝大多数请求在上游被挡掉，只在 Redis 里做那一步原子操作。</p>
+<p><strong>误区二：抢的时候现算金额。</strong><br>现算需要并发读剩余金额和剩余个数、计算、写回，要加锁；预生成后抢红包只是 <code>LPOP</code> 一个原子命令。</p>
+<p><strong>误区三：二倍均值法”每次都公平”。</strong><br>它保证的是<strong>每个位置的期望相同</strong>，不是每次金额相同；方差不同，后面的人更容易”一口吃掉”剩下的钱。</p>
+<p><strong>误区四：限流层越多越好。</strong><br>每层阈值要从上游到下游逐层收紧，下游阈值不能比上游大太多；而且限流是有损的，必须监控误伤比例。</p>
+<p><strong>误区五：Redis 挂了就降级到数据库直接抢。</strong><br>这是素材明确反对的——数据库会被打垮。降级只能是”稍后重试”。</p>
+<p><strong>误区六：Redis 主从切换丢数据无法补救。</strong><br>异步复制确实可能丢最后几次写入，但可以用 MQ 消息和数据库明细对账，入账环节靠唯一键拦重复；资金敏感场景要用更强持久化配置并接受性能代价。</p>
+<h2 id="十一、小结"><a href="#十一、小结" class="headerlink" title="十一、小结"></a>十一、小结</h2><ol>
+<li><strong>先问约束</strong>：群红包还是红包雨、普通还是拼手气、资金谁保证、一致性要求——量级差几个数量级。</li>
+<li><strong>核心是层层拦截 + 一个原子操作</strong>：Nginx 按 IP、网关按用户、Sentinel 按 QPS&#x2F;线程数、业务层去重；抢完打标记在应用层直接返回。</li>
+<li><strong>金额用二倍均值法预先生成</strong>：每个位置期望相同（【实测】0.995–1.008 元），以”分”为整数避免精度误差。</li>
+<li><strong>唯一强一致点用 Redis Lua</strong>：去重 + <code>LPOP</code> + 记录归属三步原子，哈希标签保证同槽；【实测】5 人抢 5 份、重复请求返回 −1、无超发无重复。</li>
+<li><strong>落库入账走 MQ + 唯一键幂等，过期先标记再退款，每天对账</strong>；Redis 主从切换的丢失风险靠对账兜底，配置类内容未实跑，上线前按官方文档验证。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Redis/" rel="tag"># Redis</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E9%99%90%E6%B5%81/" rel="tag"># 限流</a>
+              <a href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" rel="tag"># 高并发</a>
+              <a href="/tags/%E6%8A%A2%E7%BA%A2%E5%8C%85/" rel="tag"># 抢红包</a>
+              <a href="/tags/Lua/" rel="tag"># Lua</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%87%E6%A1%A3%E5%85%A5%E5%BA%93%E6%B5%81%E6%B0%B4%E7%BA%BF/" rel="prev" title="每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等">
+                  <i class="fa fa-angle-left"></i> 每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%B9%E6%A1%88%E8%AF%84%E5%AE%A1%E9%9A%90%E8%97%8F%E6%B8%85%E5%8D%95/" rel="next" title="方案评审的隐藏清单：看到&quot;先查再写&quot;就想起原子操作">
+                  方案评审的隐藏清单：看到"先查再写"就想起原子操作 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

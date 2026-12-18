@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削大促零点最吓人的不是流量大，而是流量的形状：入口 200 万 QPS 涌进来，真正能落到订单库的只有每秒几千次事务。中间这几百倍的落差靠什么吃掉？答案不是”把数据库扩到 200 万”，而是搭一条六层漏斗，每一层只放行下一层吃得下的量。本文先把”5 万 QPS 下单、5000 TPS 落库”这笔账算清楚——你会看到峰值只持">
+<meta property="og:type" content="article">
+<meta property="og:title" content="入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%A7%E4%BF%83%E6%B4%AA%E5%B3%B0%E5%85%AD%E5%B1%82%E5%89%8A%E5%B3%B0/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削大促零点最吓人的不是流量大，而是流量的形状：入口 200 万 QPS 涌进来，真正能落到订单库的只有每秒几千次事务。中间这几百倍的落差靠什么吃掉？答案不是”把数据库扩到 200 万”，而是搭一条六层漏斗，每一层只放行下一层吃得下的量。本文先把”5 万 QPS 下单、5000 TPS 落库”这笔账算清楚——你会看到峰值只持">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="幂等">
+<meta property="article:tag" content="限流">
+<meta property="article:tag" content="大促">
+<meta property="article:tag" content="削峰">
+<meta property="article:tag" content="消息队列">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%A7%E4%BF%83%E6%B4%AA%E5%B3%B0%E5%85%AD%E5%B1%82%E5%89%8A%E5%B3%B0/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%A7%E4%BF%83%E6%B4%AA%E5%B3%B0%E5%85%AD%E5%B1%82%E5%89%8A%E5%B3%B0/","path":"2026/11/24/系统设计-大促洪峰六层削峰/","title":"入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%85%A5%E5%8F%A3-200-%E4%B8%87-QPS-%E5%88%B0%E6%95%B0%E6%8D%AE%E5%BA%93-5000-TPS%EF%BC%9A%E5%A4%A7%E4%BF%83%E6%B4%AA%E5%B3%B0%E7%9A%84%E5%85%AD%E5%B1%82%E6%BC%8F%E6%96%97%E6%80%8E%E4%B9%88%E5%89%8A"><span class="nav-number">1.</span> <span class="nav-text">入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E6%8A%8A%E2%80%9D%E5%B3%B0%E5%80%BC%E9%95%BF%E4%BB%80%E4%B9%88%E6%A0%B7%E2%80%9D%E9%97%AE%E6%B8%85%E6%A5%9A"><span class="nav-number">1.1.</span> <span class="nav-text">场景与约束：先把”峰值长什么样”问清楚</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%87%8F%E7%BA%A7%E8%B4%A6%EF%BC%9A200-%E4%B8%87-%E2%86%92-20-%E4%B8%87-%E2%86%92-5-%E4%B8%87-%E2%86%92-5000"><span class="nav-number">1.2.</span> <span class="nav-text">量级账：200 万 → 20 万 → 5 万 → 5000</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E5%B1%82%E6%BC%8F%E6%96%97%E6%80%BB%E8%A7%88"><span class="nav-number">1.3.</span> <span class="nav-text">六层漏斗总览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%A4%E7%A7%8D%E5%BA%93%E5%AD%98%E5%BD%A2%E6%80%81%EF%BC%8C%E7%BB%93%E8%AE%BA%E5%AE%8C%E5%85%A8%E4%B8%8D%E5%90%8C"><span class="nav-number">1.4.</span> <span class="nav-text">两种库存形态，结论完全不同</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0%EF%BC%9A%E4%B8%89%E5%A4%84%E6%9C%80%E5%AE%B9%E6%98%93%E5%86%99%E9%94%99"><span class="nav-number">1.5.</span> <span class="nav-text">关键实现：三处最容易写错</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%EF%BC%88a%EF%BC%89%E7%BD%91%E5%85%B3%E9%99%90%E6%B5%81%EF%BC%9A%E6%BC%8F%E6%A1%B6-burst-%E4%B8%8D%E7%AD%89%E4%BA%8E%E4%BB%A4%E7%89%8C%E6%A1%B6"><span class="nav-number">1.5.1.</span> <span class="nav-text">（a）网关限流：漏桶 + burst 不等于令牌桶</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%EF%BC%88b%EF%BC%89%E9%A2%84%E6%89%A3-%E5%85%A5%E9%98%9F%EF%BC%9A%E9%A1%BA%E5%BA%8F%E5%8F%8D%E4%BA%86%E5%B0%B1%E4%BC%9A%E8%B6%85%E5%8D%96%E6%88%96%E8%A2%AB%E8%A6%86%E7%9B%96"><span class="nav-number">1.5.2.</span> <span class="nav-text">（b）预扣 + 入队：顺序反了就会超卖或被覆盖</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%EF%BC%88c%EF%BC%89%E6%95%B0%E6%8D%AE%E5%BA%93%E4%BF%9D%E6%8A%A4%E4%B8%8E%E9%99%8D%E7%BA%A7%EF%BC%9A%E5%B9%B6%E5%8F%91%E4%B8%8D%E6%98%AF%E6%8B%8D%E8%84%91%E8%A2%8B"><span class="nav-number">1.5.3.</span> <span class="nav-text">（c）数据库保护与降级：并发不是拍脑袋</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E6%AC%A1%E6%8E%92%E9%98%9F%E4%B8%8B%E5%8D%95%E7%9A%84%E5%AE%8C%E6%95%B4%E6%97%B6%E5%BA%8F"><span class="nav-number">1.6.</span> <span class="nav-text">一次排队下单的完整时序</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%8C%E4%BB%A5%E5%8F%8A%E4%B8%8D%E8%83%BD%E5%A4%96%E6%8E%A8%E7%9A%84%E9%83%A8%E5%88%86"><span class="nav-number">1.7.</span> <span class="nav-text">没测到的，以及不能外推的部分</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%A7%E4%BF%83%E6%B4%AA%E5%B3%B0%E5%85%AD%E5%B1%82%E5%89%8A%E5%B3%B0/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="入口-200-万-QPS-到数据库-5000-TPS：大促洪峰的六层漏斗怎么削"><a href="#入口-200-万-QPS-到数据库-5000-TPS：大促洪峰的六层漏斗怎么削" class="headerlink" title="入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削"></a>入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削</h1><p>大促零点最吓人的不是流量大，而是流量的<strong>形状</strong>：入口 200 万 QPS 涌进来，真正能落到订单库的只有每秒几千次事务。中间这几百倍的落差靠什么吃掉？答案不是”把数据库扩到 200 万”，而是搭一条六层漏斗，每一层只放行下一层吃得下的量。本文先把”5 万 QPS 下单、5000 TPS 落库”这笔账算清楚——你会看到峰值只持续 10 秒、最后入队的用户却要等约 90 秒——再讲清楚为什么正解是”分库提升写入 + 队列兜底尖峰”而不是二选一。先声明：全文数字是场景假设与推算，本篇<strong>没有在本机做实验</strong>。</p>
+<span id="more"></span>
+
+<h2 id="场景与约束：先把”峰值长什么样”问清楚"><a href="#场景与约束：先把”峰值长什么样”问清楚" class="headerlink" title="场景与约束：先把”峰值长什么样”问清楚"></a>场景与约束：先把”峰值长什么样”问清楚</h2><p>拿到”大促洪峰怎么削”这种题，先别急着画架构图，有四个问题会直接改变结论：</p>
+<ul>
+<li><strong>峰值持续多久</strong>？零点前后 10 秒到几分钟，通常是”尖峰 + 长尾”；持续 10 秒和持续 10 分钟，队列容量是两个量级。</li>
+<li><strong>哪些功能必须保住</strong>？下单、支付是 P0；推荐、评价、积分、浏览历史是可以暂时牺牲的。</li>
+<li><strong>库存是有限的还是充足的</strong>？这是最容易被忽略、却最要命的一问。秒杀 &#x2F; 爆款请求远大于库存，可以大量直接拒绝；综合电商零点的大部分普通下单没有”已抢光”可挡，只能排队或提升落库能力。<strong>两种情况的答案不同</strong>，后文分开讲。</li>
+<li><strong>能不能提前知道峰值</strong>？大促日期已知 → 预扩容、预热、演练；突发峰值 → 只能靠弹性和限流兜底。</li>
+</ul>
+<p>场景统一假设【假设】如下，后文所有推算都从这里出发：</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>数值</th>
+<th>性质与口径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>日常峰值</td>
+<td>2,000 QPS</td>
+<td>【假设】场景给定</td>
+</tr>
+<tr>
+<td>入口峰值（含静态）</td>
+<td>200 万 QPS</td>
+<td>【假设】约为日常的 1,000 倍</td>
+</tr>
+<tr>
+<td>触达应用服务的动态请求</td>
+<td>20 万 QPS</td>
+<td>【假设】约为日常的 100 倍</td>
+</tr>
+<tr>
+<td>下单请求</td>
+<td>5 万 QPS</td>
+<td>【假设】场景给定</td>
+</tr>
+<tr>
+<td>订单库稳定写入</td>
+<td>5,000 TPS</td>
+<td>【经验值】单主库每秒数千次事务写入是常见量级</td>
+</tr>
+</tbody></table>
+<h2 id="量级账：200-万-→-20-万-→-5-万-→-5000"><a href="#量级账：200-万-→-20-万-→-5-万-→-5000" class="headerlink" title="量级账：200 万 → 20 万 → 5 万 → 5000"></a>量级账：200 万 → 20 万 → 5 万 → 5000</h2><p>漏斗的每一层都在做同一件事：<strong>把上游的量，压到下游吃得下的量</strong>。逐级看：</p>
+<ol>
+<li>CDN &#x2F; 静态化把 200 万 QPS 挡在边缘，动态请求回源约 20 万 QPS；</li>
+<li>网关按接口配额放行，下单入口按 5 万 QPS 起算；</li>
+<li>有限库存时在 Redis 预扣，队列长度的上限就是库存数；</li>
+<li>预扣成功的请求进入 MQ，后端按固定速率消费落库；</li>
+<li>订单库保持在 5,000 TPS 以内；</li>
+<li>降级开关随时关掉非核心功能，给 P0 让路。</li>
+</ol>
+<p>真正值得算透的是第 4 步。把数字代进去【推算】：</p>
+<ul>
+<li>下单入口 5 万 QPS，数据库每秒只能写 5,000 条，<strong>每秒积压 4.5 万条</strong>；</li>
+<li>峰值持续 10 秒，队列里要缓冲约 <strong>45 万条</strong>；按每条 1 KB【假设】，约 <strong>450 MB</strong>；</li>
+<li>洪峰过后没有新请求进来的话，消费完需要 <code>45 万 ÷ 5,000 = 90 秒</code>——最后入队的用户最长等约 <strong>90 秒</strong>，平均约 <strong>45 秒</strong>。</li>
+</ul>
+<p>这组数字是本文最想留下的信息增量，因为它纠正了一个常见错觉：**”峰值只有 10 秒”不等于”用户只等 10 秒”**。削峰是把瞬间的尖峰摊平到时间轴上，尖峰越陡、下游越慢，队尾等待就越长。450 MB 的内存本身不吓人，但”90 秒后才出结果”的体验是真实的，前端必须配合”排队中”交互、轮询或长连接取结果。</p>
+<p>那要不要干脆把数据库扩到 5 万 TPS？可以，按用户 ID 分库，单库按保守的 3,200 TPS 算要 16 个库，<code>16 × 3,200 ≈ 5.1 万</code>【假设】。但大促峰值只持续几十秒到几分钟，为这几十秒常年养 16 个主库并不划算。所以在入口限制到 5,000 QPS（多余直接拒绝）和”无限分库”这两个极端之间，工程上的正解是：</p>
+<blockquote>
+<p><strong>适度分库提升一部分写入能力 + 有界队列兜住尖峰，而不是二选一。</strong></p>
+</blockquote>
+<p>分库把稳态吞吐抬上去，队列吸收那几十秒的尖峰；两者配合，才能同时保住体验与成本。</p>
+<h2 id="六层漏斗总览"><a href="#六层漏斗总览" class="headerlink" title="六层漏斗总览"></a>六层漏斗总览</h2><p>下面这张图把六层、放行量、以及”在哪一层拒绝”放在一起看：</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;入口 200 万 QPS&lt;br/&gt;静态 + 动态&quot;] --&gt; B[&quot;① CDN / 静态化&lt;br/&gt;静态边缘命中, 动态回源&quot;]
+  B --&gt;|&quot;动态约 20 万 QPS&quot;| C[&quot;② 网关限流&lt;br/&gt;按接口 / 用户 / IP 配额&quot;]
+  C --&gt;|&quot;下单入口 5 万 QPS 起算&quot;| D&#123;&quot;③ 库存有限?&quot;&#125;
+  D --&gt;|&quot;是: 秒杀 / 爆款&quot;| E[&quot;Redis 原子预扣&lt;br/&gt;队列上限 = 库存数&quot;]
+  D --&gt;|&quot;否: 普通下单&quot;| F[&quot;④ 排队削峰&lt;br/&gt;请求进 MQ&quot;]
+  E --&gt; F
+  F --&gt; G[&quot;⑤ 数据库保护&lt;br/&gt;消费者限速, ≤ 5000 TPS&quot;]
+  G --&gt; H[&quot;⑥ 降级开关&lt;br/&gt;关非核心, 保 P0&quot;]
+  H --&gt; I(&quot;订单库 MySQL 主库&quot;)
+  J[&quot;超限请求: 直接 429 / 已抢光&quot;] -.-&gt;|&quot;更早、更便宜地拒绝&quot;| C
+  classDef layer fill:#e3f2fd,stroke:#1565c0,color:#0d47a1;
+  classDef guard fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  classDef endNode fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  class B,C,F,G,H layer;
+  class D,E guard;
+  class I endNode;</code></pre>
+
+<p>每一层的目标、手段与代价，直接对应素材里的对比表：</p>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>目标</th>
+<th>手段</th>
+<th>放弃了什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>① CDN &#x2F; 静态化</td>
+<td>入口 200 万 → 动态 20 万</td>
+<td>会场页、商品图、JS&#x2F;CSS、商品详情快照放 CDN；商品信息缓存</td>
+<td>内容非实时（价格&#x2F;库存有几秒延迟，下单时再校验）</td>
+</tr>
+<tr>
+<td>② 网关限流</td>
+<td>动态 20 万 → 按接口配额放行</td>
+<td>按接口、按用户、按 IP 限流；超限直接返回”繁忙，请稍后”</td>
+<td>一部分用户被拒，但好过整个系统崩溃</td>
+</tr>
+<tr>
+<td>③ 库存预扣（有限库存）</td>
+<td>挡掉无效请求，队列上限 &#x3D; 库存数</td>
+<td>Redis 原子预扣，库存没了的请求在此直接失败</td>
+<td>预扣与数据库存在不一致窗口，需要对账回补</td>
+</tr>
+<tr>
+<td>④ 排队削峰</td>
+<td>预扣成功 → 数据库能吃的写入速率</td>
+<td>请求进 MQ，后端固定速率消费落库</td>
+<td>下单变异步，体验是”排队 → 结果”</td>
+</tr>
+<tr>
+<td>⑤ 数据库保护</td>
+<td>5,000 TPS 以内</td>
+<td>消费者限速、连接池按拐点设、热点行拆分</td>
+<td>—</td>
+</tr>
+<tr>
+<td>⑥ 降级开关</td>
+<td>保核心</td>
+<td>配置中心一键关非核心功能，返回缓存或默认值</td>
+<td>部分功能暂时不可用</td>
+</tr>
+</tbody></table>
+<h2 id="两种库存形态，结论完全不同"><a href="#两种库存形态，结论完全不同" class="headerlink" title="两种库存形态，结论完全不同"></a>两种库存形态，结论完全不同</h2><p>这是整道题的分水岭，值得单独拎出来：</p>
+<ul>
+<li><strong>库存有限（秒杀 &#x2F; 爆款）</strong>：先预扣、再入队。入队的请求数不超过库存数，队列很短；多出来的请求直接说”已抢光”。这里的公平性由<strong>Redis 原子扣减的那一刻</strong>决定——谁先执行谁先得，跟后面队列的先后顺序无关。</li>
+<li><strong>库存充足（普通下单）</strong>：没有”已抢光”可以挡请求，削峰只能靠排队或提升落库能力。此时主答案应当是<strong>把写入能力扩上去（按用户分库）+ 少量排队兜底</strong>，而不是让用户排很久。理由就是前面那笔账：库存有限时队列天然很短，库存充足时队列会一路涨到队尾等 90 秒。</li>
+</ul>
+<p>如果一定要更公平，可以做预约制 &#x2F; 抽签（提前预约，开始时只放预约用户）；入口限流本身是不排队的，被拒的用户重试。黄牛和脚本刷是业务风控（登录态、设备指纹、验证码、频率限制），不是限流本身要解决的问题。</p>
+<h2 id="关键实现：三处最容易写错"><a href="#关键实现：三处最容易写错" class="headerlink" title="关键实现：三处最容易写错"></a>关键实现：三处最容易写错</h2><h3 id="（a）网关限流：漏桶-burst-不等于令牌桶"><a href="#（a）网关限流：漏桶-burst-不等于令牌桶" class="headerlink" title="（a）网关限流：漏桶 + burst 不等于令牌桶"></a>（a）网关限流：漏桶 + burst 不等于令牌桶</h3><figure class="highlight nginx"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="attribute">limit_req_zone</span> <span class="variable">$binary_remote_addr</span> zone=perip:<span class="number">20m</span> rate=20r/s;      <span class="comment"># 每 IP 每秒 20 次</span></span><br><span class="line"><span class="attribute">limit_req_zone</span> <span class="variable">$server_name</span>        zone=perserver:<span class="number">1m</span> rate=5000r/s; <span class="comment"># 单台 = 总量 5 万 ÷ 10 台【假设】</span></span><br><span class="line"><span class="section">server</span> &#123;</span><br><span class="line">  <span class="section">location</span> /api/order/create &#123;</span><br><span class="line">    <span class="attribute">limit_req</span> zone=perip     burst=<span class="number">40</span>  nodelay;   <span class="comment"># 允许瞬时突发 40 个，超出拒绝</span></span><br><span class="line">    <span class="attribute">limit_req</span> zone=perserver burst=<span class="number">200</span> nodelay;</span><br><span class="line">    <span class="attribute">limit_req_status</span> <span class="number">429</span>;</span><br><span class="line">    <span class="attribute">proxy_pass</span> http://order_backend;</span><br><span class="line">  &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>几个必须说准的点：</p>
+<ul>
+<li><strong>Nginx 官方文档明确 <code>limit_req</code> 用的是漏桶（leaky bucket）方法</strong>；配上 <code>burst</code> + <code>nodelay</code> 后，效果是”允许突发、超出立即拒绝”，行为上近似令牌桶，但<strong>算法本质仍是漏桶</strong>，面试时别把这两个词混着说【已核查：nginx.org 官方文档】。</li>
+<li><code>limit_req_status</code> 默认是 <strong>503</strong>，上例改成 429 更贴语义【已核查：nginx.org 官方文档】。</li>
+<li>这是<strong>单台 Nginx 内</strong>的限流，多台的总量是各台之和——单台阈值要按”总量 ÷ 台数”配，或者改用网关层集群限流。</li>
+<li><strong>主要限流维度应当是登录用户或 API Key，而不是 IP</strong>：移动网络大量用户共用出口地址（CGNAT）时按 IP 限流会误伤【待核实：这是业界常见经验，本次未找到一手权威出处；配置项名随 Nginx 版本可能有差异，按版本核对】。</li>
+</ul>
+<h3 id="（b）预扣-入队：顺序反了就会超卖或被覆盖"><a href="#（b）预扣-入队：顺序反了就会超卖或被覆盖" class="headerlink" title="（b）预扣 + 入队：顺序反了就会超卖或被覆盖"></a>（b）预扣 + 入队：顺序反了就会超卖或被覆盖</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// ticket 先生成再作为参数传给 Lua，由脚本原子完成&quot;去重 + 扣库存&quot;：</span></span><br><span class="line"><span class="comment">//   限购/秒杀：去重键用 (活动ID, 用户ID)；普通下单：用确认页下发的下单 token</span></span><br><span class="line"><span class="type">String</span> <span class="variable">ticket</span> <span class="operator">=</span> newTicket();</span><br><span class="line"><span class="type">Result</span> <span class="variable">r</span> <span class="operator">=</span> redis.execute(PRE_DEDUCT_LUA, keys(act, sku), userId, ticket); <span class="comment">// &#123;code, ticket&#125;</span></span><br><span class="line"><span class="keyword">if</span> (r.code() == -<span class="number">1</span>) <span class="keyword">return</span> Result.fail(<span class="string">&quot;已抢光&quot;</span>);</span><br><span class="line">ticket = r.ticket();                                   <span class="comment">// 重复提交时拿到第一次的 ticket</span></span><br><span class="line"><span class="keyword">if</span> (r.code() == <span class="number">1</span>) <span class="keyword">return</span> Result.ok(map(<span class="string">&quot;ticket&quot;</span>, ticket, <span class="string">&quot;status&quot;</span>, redis.get(<span class="string">&quot;order:ticket:&quot;</span> + ticket)));</span><br><span class="line">redis.opsForValue().set(<span class="string">&quot;order:ticket:&quot;</span> + ticket, <span class="string">&quot;QUEUING&quot;</span>, <span class="number">10</span>, MINUTES); <span class="comment">// 必须：先写 QUEUING 再发消息</span></span><br><span class="line">mq.syncSend(<span class="string">&quot;ORDER_CREATE&quot;</span>, <span class="keyword">new</span> <span class="title class_">OrderCmd</span>(userId, skuId, ticket, System.currentTimeMillis()));</span><br><span class="line"><span class="keyword">return</span> Result.ok(map(<span class="string">&quot;ticket&quot;</span>, ticket, <span class="string">&quot;status&quot;</span>, <span class="string">&quot;QUEUING&quot;</span>));</span><br><span class="line"><span class="comment">// 消费者落库后只允许 QUEUING → SUCCESS/FAIL 单向推进；</span></span><br><span class="line"><span class="comment">// 消息超过 3 分钟仍在队列里：由消费者按入队时间戳判断过期、作废并回补库存</span></span><br></pre></td></tr></table></figure>
+
+<p>这里有三个顺序陷阱：</p>
+<ol>
+<li><strong>“查库存 → 判断 → 扣减”必须在一个不可打断的单元里完成</strong>，所以要用 Lua 脚本（Redis 单线程原子执行）或数据库条件更新。拆成三步会出现两个请求都读到”还剩一个”然后都扣成功的超卖。热点行的本质问题是<strong>行锁串行</strong>——把热点数据挡在数据库之外（Redis 预扣）或拆成多个库存分片，是业界常见解法【已核查：多家技术社区一致；非官方文档，按”行业实践”看待】。</li>
+<li><strong>必须先写 <code>QUEUING</code> 再发消息</strong>。反过来的话，消费者可能先写 <code>SUCCESS</code>，随后被这条 <code>QUEUING</code> 覆盖，用户看到的状态就倒退了。</li>
+<li><strong>RocketMQ 没有单条消息 TTL</strong>，过期判断要放在消费者侧：按消息里的入队时间戳（或 <code>bornTimestamp</code>）判断，超时的作废并回补库存【已核查：RocketMQ 削峰填谷为官方文档与主流云厂商文档中的典型场景；单条 TTL 这一具体限制按版本核对】。</li>
+</ol>
+<h3 id="（c）数据库保护与降级：并发不是拍脑袋"><a href="#（c）数据库保护与降级：并发不是拍脑袋" class="headerlink" title="（c）数据库保护与降级：并发不是拍脑袋"></a>（c）数据库保护与降级：并发不是拍脑袋</h3><p>消费者吞吐按公式算【推算】：<strong>并发度 &#x3D; 目标吞吐 × 单条耗时</strong>。目标 5,000 TPS、单订单事务约 4 ms【假设】，需要 <code>5,000 × 0.004 = 20</code> 个线程 &#x2F; 连接，留 50% 余量取 30。</p>
+<p>但这个推算有个前提：<strong>订单不能集中在同一个库存行上</strong>。如果事务里扣的是同一 SKU 的数据库库存行，锁要持有到提交，单行上限约 <code>1 ÷ 0.004 = 250 次/秒</code>【推算】，30 个消费者也到不了 5,000 TPS。所以库存要么在 Redis 里预扣完成，要么在数据库里做库存分桶。</p>
+<p>连接池也不是越大越好：66 号的实测显示<strong>池过大反而更慢</strong>，连接池大小要按拐点设【实测，66 号：小规模、单一负载，且多个数字是队列持续增长时的非稳态值，只说明现象，不能外推生产 SLA】。降级开关则来自配置中心，按 P0 下单支付 &gt; P1 商品详情 &gt; P2 推荐评价分级，预案里写清楚”第几级流量触发关闭第几级功能”，大促前演练过、要求 1 分钟内生效。</p>
+<h2 id="一次排队下单的完整时序"><a href="#一次排队下单的完整时序" class="headerlink" title="一次排队下单的完整时序"></a>一次排队下单的完整时序</h2><p>把预扣、入队、落库、轮询、过期回补串起来看：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+  autonumber
+  participant U as 用户
+  participant G as 网关
+  participant R as Redis
+  participant M as MQ
+  participant C as 消费者
+  participant DB as 订单库
+
+  U-&gt;&gt;G: 提交下单
+  G-&gt;&gt;G: 限流, 超额直接 429
+  G-&gt;&gt;R: Lua 原子去重并预扣库存
+  R--&gt;&gt;G: 返回 code 与 ticket
+  alt 重复提交
+    G--&gt;&gt;U: 返回上一次 ticket
+  else 库存不足
+    G--&gt;&gt;U: 已抢光
+  else 预扣成功
+    G-&gt;&gt;R: 写入 ticket 状态 QUEUING
+    G-&gt;&gt;M: 发送订单指令, 带 enqueueTs
+    G--&gt;&gt;U: 返回 ticket 与排队中
+    loop 每 1 到 2 秒轮询
+      U-&gt;&gt;G: 查询 order/result
+      G-&gt;&gt;R: 读 ticket 状态
+      R--&gt;&gt;U: QUEUING
+    end
+    M-&gt;&gt;C: 按固定速率投递
+    C-&gt;&gt;DB: 落库, 不超过 5000 TPS
+    C-&gt;&gt;R: 状态单向推进到 SUCCESS
+    Note over C,R: 超时未处理则作废并回补库存&lt;br/&gt;所有回补路径共用同一幂等 Lua
+    U-&gt;&gt;G: 再次查询 order/result
+    G--&gt;&gt;U: SUCCESS
+  end</code></pre>
+
+<p><strong>“预扣成功但消息发送失败”是最容易写错的一处</strong>：发送超时不能直接回补，因为消息可能其实已经发出去了，直接回补会多卖。安全的回补要同时满足三条：</p>
+<ol>
+<li><strong>只回补”足够老”的预扣</strong>：定时任务只处理预扣时间早于「消费者作废阈值（3 分钟）+ 余量」的记录，别在消息还可能躺在 90 秒积压里时就回补；</li>
+<li><strong>所有回补路径共用同一个幂等 Lua</strong>：先把 ticket 状态由 <code>QUEUING</code> 改成 <code>FAIL</code>，并且 <code>HDEL</code> 返回 1 才 <code>INCR</code> 库存，同一笔预扣不会被回补两次；</li>
+<li>**回补前确认订单不存在、ticket 置为 <code>FAIL</code>**，让后来才到的消息被消费者拒绝。</li>
+</ol>
+<p>更省心的做法是用事务消息保证”预扣 → 入队”一致。</p>
+<h2 id="没测到的，以及不能外推的部分"><a href="#没测到的，以及不能外推的部分" class="headerlink" title="没测到的，以及不能外推的部分"></a>没测到的，以及不能外推的部分</h2><p>必须把边界说清楚，否则上面的数字会被当成生产 SLA：</p>
+<ul>
+<li><strong>本篇不做实验</strong>，Nginx 配置、Java 代码、SQL 都<strong>没有在本机运行过</strong>，请按自己的版本验证；配置项名是常见写法，版本不同可能有差异。</li>
+<li><strong>200 万 &#x2F; 20 万 &#x2F; 5 万 QPS、5000 TPS 是场景假设</strong>；4.5 万积压、45 万条缓冲、450 MB、90 秒等待全部是<strong>按假设推算</strong>，不是压测结果。</li>
+<li><strong>单库保守 3,200 TPS、单事务 4 ms、每条 1 KB 都是假设或经验值</strong>，改一个参数整条推算链就要重算。</li>
+<li><strong>“池过大反而更慢”来自 66 号本机实测</strong>：小规模、单一负载、队列增长期的非稳态值，只说明现象，<strong>不能外推到生产</strong>。</li>
+<li>大促前的准备是另一件事：按预估峰值 1.5～2 倍压全链路找拐点、缓存&#x2F;连接池&#x2F;JVM&#x2F;CDN 预热、提前 1～3 天扩容应用节点与 MQ 分区、限流降级熔断各演练一次、明确值班与回滚权限。这些是工程动作，不是推算。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”峰值 10 秒，所以用户等 10 秒”**——错。削峰是把尖峰摊到时间轴上，队尾等待 &#x3D; 积压量 ÷ 消费速率，本例约 90 秒。</li>
+<li>**”分库和排队二选一”**——错。库存有限时队列天然短，库存充足时队列会很长；正解是适度分库抬稳态 + 有界队列兜尖峰。</li>
+<li>**”limit_req 是令牌桶”**——官方文档写的是漏桶；<code>burst + nodelay</code> 只是让行为近似令牌桶，别混称。</li>
+<li>**”按 IP 限流最稳妥”**——移动网络共用出口会误伤，主维度应是登录用户或 API Key。</li>
+<li>**”发送超时就回补库存”**——会多卖。回补必须满足”足够老 + 共用幂等脚本 + 置 FAIL 阻断迟到消息”三条。</li>
+<li>**”队列可以无界”**——必须设最大长度，超过用户等待容忍度的请求作废并回补，否则内存和等待时间都失控。</li>
+<li>**”消息体塞大对象”**——单条消息只放指令，保持小，分区数按目标吞吐提前规划。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>六层漏斗的本质是<strong>逐层降量、在更便宜的层拒绝</strong>：CDN 静态化 → 网关限流 → 库存预扣 → MQ 排队 → 数据库保护 → 降级开关。</li>
+<li>量级账要算透：5 万 QPS 对 5,000 TPS 每秒积压 4.5 万，10 秒尖峰留下约 45 万条、450 MB，队尾等约 90 秒——这些是【推算】，不是实测。</li>
+<li><strong>库存有限与充足是两条路</strong>：有限库存靠预扣把队列压到库存数以内；充足库存只能靠”分库提吞吐 + 队列兜尖峰”，不是二选一。</li>
+<li>三处顺序陷阱：Lua 原子预扣防超卖、先写 <code>QUEUING</code> 再发消息防状态倒退、回补走”足够老 + 幂等 + 置 FAIL”防多卖。</li>
+<li>并发按”目标吞吐 × 单条耗时”推算，前提是热点行已拆；连接池有拐点、降级要分级演练，且所有本机实测都不能外推生产 SLA。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E5%B9%82%E7%AD%89/" rel="tag"># 幂等</a>
+              <a href="/tags/%E9%99%90%E6%B5%81/" rel="tag"># 限流</a>
+              <a href="/tags/%E5%A4%A7%E4%BF%83/" rel="tag"># 大促</a>
+              <a href="/tags/%E5%89%8A%E5%B3%B0/" rel="tag"># 削峰</a>
+              <a href="/tags/%E6%B6%88%E6%81%AF%E9%98%9F%E5%88%97/" rel="tag"># 消息队列</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E5%BC%82%E6%9E%84%E7%B4%A2%E5%BC%95/" rel="prev" title="16 库 256 表加&quot;按手机号查&quot;：异构索引表还是广播查询">
+                  <i class="fa fa-angle-left"></i> 16 库 256 表加"按手机号查"：异构索引表还是广播查询
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%9A%E7%A7%9F%E6%88%B7ChatBot/" rel="next" title="2000 QPS 多租户 ChatBot：隔离、限流与成本怎么设计">
+                  2000 QPS 多租户 ChatBot：隔离、限流与成本怎么设计 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

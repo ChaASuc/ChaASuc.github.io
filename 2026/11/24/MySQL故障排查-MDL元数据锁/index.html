@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年一条 ALTER TABLE 还没返回，这张表上的普通 SELECT 突然全部卡住，连接数迅速涨满，CPU 不高、日志也没报错。原因不在数据库本身：DDL 没拿到元数据锁（MDL, Metadata Lock），在队列里排队，而一把排队中的排他锁会把后面所有请求一起挡住。它的默认等待上限是 31,536,">
+<meta property="og:type" content="article">
+<meta property="og:title" content="DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/MySQL%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MDL%E5%85%83%E6%95%B0%E6%8D%AE%E9%94%81/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年一条 ALTER TABLE 还没返回，这张表上的普通 SELECT 突然全部卡住，连接数迅速涨满，CPU 不高、日志也没报错。原因不在数据库本身：DDL 没拿到元数据锁（MDL, Metadata Lock），在队列里排队，而一把排队中的排他锁会把后面所有请求一起挡住。它的默认等待上限是 31,536,">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="MDL">
+<meta property="article:tag" content="元数据锁">
+<meta property="article:tag" content="DDL">
+<meta property="article:tag" content="lock_wait_timeout">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/MySQL%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MDL%E5%85%83%E6%95%B0%E6%8D%AE%E9%94%81/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/MySQL%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MDL%E5%85%83%E6%95%B0%E6%8D%AE%E9%94%81/","path":"2026/11/24/MySQL故障排查-MDL元数据锁/","title":"DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#DDL-%E5%8D%A1%E4%BD%8F%E6%95%B4%E4%B8%AA%E5%BA%93%EF%BC%9FMDL-%E7%9A%84-3-%E7%A7%92%E6%AD%A2%E8%A1%80%E6%B3%95%EF%BC%9Alock-wait-timeout-%E9%BB%98%E8%AE%A4%E7%AB%9F%E6%98%AF%E4%B8%80%E5%B9%B4"><span class="nav-number">1.</span> <span class="nav-text">DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E4%B8%80%E6%9D%A1-DDL%EF%BC%8C%E8%AE%A9%E6%95%B4%E5%BC%A0%E8%A1%A8%E2%80%9D%E5%86%BB%E7%BB%93%E2%80%9D"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：一条 DDL，让整张表”冻结”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E7%95%99%E7%8E%B0%E5%9C%BA%EF%BC%8C%E5%86%8D%E7%A0%8D%E6%8E%89%E6%8E%92%E9%98%9F%E6%BA%90%E5%A4%B4"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：先留现场，再砍掉排队源头</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9A%E4%B8%89%E4%B8%AA%E8%AF%81%E6%8D%AE%E6%BA%90%EF%BC%8C%E9%94%81%E5%AE%9A%E7%9C%9F%E6%AD%A3%E7%9A%84%E9%98%BB%E5%A1%9E%E8%80%85"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：三个证据源，锁定真正的阻塞者</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9A%E6%8A%8A%E2%80%9D%E7%AD%89%E4%B8%80%E5%B9%B4%E2%80%9D%E6%94%B9%E6%88%90%E2%80%9D3-%E7%A7%92%E5%A4%B1%E8%B4%A5-%E9%87%8D%E8%AF%95%E2%80%9D"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：把”等一年”改成”3 秒失败 + 重试”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%B8%A4%E7%BB%84%E5%AE%9E%E6%B5%8B%EF%BC%8C%E5%88%AB%E6%8A%8A%E8%84%9A%E6%9C%AC%E9%87%8C%E7%9A%84-sleep-%E5%BD%93%E6%88%90-MySQL-%E7%89%B9%E6%80%A7"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：两组实测，别把脚本里的 sleep 当成 MySQL 特性</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%EF%BC%9A%E6%8A%8A-DDL-%E5%8F%98%E6%88%90%E6%9C%89%E9%97%B8%E9%97%A8%E7%9A%84%E6%B5%81%E7%A8%8B"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发：把 DDL 变成有闸门的流程</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/MySQL%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MDL%E5%85%83%E6%95%B0%E6%8D%AE%E9%94%81/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="DDL-卡住整个库？MDL-的-3-秒止血法：lock-wait-timeout-默认竟是一年"><a href="#DDL-卡住整个库？MDL-的-3-秒止血法：lock-wait-timeout-默认竟是一年" class="headerlink" title="DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年"></a>DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年</h1><p>一条 <code>ALTER TABLE</code> 还没返回，这张表上的普通 <code>SELECT</code> 突然全部卡住，连接数迅速涨满，CPU 不高、日志也没报错。原因不在数据库本身：DDL 没拿到元数据锁（MDL, Metadata Lock），在队列里排队，而一把排队中的排他锁会把后面所有请求一起挡住。它的默认等待上限是 31,536,000 秒，整整一年。带时序证据的实测能看出谁在阻塞、<code>SELECT</code> 为什么被连坐，以及 3 秒止血法错在哪。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：一条-DDL，让整张表”冻结”"><a href="#一、现象：一条-DDL，让整张表”冻结”" class="headerlink" title="一、现象：一条 DDL，让整张表”冻结”"></a>一、现象：一条 DDL，让整张表”冻结”</h2><p><strong>现象</strong>：对线上表执行 <code>ALTER TABLE</code>（哪怕只是加一列）之后，这张表上<strong>所有</strong>查询，包括最普通的 <code>SELECT</code>，都开始卡住，连接数迅速涨满。【实测】<code>SHOW FULL PROCESSLIST</code> 里，<code>ALTER</code> 和后来的普通 <code>SELECT</code> 的状态都是 **<code>Waiting for table metadata lock</code>**。</p>
+<p>这里有个高频误解：”我用的是 INSTANT DDL，不锁表。” MySQL 8.0.12 起支持 <code>ALGORITHM=INSTANT</code>，未显式指定算法时服务端会优先尝试它；但 INSTANT 只是<strong>纯元数据变更</strong>——它不拷贝数据行，不走 INPLACE 的”初始化&#x2F;执行&#x2F;提交”三阶段模型与 row log 增量重放，提交表定义时仍需短暂升级为 <code>EXCLUSIVE</code>（排他锁）MDL。<strong>正是这段”短暂”的排他锁，必须等所有已存在的 MDL 释放；它一旦排队，整张表的请求都会被挡住</strong>。【经验值；INSTANT 为纯元数据变更、提交仍需短暂 EXCLUSIVE MDL，见 MySQL 8.0 官方文档】</p>
+<p>用时序图看清这个”连坐”过程：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant T as 长事务·连接215
+    participant A as ALTER·连接216
+    participant S as SELECT·连接217
+    Note over T: 读过表，事务未提交，持 SHARED_READ
+    A-&gt;&gt;A: 申请 SHARED_UPGRADABLE，成功
+    A-&gt;&gt;T: 申请 EXCLUSIVE，进入 PENDING
+    Note over A: 等待长事务释放 MDL
+    S-&gt;&gt;A: 请求 SHARED_READ
+    Note over S: DDL 排队优先，SELECT 被挡在后面
+    Note over A,S: 默认等 31,536,000 秒（约一年）时，全表不可用
+    Note over A: 3 秒后报 1205 放弃
+    A--&gt;&gt;S: 退出队列
+    S-&gt;&gt;S: 拿到 SHARED_READ，查询返回
+    Note over T: 长事务仍未提交，SELECT 已放行</code></pre>
+
+<h2 id="二、止损：先留现场，再砍掉排队源头"><a href="#二、止损：先留现场，再砍掉排队源头" class="headerlink" title="二、止损：先留现场，再砍掉排队源头"></a>二、止损：先留现场，再砍掉排队源头</h2><ol>
+<li><strong>先保留现场</strong>：把下面的 <code>processlist</code>、<code>metadata_locks</code> 输出存下来。MDL 现场一旦 KILL 就消失了。</li>
+<li><strong>找到最早持有锁的那个长事务，<code>KILL</code> 掉它</strong>（或者 <code>KILL</code> 这条 <code>ALTER</code>）：一旦 <code>ALTER</code> 退出队列，后面排队的 <code>SELECT</code> 立刻放行。【实测】把 DDL 会话的 <code>lock_wait_timeout</code> 设为 3 秒让 <code>ALTER</code> 超时放弃，排队的 <code>SELECT</code> 就在这一刻放行，<strong>而此时长事务仍然没提交</strong>。</li>
+<li>在这之前，<strong>不要重复提交 <code>ALTER</code>，更不要加更多重试</strong>：每多一条 <code>ALTER</code> 就多一个排队者，表就多卡一层。</li>
+</ol>
+<blockquote>
+<p>注意一个顺序陷阱：很多人一上来就 <code>KILL</code> 那个报 <code>Waiting for table metadata lock</code> 的 <code>SELECT</code>。它只是受害者——杀掉它不会释放任何锁，下一个 <code>SELECT</code> 照样被挡。</p>
+</blockquote>
+<h2 id="三、排查：三个证据源，锁定真正的阻塞者"><a href="#三、排查：三个证据源，锁定真正的阻塞者" class="headerlink" title="三、排查：三个证据源，锁定真正的阻塞者"></a>三、排查：三个证据源，锁定真正的阻塞者</h2><p>**1. <code>SHOW FULL PROCESSLIST</code>**（【实测】，隐去无关列）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">215 | Sleep | 3 | (空)                                       ← 读过表之后没结束的事务（持共享 MDL）</span><br><span class="line">216 | Query | 2 | Waiting for table metadata lock | ALTER TABLE inc_acct ADD COLUMN note INT</span><br><span class="line">217 | Query | 1 | Waiting for table metadata lock | SELECT * FROM inc_acct</span><br></pre></td></tr></table></figure>
+
+<p><code>Sleep</code> 不代表”无害”。MDL 的生命周期是<strong>事务级</strong>的：语句执行完不释放，直到事务提交或回滚。那个读了一下表就忘了提交的连接 215，才是锁的持有者。</p>
+<p>**2. <code>performance_schema.metadata_locks</code>**（需 <code>performance_schema = ON</code>；performance_schema 自 5.6.6 起默认开启，可用 <code>SHOW VARIABLES LIKE &#39;performance_schema&#39;</code> 确认；MDL instrument 自 MySQL 8.0.2 起默认开启，更老版本需 <code>performance-schema-instrument=&#39;wait/lock/metadata/sql/mdl=ON&#39;</code>）【实测】：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">对象     | 锁类型            | 状态    | 内部线程号 | 连接 id</span><br><span class="line">inc_acct | SHARED_READ       | GRANTED | 253       | 215   ← 长事务（只读了一下）</span><br><span class="line">inc_acct | SHARED_UPGRADABLE | GRANTED | 254       | 216   ← ALTER 先拿到这个，准备升级</span><br><span class="line">inc_acct | EXCLUSIVE         | PENDING | 254       | 216   ← ALTER 想要排他锁，在等长事务</span><br><span class="line">inc_acct | SHARED_READ       | PENDING | 255       | 217   ← 后来的普通 SELECT，被排在 ALTER 后面</span><br></pre></td></tr></table></figure>
+
+<p>这里藏着最容易踩的坑：**<code>OWNER_THREAD_ID</code> 是 <code>performance_schema</code> 内部的线程号，不是能 <code>KILL</code> 的连接 id**（上表左边是 253&#x2F;254&#x2F;255，右边的连接 id 是 215&#x2F;216&#x2F;217）。必须联表转换：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> m.object_name, m.lock_type, m.lock_status,</span><br><span class="line">       t.PROCESSLIST_ID, t.PROCESSLIST_INFO</span><br><span class="line"><span class="keyword">FROM</span> performance_schema.metadata_locks <span class="keyword">AS</span> m</span><br><span class="line"><span class="keyword">JOIN</span> performance_schema.threads <span class="keyword">AS</span> t</span><br><span class="line">  <span class="keyword">ON</span> t.THREAD_ID <span class="operator">=</span> m.OWNER_THREAD_ID</span><br><span class="line"><span class="keyword">WHERE</span> m.object_name <span class="operator">=</span> <span class="string">&#x27;inc_acct&#x27;</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> m.lock_status;</span><br></pre></td></tr></table></figure>
+
+<p><strong>3. <code>sys.schema_table_lock_waits</code> 要谨慎用</strong>。它<strong>不判断锁是否冲突</strong>，只是把同一对象上”已授予的锁”和”排队中的锁”两两配对，因此会列出根本不冲突的组合（<code>SHARED_READ ← SHARED_READ</code>、<code>SHARED_READ ← SHARED_UPGRADABLE</code> 都是兼容的），还会出现”自己挡自己”的行——<code>ALTER</code> 的 <code>EXCLUSIVE</code> 排队，被它自己的 <code>SHARED_UPGRADABLE</code> 挡着。它自带的 <code>sql_kill_blocking_connection</code> 列在这种行上会生成 <code>KILL &lt;ALTER 自己的连接 id&gt;</code>，<strong>照着执行会杀错连接</strong>。</p>
+<blockquote>
+<p>该视图的这一构造来自素材作者用 <code>SHOW CREATE VIEW</code> 的核对，本文未在独立实例上复现，标为「待核实」；但它给出的教训是稳妥的：<strong>先自己判断阻塞者，不要照抄生成好的 KILL 语句</strong>。这个视图在 MySQL 5.7.9 中新增，且依赖 MDL instrument，查不到东西不等于没有锁。</p>
+</blockquote>
+<p><strong>真正的阻塞者怎么判断？</strong> 处于 <code>Sleep</code>、持有 <code>SHARED_READ</code> &#x2F; <code>SHARED_WRITE</code>、而且不是 DDL 本身的那个会话——上例中就是连接 215。</p>
+<p><strong>4. 为什么普通 <code>SELECT</code> 也被卡？</strong> 证据是时序和锁表：<code>SELECT</code> 排队时，已授予的锁只有 <code>SHARED_READ</code> 和 <code>SHARED_UPGRADABLE</code>，都与 <code>SHARED_READ</code> 兼容，<strong>能挡住它的只有 <code>ALTER</code> 那把排队中的 <code>EXCLUSIVE</code><strong>。修复组里 <code>SELECT</code> 在第 1 秒到达，在 <code>ALTER</code> 因超时放弃的那一刻（第 3 秒）放行，而此时长事务还开着。</strong>DDL 在排队等排他锁时，它后面新来的请求都要排在它后面</strong>（避免 DDL 被饿死），所以一个被长事务挡住的 DDL，会让整张表对所有后来者不可用。</p>
+<p><strong>5. 两个”超时”不是一回事</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>作用对象</th>
+<th>默认值</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>lock_wait_timeout</code></td>
+<td>元数据锁（MDL）等待</td>
+<td><strong>31,536,000 秒（1 年）</strong>【实测】</td>
+<td>DDL 拿不到 MDL 时的等待上限</td>
+</tr>
+<tr>
+<td><code>innodb_lock_wait_timeout</code></td>
+<td>InnoDB <strong>行锁</strong>等待</td>
+<td>50 秒</td>
+<td>事务间行锁冲突</td>
+</tr>
+</tbody></table>
+<p>把 <code>innodb_lock_wait_timeout</code> 调小救不了 MDL 卡顿——它管的是行锁，不在存储引擎层处理表级元数据锁。</p>
+<p><strong>6. <code>performance_schema</code> 关闭时的兜底</strong>：没有 <code>metadata_locks</code> 表可用，只能在 <code>processlist</code> 里找 <code>Waiting for table metadata lock</code> 的连接，再去 <code>information_schema.innodb_trx</code> 里找最早、<code>trx_query IS NULL</code> 的事务，把它当作疑似持有者【经验值】。</p>
+<p>排查路径可以固化成一张决策图：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;PROCESSLIST 出现 Waiting for table metadata lock&quot;] --&gt; B[&quot;查 performance_schema.metadata_locks&quot;]
+    B --&gt; C[&quot;JOIN threads，把 OWNER_THREAD_ID 换成 PROCESSLIST_ID&quot;]
+    C --&gt; D&#123;&quot;找到 Sleep 且持 SHARED_READ 的会话？&quot;&#125;
+    D --&gt;|&quot;是，且不是 DDL 本身&quot;| E[&quot;KILL 该连接 ID&quot;]
+    D --&gt;|&quot;否，或 sys 视图提示 DDL 自锁&quot;| F[&quot;别照抄 sql_kill_blocking_connection&quot;]
+    E --&gt; G[&quot;SET SESSION lock_wait_timeout=3 后重试 DDL&quot;]
+    F --&gt; G
+    classDef good fill:#e6f7e6,stroke:#2b8a3e,color:#222
+    classDef bad fill:#ffe6e6,stroke:#c92a2a,color:#222
+    class E,G good
+    class F bad</code></pre>
+
+<h2 id="四、解决：把”等一年”改成”3-秒失败-重试”"><a href="#四、解决：把”等一年”改成”3-秒失败-重试”" class="headerlink" title="四、解决：把”等一年”改成”3 秒失败 + 重试”"></a>四、解决：把”等一年”改成”3 秒失败 + 重试”</h2><p>执行 DDL 的会话先设置短的等待超时，<strong>拿不到锁就快速失败</strong>，然后在低峰期、确认没有长事务后重试：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- DDL 会话：拿不到 MDL 就在 3 秒内失败，避免拖垮整张表</span></span><br><span class="line"><span class="keyword">SET</span> SESSION lock_wait_timeout <span class="operator">=</span> <span class="number">3</span>;</span><br><span class="line"><span class="keyword">ALTER TABLE</span> inc_acct <span class="keyword">ADD</span> <span class="keyword">COLUMN</span> note <span class="type">INT</span>, ALGORITHM<span class="operator">=</span>INSTANT;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- DDL 前先扫一眼有没有长事务（10 秒以上）</span></span><br><span class="line"><span class="keyword">SELECT</span> trx_mysql_thread_id, trx_started, trx_query</span><br><span class="line"><span class="keyword">FROM</span> information_schema.innodb_trx</span><br><span class="line"><span class="keyword">WHERE</span> trx_started <span class="operator">&lt;</span> NOW() <span class="operator">-</span> <span class="type">INTERVAL</span> <span class="number">10</span> <span class="keyword">SECOND</span>;</span><br></pre></td></tr></table></figure>
+
+<p><code>SET SESSION</code> 只影响当前连接，不会改变全局默认值——这正是我们想要的：把”闸门”装在执行变更的那个会话上。生产上也常把超时设为 1~2 秒并带退避重试【经验值】。</p>
+<p>大表改结构用在线变更工具（<code>gh-ost</code>、<code>pt-online-schema-change</code>）——<strong>它们同样需要短暂的元数据锁，同样要配超时与重试队列</strong>；本篇没有实测这些工具【经验值】。</p>
+<h2 id="五、前后对比：两组实测，别把脚本里的-sleep-当成-MySQL-特性"><a href="#五、前后对比：两组实测，别把脚本里的-sleep-当成-MySQL-特性" class="headerlink" title="五、前后对比：两组实测，别把脚本里的 sleep 当成 MySQL 特性"></a>五、前后对比：两组实测，别把脚本里的 sleep 当成 MySQL 特性</h2><p><strong>两组实验的差别不止一个变量</strong>，先看数据，再看怎么读数据【实测】：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th><code>ALTER</code> 结果</th>
+<th>普通 <code>SELECT</code> 等待</th>
+<th>长事务状态</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>默认 <code>lock_wait_timeout</code>，5 秒后人工 <code>KILL</code></td>
+<td>等 <strong>7.9 秒</strong>才成功</td>
+<td><strong>6.9 秒</strong></td>
+<td>被 KILL 后结束</td>
+</tr>
+<tr>
+<td>DDL 会话 <code>lock_wait_timeout=3</code>，不 KILL</td>
+<td><strong>3.0 秒</strong>报 <code>1205</code> 放弃</td>
+<td><strong>2.4 秒</strong>（上次运行 2.0 秒）</td>
+<td>始终未提交</td>
+</tr>
+</tbody></table>
+<p>第一组的两个数<strong>几乎完全由脚本里人为的 <code>sleep</code> 决定</strong>（1 + 2 + 5 秒），不能当作 MySQL 的特性。它真正说明的是：<code>SELECT</code> 被挡多久，取决于<strong>人什么时候发现并 KILL</strong>；不 KILL，就是约一年。第二组里 <code>SELECT</code> 在 <code>ALTER</code> 开始等之后<strong>不到 1 秒</strong>到达，所以被挡住的时间约等于”超时时间 − 到达间隔”，略小于 3 秒；2.0 秒与 2.4 秒的差别来自线程调度与采样抖动（约 0.4 秒）。</p>
+<p><strong>修复的代价</strong>要说清楚：<strong>DDL 没有做成</strong>，需要重试，而每次重试都会让这张表再卡最多 3 秒。所以超时宜设得更短（1~2 秒）并带退避重试，别把 3 秒当成万能值【经验值】。</p>
+<h2 id="六、防复发：把-DDL-变成有闸门的流程"><a href="#六、防复发：把-DDL-变成有闸门的流程" class="headerlink" title="六、防复发：把 DDL 变成有闸门的流程"></a>六、防复发：把 DDL 变成有闸门的流程</h2><ul>
+<li><strong>DDL 流程化</strong>：先查长事务 → 设置短的 <code>lock_wait_timeout</code> → 失败就稍后重试，而不是让队列无限堆积；</li>
+<li><strong>监控</strong>：盯 <code>Waiting for table metadata lock</code> 状态的连接数，它比 CPU 更能反映这类故障；</li>
+<li><strong>应用层避免长事务</strong>：包括”只读了一下就没结束”的事务；连接池归还连接时回滚，<strong>捕获 1205 后显式回滚</strong>；</li>
+<li><strong>大表变更走在线工具</strong>，并明确它们也需要短暂 MDL；</li>
+<li><strong>约定变更窗口</strong>，避开定时任务和报表长查询。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“调小 <code>innodb_lock_wait_timeout</code> 就能治 MDL 卡顿”</strong> —— 错。它管 InnoDB 行锁，MDL 由 <code>lock_wait_timeout</code> 管，默认一年。</li>
+<li><strong>“<code>sys.schema_table_lock_waits</code> 给了 <code>sql_kill_blocking_connection</code>，照抄就行”</strong> —— 错。它不判断锁兼容性，会把 DDL 自己列为阻塞者，照抄会杀错连接。</li>
+<li><strong>“<code>OWNER_THREAD_ID</code> 就是 <code>processlist</code> 里的 id”</strong> —— 错。必须 <code>JOIN performance_schema.threads</code> 取 <code>PROCESSLIST_ID</code> 才能 <code>KILL</code>。</li>
+<li><strong>“INSTANT DDL 完全不加锁，随便什么时候执行都行”</strong> —— 错。它全程持 MDL，最后仍需短暂 <code>EXCLUSIVE</code>，照样会排队、照样会连坐后面的 <code>SELECT</code>。</li>
+<li><strong>“<code>SELECT</code> 卡住是因为它和长事务的读锁冲突”</strong> —— 错。读锁之间兼容；挡住它的是 DDL 排队中的排他锁。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>MDL 卡表的本质：<strong>一个未提交的长事务挡住 DDL 的排他锁，DDL 排队时又把后面所有请求挡在身后</strong>。</li>
+<li><code>lock_wait_timeout</code> 默认 <strong>31,536,000 秒（约 1 年）</strong>，与管行锁的 <code>innodb_lock_wait_timeout</code>（50 秒）是两个参数。</li>
+<li>止血两选一：<strong>KILL 真正的长事务</strong>，或让 DDL 会话 <code>SET SESSION lock_wait_timeout=3</code> 快速失败；后者代价是 DDL 没做成，需要退避重试。</li>
+<li>定位阻塞者用 <code>performance_schema.metadata_locks</code> + <code>JOIN threads</code>，不要照抄 <code>sys</code> 视图生成的 KILL 语句。</li>
+<li>防复发靠流程：变更前查长事务 + 短超时 + 退避重试 + 连接池及时回滚 + 监控 MDL 等待数。</li>
+</ol>
+<blockquote>
+<p><strong>实测边界</strong>：本文数字来自单机小规模复现（表 <code>inc_acct</code>、少量连接），用于说明机制与量级，不可外推为生产环境 SLA。素材中”8.0 默认就是 INSTANT””在线工具也需短暂 MDL”均为【经验值】；<code>sys</code> 视图构造结论标为「待核实」。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/MDL/" rel="tag"># MDL</a>
+              <a href="/tags/%E5%85%83%E6%95%B0%E6%8D%AE%E9%94%81/" rel="tag"># 元数据锁</a>
+              <a href="/tags/DDL/" rel="tag"># DDL</a>
+              <a href="/tags/lock-wait-timeout/" rel="tag"># lock_wait_timeout</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/MySQL%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%A6%86%E7%9B%96%E7%B4%A2%E5%BC%95%E4%B8%8E%E9%A2%84%E8%81%9A%E5%90%88/" rel="prev" title="14.9 秒→248ms：覆盖索引提速 55 倍，&quot;预聚合&quot;却翻车">
+                  <i class="fa fa-angle-left"></i> 14.9 秒→248ms：覆盖索引提速 55 倍，"预聚合"却翻车
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Java%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%90%8C%E6%AD%A5%E6%97%A5%E5%BF%97%E9%98%BB%E5%A1%9E/" rel="next" title="199 个线程 BLOCKED 在同一把锁，p99 从 24 秒降到 0.4ms：同步日志怎么拖垮服务">
+                  199 个线程 BLOCKED 在同一把锁，p99 从 24 秒降到 0.4ms：同步日志怎么拖垮服务 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链输完用户名密码点下「登录」，请求在 Spring Security 内部到底穿过几层？为什么 ProviderManager 要把认证委派给 DaoAuthenticationProvider？本文用一张四色过滤器图 + 18 步源码序号，带你把这条最绕的调用链走通。 一句话主干：请求进过滤链 → 认证">
+<meta property="og:type" content="article">
+<meta property="og:title" content="一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链">
+<meta property="og:url" content="https://chaasuc.github.io/2019/05/23/Security%E7%AC%94%E8%AE%B0-%E5%9F%BA%E6%9C%AC%E5%8E%9F%E7%90%86%E5%8F%8A%E8%AE%A4%E8%AF%81%E6%B5%81%E7%A8%8B/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链输完用户名密码点下「登录」，请求在 Spring Security 内部到底穿过几层？为什么 ProviderManager 要把认证委派给 DaoAuthenticationProvider？本文用一张四色过滤器图 + 18 步源码序号，带你把这条最绕的调用链走通。 一句话主干：请求进过滤链 → 认证">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20190820004415916.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/2019082000443247.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="article:published_time" content="2019-05-23T00:29:18.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="security">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://img-blog.csdnimg.cn/20190820004415916.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/05/23/Security%E7%AC%94%E8%AE%B0-%E5%9F%BA%E6%9C%AC%E5%8E%9F%E7%90%86%E5%8F%8A%E8%AE%A4%E8%AF%81%E6%B5%81%E7%A8%8B/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/05/23/Security%E7%AC%94%E8%AE%B0-%E5%9F%BA%E6%9C%AC%E5%8E%9F%E7%90%86%E5%8F%8A%E8%AE%A4%E8%AF%81%E6%B5%81%E7%A8%8B/","path":"2019/05/23/Security笔记-基本原理及认证流程/","title":"一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%B8%80%E6%96%87%E7%9C%8B%E6%87%82-Spring-Security-%E8%AE%A4%E8%AF%81%EF%BC%9A4-%E4%B8%AA%E6%A0%B8%E5%BF%83-Filter-18-%E6%AD%A5%E6%BA%90%E7%A0%81%E8%B0%83%E7%94%A8%E9%93%BE"><span class="nav-number">1.</span> <span class="nav-text">一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9F%BA%E6%9C%AC%E5%8E%9F%E7%90%86"><span class="nav-number">1.1.</span> <span class="nav-text">一、基本原理</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E8%AE%A4%E8%AF%81%E6%B5%81%E7%A8%8B"><span class="nav-number">1.2.</span> <span class="nav-text">二、认证流程</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81%E6%B5%81%E7%A8%8B%E5%9B%BE"><span class="nav-number">1.2.1.</span> <span class="nav-text">1、流程图</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81%E8%AE%A4%E8%AF%81%E6%BA%90%E7%A0%81%E5%A4%A7%E8%87%B4%E6%96%B9%E5%90%91"><span class="nav-number">1.2.2.</span> <span class="nav-text">2、认证源码大致方向</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81%E6%BA%90%E7%A0%81%E8%AF%A6%E8%A7%A3"><span class="nav-number">1.2.3.</span> <span class="nav-text">3、源码详解</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.3.</span> <span class="nav-text">三、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.4.</span> <span class="nav-text">四、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/05/23/Security%E7%AC%94%E8%AE%B0-%E5%9F%BA%E6%9C%AC%E5%8E%9F%E7%90%86%E5%8F%8A%E8%AE%A4%E8%AF%81%E6%B5%81%E7%A8%8B/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-05-23 08:29:18" itemprop="dateCreated datePublished" datetime="2019-05-23T08:29:18+08:00">2019-05-23</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Spring/" itemprop="url" rel="index"><span itemprop="name">Spring</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>12 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="一文看懂-Spring-Security-认证：4-个核心-Filter-18-步源码调用链"><a href="#一文看懂-Spring-Security-认证：4-个核心-Filter-18-步源码调用链" class="headerlink" title="一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链"></a>一文看懂 Spring Security 认证：4 个核心 Filter + 18 步源码调用链</h1><p>输完用户名密码点下「登录」，请求在 Spring Security 内部到底穿过几层？为什么 <code>ProviderManager</code> 要把认证委派给 <code>DaoAuthenticationProvider</code>？本文用一张四色过滤器图 + 18 步源码序号，带你把这条最绕的调用链走通。</p>
+<p><strong>一句话主干</strong>：请求进过滤链 → 认证 Filter 生成未认证 Token → <code>ProviderManager</code> 委派 Provider → <code>UserDetailsService</code> 加载用户 → 认证成功写 <code>SecurityContext</code> → 授权 Filter 放行。</p>
+<blockquote>
+<p><strong>版本坐标（截至 2026-11）</strong>：以下源码节选基于 <strong>Spring Security 5.x</strong>（具体小版本<strong>待核实</strong>）；主线已演进到 <strong>6.x（Spring Boot 3.x）&#x2F; 7.x（Boot 4.x）</strong>，过滤链命名与配置写法均有变更，文末「常见误区澄清」给出迁移对照，请勿照抄旧配置。</p>
+</blockquote>
+<p><strong>阅读指南</strong>：先看两张图建立整体印象 → 按源码注释的序号 1-18 顺读 → 建议本地 debug 打断点对照，记忆最牢。</p>
+<span id="more"></span>
+
+<h2 id="一、基本原理"><a href="#一、基本原理" class="headerlink" title="一、基本原理"></a>一、基本原理</h2><p><img src="https://img-blog.csdnimg.cn/20190820004415916.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"></p>
+<ul>
+<li>黄色模块：<code>SecurityContextPersistenceFilter</code> 是承接容器 Session 与 Spring Security 的重要 Filter，主要工作是从 Session 中获取 <code>SecurityContext</code>，然后放到上下文中，之后的 Filter 大多依赖它来获取登录态；主要通过 <code>HttpSessionSecurityContextRepository</code> 存取。</li>
+<li>绿色模块：可选择添加的认证过滤器，用于验证用户登录信息是否正确，正确则保存在 Session；核心代码在 <code>AbstractAuthenticationProcessingFilter</code> 抽象类的 <code>SecurityContextHolder.getContext().setAuthentication(authResult)</code>。</li>
+<li>橘色模块：<code>FilterSecurityInterceptor</code> 是最后的大门，通过 <code>WebSecurityConfigurerAdapter</code> 或其实现类的 <code>protected void configure(HttpSecurity http) throws Exception</code> 配置方法（<strong>5.x 写法，6.x 已移除</strong>），来确定请求是否能访问。</li>
+<li>深蓝色模块：<code>ExceptionTranslationFilter</code> 用于获取橘色模块的异常信息，凡是橘色模块不通过的请求就会报错，被其接管并转成对应响应。</li>
+</ul>
+<p><strong>认证 vs 授权（职责分界）</strong>：黄&#x2F;绿模块加上中间的 Provider 链属于<strong>认证</strong>（解决「你是谁」），橘色 <code>FilterSecurityInterceptor</code> 属于<strong>授权</strong>（解决「你能访问什么」），深蓝 <code>ExceptionTranslationFilter</code> 负责把授权阶段的异常翻译成 HTTP 响应。把这两件事分开看，调用链就不乱了。</p>
+<p>下面用流程图把四色 Filter 的职责与先后关系可视化，并用配色标出认证边界（绿）与授权边界（橙）。flowchart 中不使用 <code>Note over</code>：</p>
+<pre><code class="highlight mermaid">flowchart LR
+  A[客户端请求] --&gt; B[SecurityContextPersistenceFilter&lt;br/&gt;从 Session 加载/保存 SecurityContext]
+  B --&gt; C[认证 Filter&lt;br/&gt;UsernamePasswordAuthenticationFilter]
+  C --&gt; D[ProviderManager&lt;br/&gt;委派 AuthenticationProvider]
+  D --&gt; E[UserDetailsService&lt;br/&gt;loadUserByUsername]
+  E --&gt; F[认证成功&lt;br/&gt;写 SecurityContext]
+  F --&gt; G[FilterSecurityInterceptor&lt;br/&gt;授权校验]
+  G --&gt;|通过| H[目标资源]
+  G --&gt;|拒绝| I[ExceptionTranslationFilter&lt;br/&gt;异常转响应]
+
+  classDef auth fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef authz fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class C,D,E,F auth;
+  class G,I authz;</code></pre>
+
+<h2 id="二、认证流程"><a href="#二、认证流程" class="headerlink" title="二、认证流程"></a>二、认证流程</h2><h3 id="1、流程图"><a href="#1、流程图" class="headerlink" title="1、流程图"></a>1、流程图</h3><p><img src="https://img-blog.csdnimg.cn/2019082000443247.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"></p>
+<p>下面这张时序图把 18 步源码序号串成一条线，省去在分割线之间来回跳转（序号与第 3 节源码注释一一对应）：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+  participant U as 用户
+  participant F as AbstractAuthenticationProcessingFilter
+  participant UPF as UsernamePasswordAuthenticationFilter
+  participant PM as ProviderManager
+  participant AP as AbstractUserDetailsAuthenticationProvider
+  participant DP as DaoAuthenticationProvider
+  participant US as CustomUserDetailsService
+  U-&gt;&gt;UPF: 提交用户名/密码
+  UPF-&gt;&gt;UPF: attemptAuthentication 生成未认证 Token
+  Note over UPF,PM: 序号 2→4：doFilter → attemptAuthentication → ProviderManager
+  UPF-&gt;&gt;PM: authenticate(Token)
+  PM-&gt;&gt;AP: provider.authenticate(Token)
+  AP-&gt;&gt;DP: retrieveUser(username)
+  DP-&gt;&gt;US: loadUserByUsername(username)
+  US--&gt;&gt;DP: UserDetails
+  DP--&gt;&gt;AP: UserDetails
+  AP-&gt;&gt;AP: createSuccessAuthentication 转为已认证
+  AP--&gt;&gt;PM: Authentication
+  PM--&gt;&gt;UPF: Authentication
+  UPF-&gt;&gt;F: successfulAuthentication
+  Note over F,U: 序号 16→18：写 SecurityContext 并存入 Session
+  F-&gt;&gt;F: SecurityContextHolder.getContext().setAuthentication</code></pre>
+
+<h3 id="2、认证源码大致方向"><a href="#2、认证源码大致方向" class="headerlink" title="2、认证源码大致方向"></a>2、认证源码大致方向</h3><ul>
+<li>大致源码流程比较绕口，不过不是想象中麻烦，具体源码我会在第 3 节源码详解中详述，希望大伙能坚持一下</li>
+<li>递进流程：用户提交登录信息 —》 <code>AbstractAuthenticationProcessingFilter</code> 的 <code>doFilter(...)</code> 方法 —》 <code>UsernamePasswordAuthenticationFilter</code> 的 <code>attemptAuthentication(...)</code> 方法获取用户名和密码，生成未认证的 <code>UsernamePasswordAuthenticationToken</code>（是 <code>Authentication</code> 的实现类） —》 <code>ProviderManager</code>（<code>AuthenticationManager</code> 接口的实现类）的 <code>authenticate(...)</code> 方法接受 <code>UsernamePasswordAuthenticationToken</code> 参数 —》 <code>AbstractUserDetailsAuthenticationProvider</code>（<code>AuthenticationProvider</code> 接口的实现类）<code>authenticate(...)</code> 方法里的 <code>retrieveUser(...)</code> —》 <code>DaoAuthenticationProvider</code> 的 <code>retrieveUser(...)</code> —》 <code>CustomUserDetailsService</code>（自己写的，是 <code>UserDetailsService</code> 接口的实现类）的 <code>loadUserByUsername(...)</code> 获取用户信息</li>
+<li>返回流程：CustomUserDetailsService 的 <code>loadUserByUsername(...)</code> 获取用户信息后 —》 <code>AbstractUserDetailsAuthenticationProvider</code> 的 <code>createSuccessAuthentication(...)</code> 把未认证的 <code>UsernamePasswordAuthenticationToken</code> 变成已认证状态 —》 <code>AbstractAuthenticationProcessingFilter</code> 的 <code>successfulAuthentication(...)</code> 调用 <code>SecurityContextHolder.getContext().setAuthentication(authResult)</code>，把 <code>UsernamePasswordAuthenticationToken</code> 存到 Session</li>
+</ul>
+<h3 id="3、源码详解"><a href="#3、源码详解" class="headerlink" title="3、源码详解"></a>3、源码详解</h3><blockquote>
+<p>下文节选第 2 节流程中的关键代码并标序号注释讲解，建议用 debug 模式打断点，亲自测试更好记忆。每个代码块前用「本段做了什么」点明该段职责。</p>
+</blockquote>
+<p><strong>本段做了什么</strong>：认证入口 Filter——拦截登录请求，调用子类 <code>attemptAuthentication</code>，成功后写 <code>SecurityContext</code> 并触发成功处理器。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br></pre></td><td class="code"><pre><span class="line"><span class="string">&quot;---------------AbstractAuthenticationProcessingFilter ---------------------------------&quot;</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="type">void</span> <span class="title function_">doFilter</span><span class="params">(ServletRequest req, ServletResponse res, FilterChain chain)</span></span><br><span class="line">			<span class="keyword">throws</span> IOException, ServletException &#123;</span><br><span class="line">		... 省略部分</span><br><span class="line">		<span class="keyword">try</span> &#123;</span><br><span class="line">            <span class="comment">// 1. 调用UsernamePasswordAuthenticationFilter(其子类)的attemptAuthentication(...)方法，跳到下个分割线处</span></span><br><span class="line">			authResult = attemptAuthentication(request, response);</span><br><span class="line">           </span><br><span class="line">			<span class="keyword">if</span> (authResult == <span class="literal">null</span>) &#123;</span><br><span class="line">				<span class="keyword">return</span>;</span><br><span class="line">			&#125;</span><br><span class="line">			sessionStrategy.onAuthentication(authResult, request, response);</span><br><span class="line">		&#125;</span><br><span class="line">		<span class="keyword">catch</span> (InternalAuthenticationServiceException failed) ...异常处理省略</span><br><span class="line"></span><br><span class="line">	</span><br><span class="line">		<span class="keyword">if</span> (continueChainBeforeSuccessfulAuthentication) &#123;</span><br><span class="line">			chain.doFilter(request, response);</span><br><span class="line">		&#125;</span><br><span class="line">		  <span class="comment">// 16. 获取序号15的Authentication对象，调用该方法</span></span><br><span class="line">		successfulAuthentication(request, response, chain, authResult);</span><br><span class="line">	&#125;</span><br><span class="line"></span><br><span class="line">      </span><br><span class="line">      <span class="keyword">protected</span> <span class="type">void</span> <span class="title function_">successfulAuthentication</span><span class="params">(HttpServletRequest request,</span></span><br><span class="line"><span class="params">			HttpServletResponse response, FilterChain chain, Authentication authResult)</span></span><br><span class="line">			<span class="keyword">throws</span> IOException, ServletException &#123;</span><br><span class="line"></span><br><span class="line">		<span class="keyword">if</span> (logger.isDebugEnabled()) &#123;</span><br><span class="line">			logger.debug(<span class="string">&quot;Authentication success. Updating SecurityContextHolder to contain: &quot;</span></span><br><span class="line">					+ authResult);</span><br><span class="line">		&#125;</span><br><span class="line">		 <span class="comment">// 17. 获取序号15的Authentication对象，保存在session中</span></span><br><span class="line">		SecurityContextHolder.getContext().setAuthentication(authResult);</span><br><span class="line"></span><br><span class="line">		rememberMeServices.loginSuccess(request, response, authResult);</span><br><span class="line"></span><br><span class="line">		<span class="comment">// Fire event</span></span><br><span class="line">		<span class="keyword">if</span> (<span class="built_in">this</span>.eventPublisher != <span class="literal">null</span>) &#123;</span><br><span class="line">			eventPublisher.publishEvent(<span class="keyword">new</span> <span class="title class_">InteractiveAuthenticationSuccessEvent</span>(</span><br><span class="line">					authResult, <span class="built_in">this</span>.getClass()));</span><br><span class="line">		&#125;</span><br><span class="line">		<span class="comment">// 18.成功处理</span></span><br><span class="line">		successHandler.onAuthenticationSuccess(request, response, authResult);</span><br><span class="line">	&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>本段做了什么</strong>：真正的用户名密码认证 Filter——校验 POST、取出 credentials，构造未认证 Token，再交给 <code>AuthenticationManager</code>（即 <code>ProviderManager</code>）。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><span class="line"><span class="string">&quot;--------------------UsernamePasswordAuthenticationFilter--------------------&quot;</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">Authentication</span> <span class="title function_">attemptAuthentication</span><span class="params">(HttpServletRequest request,</span></span><br><span class="line"><span class="params">			HttpServletResponse response)</span> <span class="keyword">throws</span> AuthenticationException &#123;</span><br><span class="line">           <span class="comment">// 请求方式必须是Post请求</span></span><br><span class="line">		<span class="keyword">if</span> (postOnly &amp;&amp; !request.getMethod().equals(<span class="string">&quot;POST&quot;</span>)) &#123;</span><br><span class="line">			<span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">AuthenticationServiceException</span>(</span><br><span class="line">					<span class="string">&quot;Authentication method not supported: &quot;</span> + request.getMethod());</span><br><span class="line">		&#125;</span><br><span class="line"></span><br><span class="line">		<span class="type">String</span> <span class="variable">username</span> <span class="operator">=</span> obtainUsername(request);   <span class="comment">// 获取用户名</span></span><br><span class="line">		<span class="type">String</span> <span class="variable">password</span> <span class="operator">=</span> obtainPassword(request);   <span class="comment">// 获取密码</span></span><br><span class="line"></span><br><span class="line">		<span class="keyword">if</span> (username == <span class="literal">null</span>) &#123;</span><br><span class="line">			username = <span class="string">&quot;&quot;</span>;</span><br><span class="line">		&#125;</span><br><span class="line"></span><br><span class="line">		<span class="keyword">if</span> (password == <span class="literal">null</span>) &#123;</span><br><span class="line">			password = <span class="string">&quot;&quot;</span>;</span><br><span class="line">		&#125;</span><br><span class="line"></span><br><span class="line">		username = username.trim();</span><br><span class="line">		<span class="comment">// 2. 生成UsernamePasswordAuthenticationToken（Authentication的实现类）对象,跳到下个分割线处</span></span><br><span class="line">		<span class="type">UsernamePasswordAuthenticationToken</span> <span class="variable">authRequest</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">UsernamePasswordAuthenticationToken</span>(</span><br><span class="line">				username, password);</span><br><span class="line"></span><br><span class="line">		setDetails(request, authRequest);</span><br><span class="line"></span><br><span class="line">    	<span class="comment">// 4. this.getAuthenticationManager() 获取AuthenticationManager的实现类，即ProviderManager，跳到下个分割线处</span></span><br><span class="line">       <span class="comment">//  15.获取序号14的Authentication对象，返回上个分割线</span></span><br><span class="line">		<span class="keyword">return</span> <span class="built_in">this</span>.getAuthenticationManager().authenticate(authRequest);</span><br><span class="line">	&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>本段做了什么</strong>：未认证 Token 的构造器——<code>setAuthenticated(false)</code> 是「未认证」的关键标志。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="string">&quot;--------------UsernamePasswordAuthenticationToken构造方法------------------------------&quot;</span></span><br><span class="line"></span><br><span class="line">       <span class="comment">// 3. 因为刚登录所以是false，未认证状态, 回到上个分割线处</span></span><br><span class="line">	<span class="type">public</span> <span class="title function_">UsernamePasswordAuthenticationToken</span><span class="params">(Object principal, Object credentials)</span> &#123;</span><br><span class="line">		<span class="built_in">super</span>(<span class="literal">null</span>);</span><br><span class="line">		<span class="built_in">this</span>.principal = principal;</span><br><span class="line">		<span class="built_in">this</span>.credentials = credentials;</span><br><span class="line">		setAuthenticated(<span class="literal">false</span>);   </span><br><span class="line">	&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>本段做了什么</strong>：认证管理器——遍历 <code>AuthenticationProvider</code> 找到支持该 Token 的实现，委派认证，成功后擦除凭证。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br></pre></td><td class="code"><pre><span class="line"><span class="string">&quot;--------------------------------ProviderManager-----------------------------------&quot;</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">Authentication</span> <span class="title function_">authenticate</span><span class="params">(Authentication authentication)</span></span><br><span class="line">			<span class="keyword">throws</span> AuthenticationException &#123;</span><br><span class="line">		...省略部分</span><br><span class="line"></span><br><span class="line">            <span class="comment">// 5. 选择哪种认证方式</span></span><br><span class="line">		<span class="keyword">for</span> (AuthenticationProvider provider : getProviders()) &#123;</span><br><span class="line">			<span class="keyword">if</span> (!provider.supports(toTest)) &#123;   <span class="comment">// 判断该认证用哪种AuthenticationProvider的实现类实现</span></span><br><span class="line">				<span class="keyword">continue</span>;</span><br><span class="line">			&#125;</span><br><span class="line"></span><br><span class="line">			<span class="keyword">if</span> (debug) &#123;</span><br><span class="line">				logger.debug(<span class="string">&quot;Authentication attempt using &quot;</span></span><br><span class="line">						+ provider.getClass().getName());</span><br><span class="line">			&#125;</span><br><span class="line"></span><br><span class="line">			<span class="keyword">try</span> &#123;</span><br><span class="line">                <span class="comment">// 6. 找到相应认证方式的实现类后，即AbstractUserDetailsAuthenticationProvider调用方法，跳到下个分割线处</span></span><br><span class="line">				result = provider.authenticate(authentication);</span><br><span class="line"></span><br><span class="line">				<span class="keyword">if</span> (result != <span class="literal">null</span>) &#123;</span><br><span class="line">                    <span class="comment">// 13.把序号12的UserDetails对象，赋值到result(Authentication)对象</span></span><br><span class="line">					copyDetails(authentication, result);</span><br><span class="line">					<span class="keyword">break</span>;</span><br><span class="line">				&#125;</span><br><span class="line">			&#125;</span><br><span class="line">			<span class="keyword">catch</span> (AccountStatusException e) ...异常处理省略</span><br><span class="line"></span><br><span class="line"></span><br><span class="line"></span><br><span class="line">		<span class="keyword">if</span> (result != <span class="literal">null</span>) &#123;</span><br><span class="line">			<span class="keyword">if</span> (eraseCredentialsAfterAuthentication</span><br><span class="line">					&amp;&amp; (result <span class="keyword">instanceof</span> CredentialsContainer)) &#123;</span><br><span class="line">				<span class="comment">// Authentication is complete. Remove credentials and other secret data</span></span><br><span class="line">				<span class="comment">// from authentication</span></span><br><span class="line">				((CredentialsContainer) result).eraseCredentials();</span><br><span class="line">			&#125;</span><br><span class="line"></span><br><span class="line">			eventPublisher.publishAuthenticationSuccess(result);</span><br><span class="line">            <span class="comment">// 14. 序号13的result对象，到上个分割线</span></span><br><span class="line">			<span class="keyword">return</span> result;</span><br><span class="line">		&#125;</span><br><span class="line"></span><br><span class="line">		</span><br><span class="line">	&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>本段做了什么</strong>：认证 Provider 的抽象实现——加载 <code>UserDetails</code>、做前置&#x2F;附加&#x2F;后置校验，最终转成已认证 Token。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br></pre></td><td class="code"><pre><span class="line"><span class="string">&quot;--------------------AbstractUserDetailsAuthenticationProvider----------------------&quot;</span></span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">Authentication</span> <span class="title function_">authenticate</span><span class="params">(Authentication authentication)</span></span><br><span class="line">			<span class="keyword">throws</span> AuthenticationException &#123;</span><br><span class="line">		...省略部分</span><br><span class="line"></span><br><span class="line">		<span class="keyword">if</span> (user == <span class="literal">null</span>) &#123;</span><br><span class="line">			cacheWasUsed = <span class="literal">false</span>;</span><br><span class="line"></span><br><span class="line">			<span class="keyword">try</span> &#123;</span><br><span class="line">                <span class="comment">// 7. 通过DaoAuthenticationProvider(即AbstractUserDetailsAuthenticationProvider的实现类)来获取UserDetails对象，跳到下个分割线处</span></span><br><span class="line">				user = retrieveUser(username,</span><br><span class="line">						(UsernamePasswordAuthenticationToken) authentication);</span><br><span class="line">                <span class="comment">// 11. 获取序号10的UserDetails对象</span></span><br><span class="line">			&#125;</span><br><span class="line">			<span class="keyword">catch</span> (UsernameNotFoundException notFound) ... 异常处理省略</span><br><span class="line"></span><br><span class="line">			Assert.notNull(user,</span><br><span class="line">					<span class="string">&quot;retrieveUser returned null - a violation of the interface contract&quot;</span>);</span><br><span class="line">		&#125;</span><br><span class="line"></span><br><span class="line">    	<span class="comment">// xxx.check(user) 用于验证用户信息是否合理,跟UserDetails构造方法有关，里面有一个为false，则报错不通过</span></span><br><span class="line">    	<span class="comment">// User user = new User(&quot;zhangsan&quot;,  /// 用户名</span></span><br><span class="line">        <span class="comment">//      password,  // 密码</span></span><br><span class="line">        <span class="comment">//        true,  // 账号是否启用</span></span><br><span class="line">        <span class="comment">//        true,   // 账号是否未过期</span></span><br><span class="line">        <span class="comment">//        true,  // 凭证（密码）是否未过期</span></span><br><span class="line">        <span class="comment">//        true,  // 账号是否未锁定</span></span><br><span class="line">        <span class="comment">//        AuthorityUtils.commaSeparatedStringToAuthorityList(&quot;admin&quot;));</span></span><br><span class="line">		<span class="keyword">try</span> &#123;</span><br><span class="line">			preAuthenticationChecks.check(user);  </span><br><span class="line">			additionalAuthenticationChecks(user,</span><br><span class="line">					(UsernamePasswordAuthenticationToken) authentication);</span><br><span class="line">		&#125;</span><br><span class="line">		<span class="keyword">catch</span> (AuthenticationException exception) ...异常处理省略</span><br><span class="line"></span><br><span class="line">		postAuthenticationChecks.check(user);</span><br><span class="line"></span><br><span class="line">		<span class="keyword">if</span> (!cacheWasUsed) &#123;</span><br><span class="line">			<span class="built_in">this</span>.userCache.putUserInCache(user);</span><br><span class="line">		&#125;</span><br><span class="line"></span><br><span class="line">		<span class="type">Object</span> <span class="variable">principalToReturn</span> <span class="operator">=</span> user;</span><br><span class="line"></span><br><span class="line">		<span class="keyword">if</span> (forcePrincipalAsString) &#123;</span><br><span class="line">			principalToReturn = user.getUsername();</span><br><span class="line">		&#125;</span><br><span class="line">		<span class="comment">// 12. 返回序号11的UserDetails对象, 通过createSuccessAuthentication使其变成已认证状态</span></span><br><span class="line">		<span class="keyword">return</span> createSuccessAuthentication(principalToReturn, authentication, user);</span><br><span class="line">	&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>本段做了什么</strong>：<code>DaoAuthenticationProvider</code> 把加载用户信息的活儿委派给 <code>UserDetailsService</code>。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="string">&quot;------------------------------------DaoAuthenticationProvider--------------------------&quot;</span></span><br><span class="line">    </span><br><span class="line">    <span class="keyword">protected</span> <span class="keyword">final</span> <span class="type">UserDetails</span> <span class="title function_">retrieveUser</span><span class="params">(String username,</span></span><br><span class="line"><span class="params">			UsernamePasswordAuthenticationToken authentication)</span></span><br><span class="line">			<span class="keyword">throws</span> AuthenticationException &#123;</span><br><span class="line">		prepareTimingAttackProtection();</span><br><span class="line">		<span class="keyword">try</span> &#123;</span><br><span class="line">            <span class="comment">// 8. 通过自定义UserDetailsService的实现类来获取UserDetails对象---用户信息,跳到下个分割线</span></span><br><span class="line">			<span class="type">UserDetails</span> <span class="variable">loadedUser</span> <span class="operator">=</span> <span class="built_in">this</span>.getUserDetailsService().loadUserByUsername(username);</span><br><span class="line">			<span class="keyword">if</span> (loadedUser == <span class="literal">null</span>) &#123;</span><br><span class="line">				<span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">InternalAuthenticationServiceException</span>(</span><br><span class="line">						<span class="string">&quot;UserDetailsService returned null, which is an interface contract violation&quot;</span>);</span><br><span class="line">			&#125;</span><br><span class="line">            <span class="comment">// 10. 获取序号9的UserDetails对象，返回上个分割线</span></span><br><span class="line">			<span class="keyword">return</span> loadedUser;</span><br><span class="line">		&#125;</span><br><span class="line">		<span class="keyword">catch</span> (UsernameNotFoundException ex) ...异常处理省略</span><br><span class="line">	&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>本段做了什么</strong>：自定义的 <code>UserDetailsService</code> 实现类——真正去取用户信息（这里用虚拟账号演示）。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="string">&quot;----------------------CustomUserDetailsService-----------------------------------&quot;</span></span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">UserDetails</span> <span class="title function_">loadUserByUsername</span><span class="params">(String username)</span> <span class="keyword">throws</span> UsernameNotFoundException &#123;</span><br><span class="line">    <span class="comment">// 9、获取用户信息，不连接数据库（虚拟账号），获取成功跳到上个分割线</span></span><br><span class="line">        log.info(<span class="string">&quot;【CustomUserDetailsService】根据用户名获取用户信息, username = &#123;&#125;&quot;</span>, username);</span><br><span class="line">        <span class="type">String</span> <span class="variable">password</span> <span class="operator">=</span> passwordEncoder.encode(<span class="string">&quot;123&quot;</span>);</span><br><span class="line">        <span class="type">User</span> <span class="variable">user</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">User</span>(<span class="string">&quot;zhangsan&quot;</span>,  <span class="comment">/// 用户名</span></span><br><span class="line">                password,  <span class="comment">// 密码</span></span><br><span class="line">                <span class="literal">true</span>,  <span class="comment">// 账号是否启用</span></span><br><span class="line">                <span class="literal">true</span>,   <span class="comment">// 账号是否未过期</span></span><br><span class="line">                <span class="literal">true</span>,  <span class="comment">// 凭证（密码）是否未过期</span></span><br><span class="line">                <span class="literal">true</span>,  <span class="comment">// 账号是否未锁定</span></span><br><span class="line">                AuthorityUtils.commaSeparatedStringToAuthorityList(<span class="string">&quot;admin&quot;</span>));</span><br><span class="line">        log.info(<span class="string">&quot;【CustomUserDetailsService】 password = &#123;&#125;&quot;</span>, password);</span><br><span class="line">        log.info(<span class="string">&quot;【CustomUserDetailsService】获取User对象，user = &#123;&#125;&quot;</span>, user);</span><br><span class="line">        <span class="keyword">return</span> user;</span><br><span class="line">    &#125;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>实战提醒</strong>：示例中 <code>passwordEncoder.encode(&quot;123&quot;)</code> 仅为演示。真实项目应把 <code>BCryptPasswordEncoder</code> 注册为 Bean，在初始化用户时就存好 BCrypt 哈希，<code>loadUserByUsername</code> 直接返回已编码的密码，不要每次加载都重新 <code>encode</code>。<code>User</code> 构造器的四个 boolean 依次是 enabled &#x2F; accountNonExpired &#x2F; credentialsNonExpired &#x2F; accountNonLocked，任一为 <code>false</code> 都会在 <code>pre/postAuthenticationChecks</code> 阶段被拒绝。</p>
+</blockquote>
+<h2 id="三、常见误区澄清"><a href="#三、常见误区澄清" class="headerlink" title="三、常见误区澄清"></a>三、常见误区澄清</h2><table>
+<thead>
+<tr>
+<th>误区</th>
+<th>澄清</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>「<code>ProviderManager</code> 是 <code>AuthenticationManager</code> 的子类」</td>
+<td><code>AuthenticationManager</code> 是<strong>接口</strong>，<code>ProviderManager</code> 是它的<strong>实现类</strong>；<code>UsernamePasswordAuthenticationToken</code> 同理是 <code>Authentication</code> 的实现类。接口不存在「子类」。</td>
+</tr>
+<tr>
+<td>「<code>UserDetailsService</code> 的子类」</td>
+<td><code>UserDetailsService</code> 是接口，自定义的 <code>CustomUserDetailsService</code> 是实现类。</td>
+</tr>
+<tr>
+<td>「照抄 <code>WebSecurityConfigurerAdapter.configure(HttpSecurity)</code> 配置」</td>
+<td>这是 <strong>5.x 写法</strong>：5.7 起被弃用、6.0（Boot 3）移除，改用 <code>SecurityFilterChain</code> Bean + lambda DSL。</td>
+</tr>
+<tr>
+<td>「四色图里的 Filter 名称在 6.x 仍一样」</td>
+<td>6.x 中 <code>FilterSecurityInterceptor</code> 由 <code>AuthorizationFilter</code> 取代，<code>SecurityContextPersistenceFilter</code> 的职责由 <code>SecurityContextHolderFilter</code> 承担（<strong>具体替换时点待核实</strong>）。</td>
+</tr>
+<tr>
+<td>「认证成功 &#x3D; 一定能访问资源」</td>
+<td>认证只回答「你是谁」，写 <code>SecurityContext</code> 后还要经过橘色授权 Filter 的回答「你能访问什么」，两者是两道关。</td>
+</tr>
+</tbody></table>
+<p><strong>Spring Security 5.x → 6.x&#x2F;7.x 迁移对照（截至 2026-11，具体移除时点待核实）</strong></p>
+<table>
+<thead>
+<tr>
+<th>5.x 写法 &#x2F; 组件</th>
+<th>6.x &#x2F; 7.x 替代</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>WebSecurityConfigurerAdapter</code> + <code>configure(HttpSecurity http)</code></td>
+<td>声明 <code>SecurityFilterChain</code> Bean，用 lambda DSL：<code>http.authorizeHttpRequests(...).formLogin(...)</code></td>
+</tr>
+<tr>
+<td><code>FilterSecurityInterceptor</code></td>
+<td><code>AuthorizationFilter</code></td>
+</tr>
+<tr>
+<td><code>SecurityContextPersistenceFilter</code></td>
+<td><code>SecurityContextHolderFilter</code>（职责调整）</td>
+</tr>
+<tr>
+<td><code>antMatchers()</code> &#x2F; <code>mvcMatchers()</code></td>
+<td><code>requestMatchers()</code></td>
+</tr>
+</tbody></table>
+<h2 id="四、小结"><a href="#四、小结" class="headerlink" title="四、小结"></a>四、小结</h2><ol>
+<li>一次表单登录的主干是：<strong>认证 Filter 造未认证 Token → <code>ProviderManager</code> 委派 → <code>UserDetailsService</code> 加载用户 → 成功写 <code>SecurityContext</code> → 授权 Filter 放行</strong>，18 步源码只是这条主干的展开。</li>
+<li>四色 Filter 里，黄&#x2F;绿属<strong>认证</strong>、橘色属<strong>授权</strong>、深蓝负责<strong>异常翻译</strong>；先分清职责再看源码，调用链不会乱。</li>
+<li><code>AuthenticationManager</code>、<code>AuthenticationProvider</code>、<code>UserDetailsService</code> 都是<strong>接口</strong>，<code>ProviderManager</code>、<code>AbstractUserDetailsAuthenticationProvider</code>、自定义 Service 是<strong>实现类</strong>——「接口无子类」这个说法要记牢。</li>
+<li>源码基于 <strong>5.x</strong>，截至 2026-11 主线是 <strong>6.x&#x2F;7.x</strong>：配置改用 <code>SecurityFilterChain</code> + lambda DSL，<code>FilterSecurityInterceptor</code> 换成 <code>AuthorizationFilter</code>，具体移除时点<strong>待核实</strong>，升级时不要照抄旧配置。</li>
+<li>读源码最有效的方式是<strong>按序号 1-18 打断点跟一遍</strong>，配合上面的时序图，比泛读 200 行代码效率高得多。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/security/" rel="tag"># security</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/05/13/MySQL%E4%BA%8B%E5%8A%A1/" rel="prev" title="事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透">
+                  <i class="fa fa-angle-left"></i> 事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/06/10/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3Redi--Redis%E5%9F%BA%E6%9C%AC%E4%BB%8B%E7%BB%8D/" rel="next" title="Redis 凭什么做缓存首选？五种数据结构 + keys&#x2F;scan 避坑全解">
+                  Redis 凭什么做缓存首选？五种数据结构 + keys/scan 避坑全解 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌限流阈值配多少，很多系统拍脑袋写 500，平时形同虚设，大促又误杀正常流量。阈值要从压测拐点取；分布式环境下，每个请求都打一次 Redis 又太贵。这篇讲两件事：阈值怎么定（压测拐点的 70%～80%、QPS 限流与并发限制两层、按优先级分配配额），以及令牌怎么领（本地 + Redis 批量领取，误差上限是批大小 ×">
+<meta property="og:type" content="article">
+<meta property="og:title" content="限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A4%E7%89%8C/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌限流阈值配多少，很多系统拍脑袋写 500，平时形同虚设，大促又误杀正常流量。阈值要从压测拐点取；分布式环境下，每个请求都打一次 Redis 又太贵。这篇讲两件事：阈值怎么定（压测拐点的 70%～80%、QPS 限流与并发限制两层、按优先级分配配额），以及令牌怎么领（本地 + Redis 批量领取，误差上限是批大小 ×">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Redis">
+<meta property="article:tag" content="Sentinel">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="限流">
+<meta property="article:tag" content="令牌桶">
+<meta property="article:tag" content="压测">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A4%E7%89%8C/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A4%E7%89%8C/","path":"2026/11/24/系统设计-限流阈值与令牌/","title":"限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E5%AE%9A%E5%A4%9A%E5%B0%91%EF%BC%9F%E5%8E%8B%E6%B5%8B%E6%8B%90%E7%82%B9%E7%9A%84-70-%E5%88%B0-80-%E5%8A%A0%E6%9C%AC%E5%9C%B0%E4%B8%8E-Redis-%E6%89%B9%E9%87%8F%E9%A2%86%E4%BB%A4%E7%89%8C"><span class="nav-number">1.</span> <span class="nav-text">限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E9%97%AE%E6%B8%85%E5%9B%9B%E4%BB%B6%E4%BA%8B"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先问清四件事</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%BA%94%E7%A7%8D%E9%99%90%E6%B5%81%E7%AE%97%E6%B3%95%E5%AF%B9%E6%AF%94"><span class="nav-number">1.2.</span> <span class="nav-text">二、五种限流算法对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E9%98%88%E5%80%BC%E6%80%8E%E4%B9%88%E5%AE%9A%EF%BC%9A%E4%BB%8E%E5%8E%8B%E6%B5%8B%E6%8B%90%E7%82%B9%E5%8F%96"><span class="nav-number">1.3.</span> <span class="nav-text">三、阈值怎么定：从压测拐点取</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%88%86%E5%B8%83%E5%BC%8F%E5%AE%9E%E7%8E%B0%EF%BC%9A%E5%9B%9B%E7%A7%8D%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94"><span class="nav-number">1.4.</span> <span class="nav-text">四、分布式实现：四种方案对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%A0%B8%E5%BF%83%E5%AE%9E%E7%8E%B0%EF%BC%88a%EF%BC%89%EF%BC%9ARedis-%E4%BB%A4%E7%89%8C%E6%A1%B6%E4%B8%8E%E6%89%B9%E9%87%8F%E9%A2%86%E5%8F%96"><span class="nav-number">1.5.</span> <span class="nav-text">五、核心实现（a）：Redis 令牌桶与批量领取</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E6%A0%B8%E5%BF%83%E5%AE%9E%E7%8E%B0%EF%BC%88b%EF%BC%89%EF%BC%9ASentinel-%E4%B8%8E%E8%BF%87%E8%BD%BD%E5%9B%9E%E5%A4%8D"><span class="nav-number">1.6.</span> <span class="nav-text">六、核心实现（b）：Sentinel 与过载回复</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E8%BF%BD%E9%97%AE%E9%93%BE%EF%BC%9A%E5%9B%9B%E4%B8%AA%E9%AB%98%E9%A2%91%E9%97%AE%E9%A2%98"><span class="nav-number">1.7.</span> <span class="nav-text">七、追问链：四个高频问题</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%8C%E4%BB%A5%E5%8F%8A%E8%BE%B9%E7%95%8C"><span class="nav-number">1.8.</span> <span class="nav-text">八、没测到的，以及边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%87%A0%E4%B8%AA%E5%AE%B9%E6%98%93%E9%85%8D%E9%94%99%E7%9A%84%E5%9C%B0%E6%96%B9"><span class="nav-number">1.9.</span> <span class="nav-text">几个容易配错的地方</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%90%BD%E5%9C%B0%E6%B8%85%E5%8D%95"><span class="nav-number">1.10.</span> <span class="nav-text">落地清单</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A4%E7%89%8C/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="限流阈值定多少？压测拐点的-70-到-80-加本地与-Redis-批量领令牌"><a href="#限流阈值定多少？压测拐点的-70-到-80-加本地与-Redis-批量领令牌" class="headerlink" title="限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌"></a>限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌</h1><p>限流阈值配多少，很多系统拍脑袋写 500，平时形同虚设，大促又误杀正常流量。阈值要从压测拐点取；分布式环境下，每个请求都打一次 Redis 又太贵。这篇讲两件事：<strong>阈值怎么定</strong>（压测拐点的 70%～80%、QPS 限流与并发限制两层、按优先级分配配额），以及<strong>令牌怎么领</strong>（本地 + Redis 批量领取，误差上限是批大小 × 实例数）。</p>
+<span id="more"></span>
+
+<h2 id="一、场景与约束：先问清四件事"><a href="#一、场景与约束：先问清四件事" class="headerlink" title="一、场景与约束：先问清四件事"></a>一、场景与约束：先问清四件事</h2><p>限流方案选型之前，先问清四件事，答案不同结论完全不同：</p>
+<ul>
+<li><strong>限的是什么</strong>：QPS（请求速率）还是并发数（同时处理的请求数）？两者在”请求变慢”时表现不同；</li>
+<li><strong>限流的维度</strong>：全局、按接口、按用户、按租户 &#x2F; 客户、按 IP；</li>
+<li><strong>精度要求</strong>：严格不超过，还是允许 5%～10% 误差？严格意味着每次请求都要访问集中存储，成本高；</li>
+<li><strong>被拒之后怎么办</strong>：排队、降级，还是直接 429？</li>
+</ul>
+<p>第一件事最容易被忽略。<strong>QPS 限流在下游变慢时依然放进同样多的请求，积压越来越多；并发限制会自动收紧</strong>——请求变慢 → 并发占满 → 拒绝新请求。所以生产系统通常两层都要：QPS 限流管入口速率，并发限制管”请求变慢时”的自我保护。</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;下游 RT 从 10ms 劣化到 500ms&quot;] --&gt; B&#123;&quot;限流策略&quot;&#125;
+  B --&gt;|&quot;只做 QPS 限流&quot;| C[&quot;依旧放行相同 QPS&lt;br/&gt;在途请求堆积&lt;br/&gt;线程与连接池耗尽&quot;]
+  B --&gt;|&quot;加并发限制&quot;| D[&quot;在途请求占满并发额度&lt;br/&gt;自动收紧 拒绝新请求&quot;]
+  C --&gt; E[&quot;雪崩风险&quot;]
+  D --&gt; F[&quot;保护住自身与下游&quot;]
+  classDef bad fill:#ffebee,stroke:#c62828,color:#b71c1c;
+  classDef good fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  class C,E bad;
+  class D,F good;</code></pre>
+
+<h2 id="二、五种限流算法对比"><a href="#二、五种限流算法对比" class="headerlink" title="二、五种限流算法对比"></a>二、五种限流算法对比</h2><table>
+<thead>
+<tr>
+<th>算法</th>
+<th>特点</th>
+<th>适用</th>
+<th>注意</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>固定窗口计数</td>
+<td>实现最简单（一个计数器 + 过期）</td>
+<td>粗粒度保护</td>
+<td><strong>窗口边界突刺</strong>：相邻两个窗口交界处最多放进 2 倍的量</td>
+</tr>
+<tr>
+<td>滑动窗口（日志 &#x2F; 计数）</td>
+<td>精确，日志法内存随请求数增长；分桶计数折中</td>
+<td>要求精确的业务限额</td>
+<td>内存 &#x2F; CPU 开销大</td>
+</tr>
+<tr>
+<td>漏桶</td>
+<td>输出速率恒定、<strong>平滑</strong>，不允许突发</td>
+<td>保护只能匀速处理的下游</td>
+<td>突发流量会排队或被拒</td>
+</tr>
+<tr>
+<td><strong>令牌桶</strong></td>
+<td>允许<strong>有限突发</strong>（桶容量），长期平均速率受控</td>
+<td>大多数接口限流（推荐）</td>
+<td>桶容量 &#x3D; 允许的最大突发</td>
+</tr>
+<tr>
+<td>并发限制（信号量 &#x2F; 自适应）</td>
+<td>直接限制在途请求数，随下游延迟自动收紧</td>
+<td>保护慢下游、数据库</td>
+<td>阈值不好定，可用自适应算法</td>
+</tr>
+</tbody></table>
+<p>按需求选：允许突发用令牌桶；要把输出压成匀速（保护只能匀速处理的下游）用漏桶；保护慢下游用并发限制。固定窗口只适合粗粒度保护，它的边界突刺是结构性的，参数调不掉。</p>
+<h2 id="三、阈值怎么定：从压测拐点取"><a href="#三、阈值怎么定：从压测拐点取" class="headerlink" title="三、阈值怎么定：从压测拐点取"></a>三、阈值怎么定：从压测拐点取</h2><ol>
+<li><strong>压出系统吞吐拐点</strong>：池大小 &#x2F; 线程数 &#x2F; 并发的曲线，找到吞吐不再增长、RT 开始陡升的那个点；限流阈值设在拐点的 **70%～80%**【经验值】；</li>
+<li><strong>QPS 限流 + 并发限制两层</strong>：入口速率与在途数量各管一段；</li>
+<li><strong>按优先级分配配额</strong>：核心接口（下单、支付）预留配额，非核心接口先被限；</li>
+<li><strong>动态调整</strong>：阈值放配置中心，大促调大、故障调小；更进一步用自适应算法（Sentinel 系统规则 &#x2F; BBR 思路、Netflix concurrency-limits 的梯度算法）根据 RT 和并发自动调【经验值】。</li>
+</ol>
+<p><strong>上线先观察模式</strong>：只记录、不拒绝，对照真实流量调阈值后再打开。阈值太松等于没限，太紧误杀正常流量，观察模式是唯一稳妥的过渡。</p>
+<pre><code class="highlight mermaid">flowchart LR
+  A[&quot;压测&lt;br/&gt;线程数与并发梯度&quot;] --&gt; B[&quot;找吞吐拐点&lt;br/&gt;RT 陡升 吞吐不再涨&quot;]
+  B --&gt; C[&quot;阈值设为拐点的 70 到 80 百分比&lt;br/&gt;经验值&quot;]
+  C --&gt; D[&quot;配置中心托管&lt;br/&gt;大促调大 故障调小&quot;]
+  D --&gt; E[&quot;观察模式上线&lt;br/&gt;只记录不拒绝&quot;]
+  E --&gt; F&#123;&quot;对照真实流量&quot;&#125;
+  F --&gt;|&quot;阈值合适&quot;| G[&quot;打开拒绝&quot;]
+  F --&gt;|&quot;偏松或偏紧&quot;| C
+  G --&gt; H[&quot;自适应算法&lt;br/&gt;按 RT 与并发动态调整&quot;]
+  classDef flow fill:#e3f2fd,stroke:#1565c0,color:#0d47a1;
+  classDef guard fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class A,B,C,D flow;
+  class E,F guard;</code></pre>
+
+<h2 id="四、分布式实现：四种方案对比"><a href="#四、分布式实现：四种方案对比" class="headerlink" title="四、分布式实现：四种方案对比"></a>四、分布式实现：四种方案对比</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>优缺点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>单机本地限流</td>
+<td>每个实例各自令牌桶，阈值 &#x3D; 总额度 ÷ 实例数</td>
+<td>零网络开销；实例数变化、流量不均时有误差</td>
+</tr>
+<tr>
+<td><strong>Redis 集中限流</strong></td>
+<td>Lua 脚本实现令牌桶 &#x2F; 滑动窗口，所有实例共享</td>
+<td>精确；每请求多一次 Redis 往返（约 1 ms 量级【经验值】）；Redis 成为依赖</td>
+</tr>
+<tr>
+<td><strong>本地 + 集中混合（推荐）</strong></td>
+<td>实例每次从 Redis 批量领一批令牌（如 100 个）到本地，用完再领</td>
+<td>兼顾精度与性能，误差上限 &#x3D; 批大小 × 实例数</td>
+</tr>
+<tr>
+<td>网关层限流</td>
+<td>在 API 网关统一做（Sentinel Gateway &#x2F; Nginx &#x2F; Kong &#x2F; APISIX 插件）</td>
+<td>统一入口，业务无感；粒度较粗</td>
+</tr>
+</tbody></table>
+<p>单机本地限流的误差来自”实例数动态变化”和”流量不均”；集中式精确但每请求一次 Redis 往返。推荐混合方案：<strong>绝大多数请求用本地令牌，本地空了才去 Redis 领一批</strong>。</p>
+<h2 id="五、核心实现（a）：Redis-令牌桶与批量领取"><a href="#五、核心实现（a）：Redis-令牌桶与批量领取" class="headerlink" title="五、核心实现（a）：Redis 令牌桶与批量领取"></a>五、核心实现（a）：Redis 令牌桶与批量领取</h2><p>直接用已实测的 Lua 令牌桶脚本（15 号 Q36：速率 5 个 &#x2F; 秒、容量 3 的行为已验证【实测，15 号】）。这里只补三点差异和注意事项：</p>
+<ol>
+<li><strong>当前时间在脚本里用 <code>redis.call(&#39;TIME&#39;)</code> 取</strong>，避免各实例时钟不一致。版本要求【已核查：Redis 官方文档】：Redis 5 起脚本<strong>效果复制</strong>是默认模式，允许先调用 <code>TIME</code> 再写；3.2～4.x 要先在脚本里调用 <code>redis.replicate_commands()</code> 切换到效果复制，否则逐字复制下 <code>TIME</code> 是非确定性命令、不能写在写操作之前；更早版本不行；Redis 7.0 起逐字复制被移除，<code>redis.replicate_commands()</code> 已弃用但调用仍成功。以所用版本为准；</li>
+<li>写多个字段用 <code>HSET key f1 v1 f2 v2</code>（多字段 <code>HSET</code> 需要 <strong>Redis 4.0 及以上</strong>，<code>HMSET</code> 自 4.0 起被标为弃用）【已核查：Redis 官方文档】；</li>
+<li><strong>Redis Cluster 下一次脚本只能操作同一个槽的 key</strong>。多个维度（用户 + 接口）要么用同一个哈希标签让它们同槽（<code>bucket:&#123;userId&#125;:api</code>、<code>bucket:&#123;userId&#125;:global</code>），要么分开调用。<strong>分开调用会失去原子性</strong>：前一个维度扣了令牌、后一个维度拒绝，令牌就白扣了。把最严的维度放最后检查能保护最稀缺的额度，但被拒的请求仍会白耗前面各维度的令牌；更稳的做法是后一个维度拒绝时<strong>幂等退还</strong>前面扣的令牌，或者用同槽哈希标签放进一个脚本原子完成，或者接受这个误差。</li>
+</ol>
+<p>批量领取要改一处 Lua：<strong>返回 <code>n = math.min(math.floor(tokens), req)</code> 并扣掉 n 个</strong>（可以是 0～req），且桶容量要 ≥ B。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">BatchedLimiter</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">AtomicLong</span> <span class="variable">local</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">AtomicLong</span>();          <span class="comment">// 本地剩余令牌</span></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">volatile</span> <span class="type">long</span> emptyUntilNanos;                      <span class="comment">// Redis 返回 0 后的冷却期</span></span><br><span class="line"></span><br><span class="line">    <span class="type">boolean</span> <span class="title function_">tryAcquire</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">if</span> (takeLocal()) <span class="keyword">return</span> <span class="literal">true</span>;                           <span class="comment">// 先用本地的，不访问 Redis</span></span><br><span class="line">        <span class="keyword">if</span> (System.nanoTime() &lt; emptyUntilNanos) <span class="keyword">return</span> <span class="literal">false</span>;  <span class="comment">// 冷却期内直接拒绝，避免售空时所有请求串行打 Redis</span></span><br><span class="line">        <span class="keyword">synchronized</span> (<span class="built_in">this</span>) &#123;                                   <span class="comment">// 同一时刻只有一个线程去领，避免并发各领一批</span></span><br><span class="line">            <span class="keyword">if</span> (takeLocal()) <span class="keyword">return</span> <span class="literal">true</span>;                        <span class="comment">// 双重检查：别的线程可能刚领过</span></span><br><span class="line">            <span class="type">long</span> <span class="variable">got</span> <span class="operator">=</span> redisTokenBucket.acquire(<span class="string">&quot;api:createOrder&quot;</span>, BATCH); <span class="comment">// Lua 返回 0～BATCH</span></span><br><span class="line">            <span class="keyword">if</span> (got &lt;= <span class="number">0</span>) &#123;                                      <span class="comment">// 10 ms 冷却</span></span><br><span class="line">                emptyUntilNanos = System.nanoTime() + <span class="number">10_000_000L</span>;</span><br><span class="line">                <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">            &#125;</span><br><span class="line">            local.addAndGet(got - <span class="number">1</span>);                            <span class="comment">// 本次 consumes 1 个</span></span><br><span class="line">            <span class="keyword">return</span> <span class="literal">true</span>;</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> <span class="type">boolean</span> <span class="title function_">takeLocal</span><span class="params">()</span> &#123;                               <span class="comment">// CAS 循环，不减到负数，不覆盖别的线程刚补进来的令牌</span></span><br><span class="line">        <span class="type">long</span> v;</span><br><span class="line">        <span class="keyword">while</span> ((v = local.get()) &gt; <span class="number">0</span>) &#123;</span><br><span class="line">            <span class="keyword">if</span> (local.compareAndSet(v, v - <span class="number">1</span>)) <span class="keyword">return</span> <span class="literal">true</span>;</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;请求进入&quot;] --&gt; B&#123;&quot;本地令牌大于 0?&quot;&#125;
+  B --&gt;|&quot;是&quot;| C[&quot;CAS 扣本地令牌&lt;br/&gt;放行&quot;]
+  B --&gt;|&quot;否&quot;| D&#123;&quot;处于 10ms 冷却期?&quot;&#125;
+  D --&gt;|&quot;是&quot;| E[&quot;直接拒绝&lt;br/&gt;不打 Redis&quot;]
+  D --&gt;|&quot;否&quot;| F[&quot;synchronized 串行领取&lt;br/&gt;双重检查本地&quot;]
+  F --&gt; G[&quot;Lua 批量领令牌&lt;br/&gt;返回 0 到 BATCH&quot;]
+  G --&gt; H&#123;&quot;领到数量大于 0?&quot;&#125;
+  H --&gt;|&quot;是&quot;| I[&quot;本地补充 got 减 1&lt;br/&gt;放行&quot;]
+  H --&gt;|&quot;否，桶已售空&quot;| J[&quot;设 10ms 冷却&lt;br/&gt;拒绝&quot;]
+  classDef ok fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef no fill:#ffebee,stroke:#c62828,color:#b71c1c;
+  class C,I ok;
+  class E,J no;</code></pre>
+
+<p><strong>批大小怎么定</strong>：N 个实例各自囤着最多 B 个令牌，瞬时误差最多 <code>N × B</code>。要让误差不超过每秒额度 Q 的 e（例如 5%），<strong>B ≈ e × Q ÷ N</strong>。例：Q &#x3D; 5 万、N &#x3D; 50、e &#x3D; 5% → B ≈ 50；如果照”每秒额度的 1%～5%”拍一个 B &#x3D; 500、N &#x3D; 100，则 <code>N × B = 5 万</code>，误差等于 <strong>100% 的额度</strong>【推算】——这是最常见的配置事故。</p>
+<h2 id="六、核心实现（b）：Sentinel-与过载回复"><a href="#六、核心实现（b）：Sentinel-与过载回复" class="headerlink" title="六、核心实现（b）：Sentinel 与过载回复"></a>六、核心实现（b）：Sentinel 与过载回复</h2><p><strong>Sentinel（应用层）</strong>：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">FlowRule</span> <span class="variable">r</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">FlowRule</span>(<span class="string">&quot;createOrder&quot;</span>);</span><br><span class="line">r.setGrade(RuleConstant.FLOW_GRADE_QPS);</span><br><span class="line">r.setCount(<span class="number">500</span>);                                                     <span class="comment">// 本实例每秒 500</span></span><br><span class="line">r.setControlBehavior(RuleConstant.CONTROL_BEHAVIOR_RATE_LIMITER);     <span class="comment">// 匀速排队（漏桶）</span></span><br><span class="line">r.setMaxQueueingTimeMs(<span class="number">200</span>);                                         <span class="comment">// 最多排队 200 ms</span></span><br><span class="line">FlowRuleManager.loadRules(List.of(r));</span><br><span class="line"><span class="keyword">try</span> (<span class="type">Entry</span> <span class="variable">e</span> <span class="operator">=</span> SphU.entry(<span class="string">&quot;createOrder&quot;</span>)) &#123;</span><br><span class="line">    <span class="comment">/* 业务 */</span></span><br><span class="line">&#125; <span class="keyword">catch</span> (BlockException ex) &#123;</span><br><span class="line">    <span class="keyword">return</span> Result.fail(<span class="number">429</span>, <span class="string">&quot;系统繁忙，请稍后重试&quot;</span>);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>注意：<strong>匀速排队模式暂不支持 QPS &gt; 1000 的场景</strong>（官方文档注明，源码为 <code>RateLimiterController</code>）【已核查：Sentinel 官方文档 &#x2F; 源码】。而且间隔按毫秒取整：<code>count=800</code> 时间隔 <code>round(1.25)=1 ms</code>，实际约放行 1000 QPS，比配置多 25%【推算：按 1.8.x 实现，以所用版本源码为准】。QPS 更高时用默认的”直接拒绝”（<code>CONTROL_BEHAVIOR_DEFAULT</code>）。冷启动用 <code>CONTROL_BEHAVIOR_WARM_UP</code> 配 <code>setWarmUpPeriodSec(10)</code>——从 <code>count ÷ coldFactor</code>（默认 3）起步，预热期内逐步升到 <code>count</code>，让刚启动 &#x2F; 刚扩容的实例逐步放量。并发限制用 <code>FLOW_GRADE_THREAD</code>。</p>
+<p><strong>过载时怎么回复，客户端怎么退避</strong>：</p>
+<ul>
+<li>服务端返回 <strong>HTTP 429</strong>（或 503）并带 <code>Retry-After</code> 头；响应要<strong>便宜</strong>（不查库、不查缓存），否则拒绝本身就在消耗资源；</li>
+<li>客户端<strong>指数退避 + 随机抖动</strong>：<code>delay = min(cap, base × 2^n × random(0.5, 1.5))</code>，或者 full jitter：<code>random(0, min(cap, base × 2^n))</code>；同时限制最大重试次数——**否则几万个客户端同时重试会形成”重试风暴”**。</li>
+</ul>
+<h2 id="七、追问链：四个高频问题"><a href="#七、追问链：四个高频问题" class="headerlink" title="七、追问链：四个高频问题"></a>七、追问链：四个高频问题</h2><ul>
+<li><strong>“令牌桶和漏桶怎么选？”</strong> 允许突发用令牌桶；要把输出压成匀速（保护只能匀速处理的下游）用漏桶。</li>
+<li><strong>“Redis 挂了限流怎么办？”</strong> 降级策略提前定：<strong>fail-open</strong>（放行，保业务但失去保护）还是 <strong>fail-close</strong>（拒绝，保下游但伤业务）；通常降级为<strong>本地限流</strong>兜底，阈值取总额度 ÷ 实例数。</li>
+<li><strong>“一个用户用多个设备 &#x2F; 多个 IP 绕过限流？”</strong> 维度用登录态（用户 ID）而不只是 IP；匿名接口加设备指纹和验证码。</li>
+<li><strong>“限流和熔断区别？”</strong> 限流保护<strong>自己</strong>不被调用方压垮；熔断保护<strong>自己</strong>不被故障下游拖垮。</li>
+</ul>
+<h2 id="八、没测到的，以及边界"><a href="#八、没测到的，以及边界" class="headerlink" title="八、没测到的，以及边界"></a>八、没测到的，以及边界</h2><ul>
+<li><strong>本篇没有运行限流压测</strong>。令牌桶速率 5 &#x2F; 秒、容量 3 是 15 号 Q36 的实测【实测，15 号】；批量领取代码、Sentinel 间隔取整、批大小公式都是思路 &#x2F;【推算】，需在目标版本核对，未外推为生产 SLA。</li>
+<li><strong>阈值太松等于没限，太紧误杀正常流量</strong>：上线先观察模式，对照真实流量调阈值后再打开。</li>
+<li><strong>热点 key 限流 key 本身成为热点</strong>：按用户限流的 key 按用户号分散，全局限流用本地 + 批量领取减少对单 key 的访问。</li>
+<li><strong>限流后用户体验</strong>：被拒接口要有明确前端文案和自动退避策略，而不是白屏。</li>
+<li><code>redis-cli</code> 相关时间参数、各版本 Lua 复制模式的细节以所用 Redis 版本官方文档为准。</li>
+</ul>
+<h2 id="几个容易配错的地方"><a href="#几个容易配错的地方" class="headerlink" title="几个容易配错的地方"></a>几个容易配错的地方</h2><ol>
+<li>**”固定窗口计数实现简单，够用了”**——窗口边界最多放进 2 倍的量，是结构性突刺；要精确用滑动窗口，要允许有限突发用令牌桶。</li>
+<li>**”阈值拍脑袋配 500 就行”**——必须从压测拐点出发，取拐点的 70%～80%【经验值】，并放配置中心动态调整。</li>
+<li>**”每个请求都打 Redis 最精确”**——精确但每请求多一次往返且 Redis 成为依赖；本地 + 批量领取的误差上限只是 <code>N × B</code>，通常可接受。</li>
+<li>**”批大小按每秒额度的 1%～5% 取就行”**——错，要看 <code>N × B</code> 的绝对误差；Q &#x3D; 5 万、N &#x3D; 50、e &#x3D; 5% 时 B ≈ 50 而不是 500【推算】。</li>
+<li>**”Lua 脚本里用客户端时间传参”**——多实例时钟漂移会让窗口边界不准；用 <code>redis.call(&#39;TIME&#39;)</code>，并注意 3.2～4.x 要先 <code>redis.replicate_commands()</code>【已核查：Redis 官方文档】。</li>
+<li>**”多字段写用 <code>HMSET</code>“**——自 Redis 4.0 起已弃用，改用多字段 <code>HSET</code>【已核查：Redis 官方文档】。</li>
+<li>**”多维度分开扣令牌没关系”**——分开调用失去原子性，后一个维度拒绝时前一个维度的令牌白扣；用同槽哈希标签放进一个脚本，或做幂等退还。</li>
+<li>**”Sentinel 匀速排队配 <code>count=800</code> 就是 800 QPS”**——按毫秒取整实际约 1000 QPS，多放行 25%【推算】，且该模式不支持 QPS &gt; 1000【已核查】。</li>
+<li>**”限流就是熔断”**——限流防调用方压垮自己，熔断防故障下游拖垮自己，保护对象不同。</li>
+</ol>
+<h2 id="落地清单"><a href="#落地清单" class="headerlink" title="落地清单"></a>落地清单</h2><ol>
+<li>先限清对象：QPS 限流在下游变慢时仍放同样多请求、积压越来越多；并发限制随 RT 变长自动收紧。生产系统两层都要：QPS 管入口速率，并发管自我保护。</li>
+<li>五种算法：固定窗口有 2 倍边界突刺，滑动窗口精确但费内存 &#x2F; CPU，漏桶匀速不允许突发，令牌桶允许有限突发（推荐），并发限制保护慢下游。</li>
+<li>阈值来自压测拐点的 **70%～80%**【经验值】，按优先级分配配额、放配置中心动态调整，上线先观察模式；自适应算法（Sentinel 系统规则 &#x2F; BBR 思路 &#x2F; Netflix concurrency-limits）按 RT 和并发自动调。</li>
+<li>分布式实现推荐<strong>本地 + Redis 批量领令牌</strong>：Lua 用 <code>TIME</code> 取服务器时间（注意 3.2～4.x 的效果复制开关）、多字段用 <code>HSET</code>、Cluster 下同槽或用幂等退还；批大小按 <code>B ≈ e × Q ÷ N</code> 算，瞬时误差最多 <code>N × B</code>。</li>
+<li>过载回便宜的 429 &#x2F; 503 + <code>Retry-After</code>，客户端指数退避加抖动并限制最大重试次数；Sentinel 匀速排队不支持 QPS &gt; 1000【已核查】；Redis 故障的 fail-open &#x2F; fail-close 要提前定，通常降级为本地限流。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Redis/" rel="tag"># Redis</a>
+              <a href="/tags/Sentinel/" rel="tag"># Sentinel</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E9%99%90%E6%B5%81/" rel="tag"># 限流</a>
+              <a href="/tags/%E4%BB%A4%E7%89%8C%E6%A1%B6/" rel="tag"># 令牌桶</a>
+              <a href="/tags/%E5%8E%8B%E6%B5%8B/" rel="tag"># 压测</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%AB%98%E5%90%9E%E5%90%90%E7%9B%91%E6%8E%A7%E8%81%9A%E5%90%88/" rel="prev" title="每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报">
+                  <i class="fa fa-angle-left"></i> 每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%BD%91%E7%BB%9C%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CLOSE_WAIT%E4%B8%8Efd%E8%80%97%E5%B0%BD/" rel="next" title="CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链">
+                  CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

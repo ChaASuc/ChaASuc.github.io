@@ -1,0 +1,154 @@
+<mxfile host="app.diagrams.net" version="21.0.0">
+  <diagram name="Page-1" id="class-loading-process">
+    <mxGraphModel dx="1000" dy="400" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1000" pageHeight="400" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="类加载五阶段：加载 → 验证 → 准备 → 解析 → 初始化" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=21;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="0" y="20" width="1000" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="stage1" value="" style="rounded=1;fillColor=#ffffff;strokeColor=#2563eb;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="30" y="80" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="s1t" value="① 加载" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=16;fontStyle=1;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="36" y="90" width="158" height="23" as="geometry" />
+        </mxCell>
+        <mxCell id="s1a" value="全限定名取字节流" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="36" y="118" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s1b" value="静态结构→方法区" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="36" y="136" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s1c" value="堆中生成 Class 对象" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="36" y="154" width="158" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="stage2" value="" style="rounded=1;fillColor=#ffffff;strokeColor=#0891b2;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="218" y="80" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="s2t" value="② 验证" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=16;fontStyle=1;fontColor=#0e7490;" vertex="1" parent="1">
+          <mxGeometry x="224" y="90" width="158" height="23" as="geometry" />
+        </mxCell>
+        <mxCell id="s2a" value="文件格式 / 元数据" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="224" y="118" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s2b" value="字节码 / 符号引用" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="224" y="136" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s2c" value="确保字节流安全" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="224" y="154" width="158" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="stage3" value="" style="rounded=1;fillColor=#ffffff;strokeColor=#16a34a;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="406" y="80" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="s3t" value="③ 准备" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=16;fontStyle=1;fontColor=#166534;" vertex="1" parent="1">
+          <mxGeometry x="412" y="90" width="158" height="23" as="geometry" />
+        </mxCell>
+        <mxCell id="s3a" value="静态变量分配内存" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="412" y="118" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s3b" value="赋零值（value=0）" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="412" y="136" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s3c" value="final 特例给真值" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="412" y="154" width="158" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="stage4" value="" style="rounded=1;fillColor=#ffffff;strokeColor=#d97706;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="594" y="80" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="s4t" value="④ 解析" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=16;fontStyle=1;fontColor=#92400e;" vertex="1" parent="1">
+          <mxGeometry x="600" y="90" width="158" height="23" as="geometry" />
+        </mxCell>
+        <mxCell id="s4a" value="符号引用 → 直接引用" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="600" y="118" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s4b" value="时机不固定" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="600" y="136" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s4c" value="支持运行时绑定" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="600" y="154" width="158" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="stage5" value="" style="rounded=1;fillColor=#ffffff;strokeColor=#dc2626;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="782" y="80" width="170" height="100" as="geometry" />
+        </mxCell>
+        <mxCell id="s5t" value="⑤ 初始化" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=16;fontStyle=1;fontColor=#991b1b;" vertex="1" parent="1">
+          <mxGeometry x="788" y="90" width="158" height="23" as="geometry" />
+        </mxCell>
+        <mxCell id="s5a" value="执行 &lt;clinit&gt;()" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="788" y="118" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s5b" value="静态变量赋真值" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="788" y="136" width="158" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="s5c" value="有且仅有一次" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="788" y="154" width="158" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="stage1" target="stage2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="stage2" target="stage3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e34" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="stage3" target="stage4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e45" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="stage4" target="stage5">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="brace" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=0;strokeColor=#0891b2;strokeWidth=2;endArrow=none;startArrow=none;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="210" y="195" as="sourcePoint" />
+            <mxPoint x="790" y="195" as="targetPoint" />
+            <Array as="points">
+              <mxPoint x="210" y="205" />
+              <mxPoint x="790" y="205" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="braceText" value="验证 + 准备 + 解析 合称&quot;链接（Linking）&quot;" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=13;fontStyle=1;fontColor=#0e7490;" vertex="1" parent="1">
+          <mxGeometry x="250" y="210" width="500" height="20" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box1" value="" style="rounded=1;fillColor=#dbeafe;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="30" y="255" width="440" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="box1t" value="顺序要点" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=14;fontStyle=1;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="50" y="266" width="400" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="box1a" value="· 五阶段顺序固定（除解析外），但不连续——常交叉进行" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="50" y="292" width="400" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="box1b" value="· 解析可能在初始化之后才开始，以支持运行时绑定（多态）" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="50" y="314" width="400" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="box1c" value="· 类&quot;有且仅有一次&quot;初始化，且 JVM 保证线程安全" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="50" y="336" width="400" height="18" as="geometry" />
+        </mxCell>
+
+        <mxCell id="box2" value="" style="rounded=1;fillColor=#fef3c7;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="490" y="255" width="462" height="115" as="geometry" />
+        </mxCell>
+        <mxCell id="box2t" value="方法区 vs 堆（JDK 8+）" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=14;fontStyle=1;fontColor=#92400e;" vertex="1" parent="1">
+          <mxGeometry x="510" y="266" width="420" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="box2a" value="· 类的元数据（字段/方法/常量池）→ 元空间（本地内存）" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#92400e;" vertex="1" parent="1">
+          <mxGeometry x="510" y="292" width="420" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="box2b" value="· java.lang.Class 对象是普通对象 → 存放于 Java 堆" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#92400e;" vertex="1" parent="1">
+          <mxGeometry x="510" y="314" width="420" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="box2c" value="· Class 对象是访问方法区元数据的入口" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#92400e;" vertex="1" parent="1">
+          <mxGeometry x="510" y="336" width="420" height="18" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

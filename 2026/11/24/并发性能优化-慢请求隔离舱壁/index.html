@@ -1,0 +1,758 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔慢请求占住共享的连接和线程，不相关的快接口跟着排队超时。本实测里，仅仅 5% 的请求占着连接不干活（各 500 ms），就把共用连接池里的快请求 P50 从 2.2 ms 拖到 3.7～4.7 秒。直觉的修法「给慢请求单独一个连接池」在 10% 慢请求下反而更糟（快请求 P50 约 6 秒）——因为漏隔了线程池。本文用两">
+<meta property="og:type" content="article">
+<meta property="og:title" content="5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E6%85%A2%E8%AF%B7%E6%B1%82%E9%9A%94%E7%A6%BB%E8%88%B1%E5%A3%81/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔慢请求占住共享的连接和线程，不相关的快接口跟着排队超时。本实测里，仅仅 5% 的请求占着连接不干活（各 500 ms），就把共用连接池里的快请求 P50 从 2.2 ms 拖到 3.7～4.7 秒。直觉的修法「给慢请求单独一个连接池」在 10% 慢请求下反而更糟（快请求 P50 约 6 秒）——因为漏隔了线程池。本文用两">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Resilience4j">
+<meta property="article:tag" content="性能调优">
+<meta property="article:tag" content="Sentinel">
+<meta property="article:tag" content="舱壁隔离">
+<meta property="article:tag" content="Bulkhead">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E6%85%A2%E8%AF%B7%E6%B1%82%E9%9A%94%E7%A6%BB%E8%88%B1%E5%A3%81/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E6%85%A2%E8%AF%B7%E6%B1%82%E9%9A%94%E7%A6%BB%E8%88%B1%E5%A3%81/","path":"2026/11/24/并发性能优化-慢请求隔离舱壁/","title":"5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#5-%E6%85%A2%E8%AF%B7%E6%B1%82%E6%8A%8A%E5%BF%AB%E8%AF%B7%E6%B1%82%E6%8B%96%E5%88%B0-4-%E7%A7%92%EF%BC%9B%E5%8F%AA%E9%9A%94%E7%A6%BB%E8%BF%9E%E6%8E%A5%E6%B1%A0%E5%8F%8D%E8%80%8C%E6%9B%B4%E7%B3%9F%E2%80%94%E2%80%94%E8%88%B1%E5%A3%81%E8%A6%81%E8%BF%9E%E7%BA%BF%E7%A8%8B%E6%B1%A0%E4%B8%80%E8%B5%B7%E9%9A%94"><span class="nav-number">1.</span> <span class="nav-text">5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E6%85%A2%E6%8E%A5%E5%8F%A3%E6%8B%96%E5%9E%AE%E5%BF%AB%E6%8E%A5%E5%8F%A3"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：慢接口拖垮快接口</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%A4%8D%E7%8E%B0%E5%AE%9E%E6%B5%8B%EF%BC%9A5-%E4%B8%8E-10-%E4%B8%A4%E6%A1%A3%E6%85%A2%E8%AF%B7%E6%B1%82"><span class="nav-number">1.2.</span> <span class="nav-text">二、复现实测：5% 与 10% 两档慢请求</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E5%AE%9E%E6%B5%8B%E4%B8%80%EF%BC%9A5-%E6%85%A2%E8%AF%B7%E6%B1%82%EF%BC%88%E6%85%A2%E8%AF%B7%E6%B1%82%E5%B9%B3%E5%9D%87%E5%8D%A0%E7%BA%A6-18-%E4%B8%AA%E8%BF%9E%E6%8E%A5%EF%BC%89"><span class="nav-number">1.2.1.</span> <span class="nav-text">2.1 实测一：5% 慢请求（慢请求平均占约 18 个连接）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E5%AE%9E%E6%B5%8B%E4%BA%8C%EF%BC%9A10-%E6%85%A2%E8%AF%B7%E6%B1%82%EF%BC%88%E6%85%A2%E8%AF%B7%E6%B1%82%E5%B9%B3%E5%9D%87%E5%8D%A0%E7%BA%A6-36-%E4%B8%AA%E8%BF%9E%E6%8E%A5%EF%BC%8C%E8%B6%85%E8%BF%87%E9%9A%94%E7%A6%BB%E6%B1%A0%E6%85%A2%E4%BE%A7%E7%9A%84-24-%E4%B8%AA%EF%BC%89"><span class="nav-number">1.2.2.</span> <span class="nav-text">2.2 实测二：10% 慢请求（慢请求平均占约 36 个连接，超过隔离池慢侧的 24 个）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E5%88%86%E6%9E%90%EF%BC%9A%E8%BF%9E%E6%8E%A5%E9%9A%94%E4%BA%86%EF%BC%8C%E7%BA%BF%E7%A8%8B%E6%B2%A1%E9%9A%94"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因分析：连接隔了，线程没隔</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E6%85%A2%E8%AF%B7%E6%B1%82%E5%8D%A0%E7%94%A8%E8%BF%9E%E6%8E%A5%E6%B1%A0%E7%9A%84%E8%BF%87%E7%A8%8B"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 慢请求占用连接池的过程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E5%8F%AA%E9%9A%94%E7%A6%BB%E8%BF%9E%E6%8E%A5%E6%B1%A0%E4%B8%BA%E4%BB%80%E4%B9%88%E4%B8%8D%E5%A4%9F"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 只隔离连接池为什么不够</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E8%88%B1%E5%A3%81%E8%A6%81%E8%A6%86%E7%9B%96%E6%89%80%E6%9C%89%E5%85%B1%E4%BA%AB%E8%B5%84%E6%BA%90"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 舱壁要覆盖所有共享资源</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%BC%98%E5%8C%96%E6%96%B9%E6%A1%88%EF%BC%9A%E8%88%B1%E5%A3%81%E6%A8%A1%E5%BC%8F%E4%B8%8E%E4%B8%A4%E7%A7%8D%E9%9A%94%E7%A6%BB%E5%AE%9E%E7%8E%B0"><span class="nav-number">1.4.</span> <span class="nav-text">四、优化方案：舱壁模式与两种隔离实现</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E8%88%B1%E5%A3%81%E6%A8%A1%E5%BC%8F%EF%BC%88Bulkhead-Pattern%EF%BC%89"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 舱壁模式（Bulkhead Pattern）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E4%BF%A1%E5%8F%B7%E9%87%8F%E9%9A%94%E7%A6%BB-vs-%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%9A%94%E7%A6%BB%EF%BC%88%E8%81%94%E7%BD%91%E6%A0%B8%E6%9F%A5%EF%BC%8C%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 信号量隔离 vs 线程池隔离（联网核查，截至 2026-11）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E5%AE%B9%E9%87%8F%E6%80%8E%E4%B9%88%E5%AE%9A%EF%BC%9A%E8%BF%98%E6%98%AF-Little-%E5%AE%9A%E5%BE%8B"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 容量怎么定：还是 Little 定律</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-4-%E9%85%8D%E7%BD%AE%E7%A4%BA%E4%BE%8B"><span class="nav-number">1.4.4.</span> <span class="nav-text">4.4 配置示例</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-5-%E9%9A%94%E7%A6%BB%E7%BB%93%E6%9E%84%E7%A4%BA%E6%84%8F"><span class="nav-number">1.4.5.</span> <span class="nav-text">4.5 隔离结构示意</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比与适用边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="nav-number">1.8.</span> <span class="nav-text">参考资料</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E6%85%A2%E8%AF%B7%E6%B1%82%E9%9A%94%E7%A6%BB%E8%88%B1%E5%A3%81/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="5-慢请求把快请求拖到-4-秒；只隔离连接池反而更糟——舱壁要连线程池一起隔"><a href="#5-慢请求把快请求拖到-4-秒；只隔离连接池反而更糟——舱壁要连线程池一起隔" class="headerlink" title="5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔"></a>5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔</h1><p>慢请求占住共享的连接和线程，不相关的快接口跟着排队超时。本实测里，仅仅 5% 的请求占着连接不干活（各 500 ms），就把共用连接池里的快请求 P50 从 2.2 ms 拖到 3.7～4.7 秒。<strong>直觉的修法「给慢请求单独一个连接池」在 10% 慢请求下反而更糟</strong>（快请求 P50 约 6 秒）——因为漏隔了线程池。本文用两档慢请求比例的实测，讲清楚舱壁（Bulkhead）到底要隔哪些资源，以及信号量隔离和线程池隔离的取舍。</p>
+<span id="more"></span>
+
+<h2 id="一、问题现象：慢接口拖垮快接口"><a href="#一、问题现象：慢接口拖垮快接口" class="headerlink" title="一、问题现象：慢接口拖垮快接口"></a>一、问题现象：慢接口拖垮快接口</h2><p>典型表现：某个下游超时、长事务或锁等待出现后，监控上连接池活跃数顶满、<code>jstack</code> 里大量线程卡在 <code>HikariPool.getConnection</code>，连不相关的快接口也开始超时。</p>
+<blockquote>
+<p>【实测条件】开环负载，到达速率 710 请求&#x2F;秒（&#x3D; 0.5 × 基准容量 1,420），其中 5% 是慢请求（客户端借到连接、执行 <code>SELECT 1</code>、持有连接 500 ms），平均约 <code>710 × 5% × 0.5 s ≈ 18</code> 个连接被慢请求占着；应用线程 200；3 次。<strong>数据库只有 2 个 CPU、在 WSL Docker 容器里；数字属于本机特定负载，不可外推为生产 SLA。</strong></p>
+<p>慢请求最初用数据库端 <code>SELECT SLEEP(0.5)</code>，结果被 WSL 墙钟回拨污染，已改为客户端持有连接 500 ms；旧数据正文不引用。</p>
+</blockquote>
+<p>现场先保留三项：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1. 大量线程卡在哪个池？注意池名（多池时靠 poolName 区分）</span></span><br><span class="line">jstack &lt;pid&gt; | grep -A2 <span class="string">&quot;HikariPool.getConnection&quot;</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 2. 数据库侧找占着连接的会话：重点看 Command=Sleep 且 Time 很大的连接</span></span><br><span class="line">mysql&gt; SHOW FULL PROCESSLIST;</span><br><span class="line">mysql&gt; SHOW STATUS LIKE <span class="string">&#x27;Threads_running&#x27;</span>;</span><br></pre></td></tr></table></figure>
+
+<p>关键判据：<strong>连接池已耗尽，但数据库 <code>Threads_running</code> 却接近基线（本实验约 3）</strong>——说明连接被应用侧占着（慢下游、事务里等外部接口），要去 PROCESSLIST 里找 <code>Command=Sleep</code> 的长连接，而不是找慢 SQL。本实测中慢请求在数据库侧正是 <code>Sleep</code> 状态，不计入 <code>Threads_running</code>【实测】。</p>
+<h2 id="二、复现实测：5-与-10-两档慢请求"><a href="#二、复现实测：5-与-10-两档慢请求" class="headerlink" title="二、复现实测：5% 与 10% 两档慢请求"></a>二、复现实测：5% 与 10% 两档慢请求</h2><h3 id="2-1-实测一：5-慢请求（慢请求平均占约-18-个连接）"><a href="#2-1-实测一：5-慢请求（慢请求平均占约-18-个连接）" class="headerlink" title="2.1 实测一：5% 慢请求（慢请求平均占约 18 个连接）"></a>2.1 实测一：5% 慢请求（慢请求平均占约 18 个连接）</h3><p>快请求到达约 674&#x2F;秒，应用线程 200，3 次【实测，<code>tplab_slow2.out</code>】：</p>
+<table>
+<thead>
+<tr>
+<th>连接池</th>
+<th>快请求完成（请求&#x2F;秒）</th>
+<th>快请求 P50</th>
+<th>快请求 P99</th>
+<th>慢请求 P50 &#x2F; P99</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>共用池 16</td>
+<td>548 &#x2F; 546 &#x2F; 581</td>
+<td><strong>3.7～4.7 秒</strong></td>
+<td>9.7～12.0 秒</td>
+<td>4.2～5.0 秒 &#x2F; 9.5～12.0 秒</td>
+</tr>
+<tr>
+<td>共用池 32</td>
+<td>669 &#x2F; 675 &#x2F; 674</td>
+<td>2.2 ms</td>
+<td>26.1 &#x2F; 3.7 &#x2F; 3.7 ms</td>
+<td>507～508 ms &#x2F; 515～528 ms</td>
+</tr>
+<tr>
+<td>共用池 40</td>
+<td>669 &#x2F; 675 &#x2F; 674</td>
+<td>2.2 ms</td>
+<td>3.6 ms</td>
+<td>507～508 ms &#x2F; 516 ms</td>
+</tr>
+<tr>
+<td>共用池 64</td>
+<td>669 &#x2F; 675 &#x2F; 674</td>
+<td>2.2 ms</td>
+<td>3.5～3.6 ms</td>
+<td>508 ms &#x2F; 515～516 ms</td>
+</tr>
+<tr>
+<td>隔离：快 16 + 慢 24（共 40）</td>
+<td>669 &#x2F; 675 &#x2F; 675</td>
+<td>2.2 ms</td>
+<td>3.6 ms</td>
+<td>508～510 ms &#x2F; 599～697 ms</td>
+</tr>
+</tbody></table>
+<p>读法：</p>
+<ul>
+<li><strong>共用池 16 时慢请求占着约 15 个连接</strong>（完成的慢请求约 29&#x2F;秒 × 0.5 秒，实际到达 35.5&#x2F;秒），快请求只剩 1～2 个连接：完成 546～581&#x2F;秒（到达约 674&#x2F;秒），P50 3.7～4.7 秒，测量结束时队列还有 4,360～4,932 个请求在涨。借连接平均等待 308～337 ms，按 Little 定律约 190 个线程在等连接——200 个应用线程基本被占满，4 秒的 P50 主要是在<strong>线程池队列</strong>里排的【推算】。</li>
+<li><strong>共用池 32 基本够用但偶尔吃紧</strong>：慢请求并发均值约 18 的泊松分布，偶尔逼近 32，第一次 P99 26 ms、P99.9 68.5 ms；池 40 及以上完全不受影响。</li>
+<li><strong>此负载下隔离池（快 16 + 慢 24，共 40）与共用池 40 没有差别</strong>：快请求都是 P99 3.6 ms，隔离池里慢请求自己的 P99 反而略高（599～697 ms，因为慢请求在 24 个连接的池里自己要排一点队）。<strong>隔离的好处要到慢请求的需求超过它能占用的连接数时才显现。</strong></li>
+</ul>
+<h3 id="2-2-实测二：10-慢请求（慢请求平均占约-36-个连接，超过隔离池慢侧的-24-个）"><a href="#2-2-实测二：10-慢请求（慢请求平均占约-36-个连接，超过隔离池慢侧的-24-个）" class="headerlink" title="2.2 实测二：10% 慢请求（慢请求平均占约 36 个连接，超过隔离池慢侧的 24 个）"></a>2.2 实测二：10% 慢请求（慢请求平均占约 36 个连接，超过隔离池慢侧的 24 个）</h3><p>快请求到达约 639&#x2F;秒，其余同上，3 次【实测，<code>tplab_slow3.out</code> &#x2F; <code>tplab_slow4.out</code>】：</p>
+<table>
+<thead>
+<tr>
+<th>配置</th>
+<th>快请求完成（请求&#x2F;秒）</th>
+<th>快请求 P50</th>
+<th>快请求 P99</th>
+<th>慢请求</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>共用池 40</td>
+<td>631 &#x2F; 641 &#x2F; 636</td>
+<td>28.7 &#x2F; 2.7 &#x2F; 3.2 ms</td>
+<td><strong>582 &#x2F; 213 &#x2F; 456 ms</strong></td>
+<td>P99 719～1,094 ms</td>
+</tr>
+<tr>
+<td>共用池 64</td>
+<td>634 &#x2F; 641 &#x2F; 638</td>
+<td>2.2 ms</td>
+<td>3.5 ms</td>
+<td>P99 515～516 ms</td>
+</tr>
+<tr>
+<td><strong>只隔离连接池</strong>（快 16 + 慢 24，<strong>共用 200 个应用线程</strong>）</td>
+<td><strong>424 &#x2F; 435 &#x2F; 427</strong></td>
+<td><strong>5.8～6.5 秒</strong></td>
+<td><strong>10.3～11.1 秒</strong></td>
+<td>P50 8.6～8.7 秒；结束队列 7,386～7,860</td>
+</tr>
+<tr>
+<td><strong>连接池 + 线程池都隔离</strong>（快 16 连接 + 200 线程；慢 24 连接 + 24 线程、队列 50、满了拒绝）</td>
+<td>634 &#x2F; 641 &#x2F; 638</td>
+<td>2.2 ms</td>
+<td><strong>3.6 ms</strong></td>
+<td>接受的慢请求 P50 约 1.55 秒、P99 1.59～1.60 秒；拒绝约 670～776 个 &#x2F; 30 秒</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>表格里 5.8～6.5 秒、8.6～8.7 秒都是<strong>非稳态值</strong>：队列在持续增长，跑得越久越大，同队列篇的说明，不可当作稳态延迟。</p>
+</blockquote>
+<h2 id="三、根因分析：连接隔了，线程没隔"><a href="#三、根因分析：连接隔了，线程没隔" class="headerlink" title="三、根因分析：连接隔了，线程没隔"></a>三、根因分析：连接隔了，线程没隔</h2><h3 id="3-1-慢请求占用连接池的过程"><a href="#3-1-慢请求占用连接池的过程" class="headerlink" title="3.1 慢请求占用连接池的过程"></a>3.1 慢请求占用连接池的过程</h3><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;5% 慢请求借到连接后持有 500ms&quot;] --&gt; B[&quot;约 15～18 个连接被慢请求占用&quot;]
+    B --&gt; C[&quot;共用池 16 里快请求只剩 1～2 个连接&quot;]
+    C --&gt; D[&quot;快请求在 getConnection 里排队&quot;]
+    D --&gt; E[&quot;200 个应用线程被逐渐占满&quot;]
+    E --&gt; F[&quot;快慢请求混排在同一线程池队列&quot;]
+    F --&gt; G[&quot;快请求 P50 3.7～4.7 秒，且持续增长&quot;]
+    B -.-&gt;|&quot;需求超过池容量时&quot;| H[&quot;慢请求阻塞在借连接上&quot;]
+    H -.-&gt;|&quot;占着线程不放&quot;| E
+    classDef bad fill:#ffecec,stroke:#c0392b,color:#333
+    class E,F,G,H bad</code></pre>
+
+<h3 id="3-2-只隔离连接池为什么不够"><a href="#3-2-只隔离连接池为什么不够" class="headerlink" title="3.2 只隔离连接池为什么不够"></a>3.2 只隔离连接池为什么不够</h3><p>10% 慢请求下，慢请求到达 71&#x2F;秒，慢池只能处理约 <code>24 / 0.5 s = 48/秒</code>，多出来的慢请求会<strong>阻塞在慢池的借连接上，占着共用的 200 个应用线程</strong>。线程占满后，快慢请求按 9 : 1 混排在同一个队列里，慢请求出队速度被慢池封顶在约 48&#x2F;秒，于是快请求完成上限就是 <code>9 × 48 ≈ 432/秒</code>——实测 424 &#x2F; 435 &#x2F; 427，吻合得很好【推算】。</p>
+<p>也就是说：<strong>只隔离连接池，等于只给慢请求划了连接配额，却让它们继续占用共享线程；隔离失效，甚至因为多了一层等待而更糟</strong>。借连接平均等待 363～370 ms 按 Little 定律对应约 175 个线程在等慢池连接，也印证了这个解释【推算；没有用 <code>jstack</code> 直接数过被阻塞的线程】。</p>
+<h3 id="3-3-舱壁要覆盖所有共享资源"><a href="#3-3-舱壁要覆盖所有共享资源" class="headerlink" title="3.3 舱壁要覆盖所有共享资源"></a>3.3 舱壁要覆盖所有共享资源</h3><p>把慢请求也放到独立的、小的线程池（24 线程、队列 50、满了拒绝）后，快请求完全不受影响（P99 3.6 ms），代价是慢请求被限流：只接受约 47&#x2F;秒（<code>24 个连接 ÷ 0.5 秒 = 48</code>），其余约 22～26&#x2F;秒被快速拒绝，接受的慢请求总延迟约 1.55 秒（排队约 1.04 秒 + 持有 0.5 秒）【推算：队列 50 ÷ 48&#x2F;秒】。</p>
+<p><strong>结论：舱壁要覆盖所有会被占满的共享资源，连接池和线程池都要隔；只隔连接池无法保护共享线程。</strong></p>
+<h2 id="四、优化方案：舱壁模式与两种隔离实现"><a href="#四、优化方案：舱壁模式与两种隔离实现" class="headerlink" title="四、优化方案：舱壁模式与两种隔离实现"></a>四、优化方案：舱壁模式与两种隔离实现</h2><h3 id="4-1-舱壁模式（Bulkhead-Pattern）"><a href="#4-1-舱壁模式（Bulkhead-Pattern）" class="headerlink" title="4.1 舱壁模式（Bulkhead Pattern）"></a>4.1 舱壁模式（Bulkhead Pattern）</h3><p>「舱壁」取自造船：船体被隔成多个水密舱，一个舱破洞进水不会淹没整条船。对应到服务，就是<strong>给每个下游依赖限定它能占用的资源上限</strong>，一个依赖变慢只拖垮它自己的那一格。</p>
+<p>联网核查（截至 2026-11），主流框架的隔离实现：</p>
+<table>
+<thead>
+<tr>
+<th>框架</th>
+<th>隔离能力</th>
+<th>实现方式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Hystrix（维护模式）</td>
+<td>线程池隔离 &#x2F; 信号量隔离</td>
+<td>默认线程池隔离；已进入维护模式，存量项目可继续用</td>
+</tr>
+<tr>
+<td>Sentinel</td>
+<td>并发线程数控制</td>
+<td>信号量式的并发数限流【待核实：具体语义与 Resilience4j 信号量舱壁的等价程度】</td>
+</tr>
+<tr>
+<td>Resilience4j</td>
+<td><code>SemaphoreBulkhead</code> &#x2F; <code>ThreadPoolBulkhead</code></td>
+<td>信号量型 + 线程池型两种，活跃维护，适合 Spring Boot 3 &#x2F; Java 17+</td>
+</tr>
+</tbody></table>
+<h3 id="4-2-信号量隔离-vs-线程池隔离（联网核查，截至-2026-11）"><a href="#4-2-信号量隔离-vs-线程池隔离（联网核查，截至-2026-11）" class="headerlink" title="4.2 信号量隔离 vs 线程池隔离（联网核查，截至 2026-11）"></a>4.2 信号量隔离 vs 线程池隔离（联网核查，截至 2026-11）</h3><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>信号量隔离（SemaphoreBulkhead）</th>
+<th>线程池隔离（ThreadPoolBulkhead）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>谁来跑调用</td>
+<td>调用方自己的线程</td>
+<td>独立的、有界线程池</td>
+</tr>
+<tr>
+<td>隔离的是什么</td>
+<td>只限制「同时进入的数量」</td>
+<td>真正把阻塞调用从主线程池挪走</td>
+</tr>
+<tr>
+<td>超时后</td>
+<td>调用方线程仍被占住，除非下游自身超时</td>
+<td>调用方可 <code>future</code> 超时离开；但工作线程仍忙，除非下游响应取消</td>
+</tr>
+<tr>
+<td>上下文</td>
+<td>ThreadLocal &#x2F; traceId &#x2F; MDC 自动保留</td>
+<td>需要显式跨线程传递</td>
+</tr>
+<tr>
+<td>开销</td>
+<td>极低，只是一个计数器</td>
+<td>线程、内存、上下文切换</td>
+</tr>
+<tr>
+<td>适用</td>
+<td>响应快且可预测（缓存、内存查询）；响应式栈</td>
+<td>阻塞 I&#x2F;O 且耗时不可控（数据库、第三方接口）</td>
+</tr>
+</tbody></table>
+<p><strong>这正好解释了本实测</strong>：慢请求「借到连接后持有 500 ms」是典型阻塞型、耗时不可控的调用，信号量式的「限制进入数量」救不了已经进去、正占着线程的调用；必须把慢请求挪到独立线程池，才能真正保护快请求的线程。素材也指出：只隔离连接池但设很短 <code>connectionTimeout</code> 能否替代独立线程池，本篇没有测【没有测到】。</p>
+<h3 id="4-3-容量怎么定：还是-Little-定律"><a href="#4-3-容量怎么定：还是-Little-定律" class="headerlink" title="4.3 容量怎么定：还是 Little 定律"></a>4.3 容量怎么定：还是 Little 定律</h3><p>舱壁的并发上限 ≈ 到达率 × 调用耗时。本例慢请求 71&#x2F;秒 × 0.5 秒 ≈ 36 个并发，所以隔离池慢侧给 24 个连接 + 24 个线程、队列 50、满了拒绝；上限按下游能承受的并发定，<strong>不要按 CPU 核数</strong>【经验值：做法是通用的，数字来自本篇】。几个联网核查到的要点：</p>
+<ul>
+<li><strong>每个舱壁都要配超时</strong>：没有超时，挂起的调用会一直占着 permit 或线程，舱壁填满后即使下游恢复也无法释放。</li>
+<li><strong>队列要小甚至为 0，配合拒绝</strong>：深队列只是把等待挪个地方，请求会耗光上游的超时预算后才失败。</li>
+<li><strong>上限按健康态需求 + 余量定</strong>，不要按故障态的耗时去扩容，那会放大资源耗尽。</li>
+<li><strong>上限是单实例的，下游看到的是所有实例之和</strong>：扩容后要按总预算重新核算【经验值】。</li>
+</ul>
+<h3 id="4-4-配置示例"><a href="#4-4-配置示例" class="headerlink" title="4.4 配置示例"></a>4.4 配置示例</h3><p><strong>Resilience4j（Spring Boot 3.x，<code>application.yml</code>；属性名随版本变化，请按所用版本核对）：</strong></p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">resilience4j:</span></span><br><span class="line">  <span class="attr">bulkhead:</span></span><br><span class="line">    <span class="attr">instances:</span></span><br><span class="line">      <span class="attr">slowDownstream:</span></span><br><span class="line">        <span class="attr">maxConcurrentCalls:</span> <span class="number">24</span>      <span class="comment"># 按 71/s × 0.5s≈36 的容量预算与限流目标权衡</span></span><br><span class="line">        <span class="attr">maxWaitDuration:</span> <span class="number">0</span>          <span class="comment"># 请求路径上不要等待，满了立即失败</span></span><br><span class="line">  <span class="attr">thread-pool-bulkhead:</span></span><br><span class="line">    <span class="attr">instances:</span></span><br><span class="line">      <span class="attr">slowDownstream:</span></span><br><span class="line">        <span class="attr">coreThreadPoolSize:</span> <span class="number">24</span></span><br><span class="line">        <span class="attr">maxThreadPoolSize:</span> <span class="number">24</span></span><br><span class="line">        <span class="attr">queueCapacity:</span> <span class="number">50</span>           <span class="comment"># 小队列 + 满则拒绝，避免堆积把超时往后推</span></span><br><span class="line">        <span class="attr">keepAliveDuration:</span> <span class="string">20s</span></span><br><span class="line">  <span class="attr">timelimiter:</span></span><br><span class="line">    <span class="attr">instances:</span></span><br><span class="line">      <span class="attr">slowDownstream:</span></span><br><span class="line">        <span class="attr">timeoutDuration:</span> <span class="string">1s</span>         <span class="comment"># 必须小于调用方 deadline</span></span><br><span class="line">        <span class="attr">cancelRunningFuture:</span> <span class="literal">true</span>   <span class="comment"># 超时后尽量取消正在跑的任务</span></span><br></pre></td></tr></table></figure>
+
+<p>配套要点：给 <code>BulkheadFullException</code> 单独统计和告警，它是容量不足的直接信号；降级路径返回缓存值或明确的「稍后再试」，不要让请求一直排队；线程池型隔离下 ThreadLocal 不会自动传递，链路追踪的 traceId 需显式装饰。</p>
+<p><strong>连接池侧（与线程池一起隔离，HikariCP 5.x+）：</strong></p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 快、慢各一个池，poolName 区分，便于 jstack / JMX 定位</span></span><br><span class="line"><span class="type">HikariConfig</span> <span class="variable">fast</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">HikariConfig</span>();</span><br><span class="line">fast.setPoolName(<span class="string">&quot;fast-pool&quot;</span>);</span><br><span class="line">fast.setMaximumPoolSize(<span class="number">16</span>);</span><br><span class="line">fast.setConnectionTimeout(<span class="number">1000</span>);</span><br><span class="line"></span><br><span class="line"><span class="type">HikariConfig</span> <span class="variable">slow</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">HikariConfig</span>();</span><br><span class="line">slow.setPoolName(<span class="string">&quot;slow-pool&quot;</span>);</span><br><span class="line">slow.setMaximumPoolSize(<span class="number">24</span>);        <span class="comment">// 慢侧容量上限</span></span><br><span class="line">slow.setConnectionTimeout(<span class="number">250</span>);     <span class="comment">// 慢侧快速失败，不长期占线程</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="4-5-隔离结构示意"><a href="#4-5-隔离结构示意" class="headerlink" title="4.5 隔离结构示意"></a>4.5 隔离结构示意</h3><pre><code class="highlight mermaid">flowchart TD
+    R[&quot;入口请求&quot;] --&gt; F&#123;&quot;快 / 慢?&quot;&#125;
+    F --&gt;|&quot;快请求 90%&quot;| FP[&quot;快线程池 200&quot;]
+    FP --&gt; FC[&quot;快连接池 16&quot;]
+    F --&gt;|&quot;慢请求 10%&quot;| SP[&quot;慢线程池 24&lt;br/&gt;队列 50，满则拒绝&quot;]
+    SP --&gt; SC[&quot;慢连接池 24&quot;]
+    FC --&gt; DB[(&quot;共享数据库&quot;)]
+    SC --&gt; DB
+    SP -.-&gt;|&quot;多余的慢请求快速失败&quot;| RJ[&quot;拒绝 / 降级&quot;]
+    FC -.-&gt;|&quot;快请求不受慢请求影响&quot;| OK[&quot;快请求 P99 3.6ms&quot;]
+    classDef good fill:#eaf7ea,stroke:#27ae60,color:#333
+    classDef bad fill:#ffecec,stroke:#c0392b,color:#333
+    class FP,FC,SP,SC,OK good
+    class RJ bad</code></pre>
+
+<h2 id="五、前后对比与适用边界"><a href="#五、前后对比与适用边界" class="headerlink" title="五、前后对比与适用边界"></a>五、前后对比与适用边界</h2><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>配置</th>
+<th>快请求 P50</th>
+<th>快请求 P99</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>5% 慢请求</td>
+<td>共用池 16</td>
+<td>3.7～4.7 秒</td>
+<td>9.7～12.0 秒</td>
+<td>慢请求占满连接，快请求排队</td>
+</tr>
+<tr>
+<td>5% 慢请求</td>
+<td>共用池 40 &#x2F; 隔离池</td>
+<td>2.2 ms</td>
+<td>3.6 ms</td>
+<td>容量够即可，此负载下两种无差别</td>
+</tr>
+<tr>
+<td>10% 慢请求</td>
+<td>共用池 40</td>
+<td>2.7～28.7 ms</td>
+<td>213～582 ms</td>
+<td>需求约 36 + 快请求，偶尔吃紧</td>
+</tr>
+<tr>
+<td>10% 慢请求</td>
+<td><strong>只隔离连接池</strong></td>
+<td><strong>5.8～6.5 秒</strong></td>
+<td><strong>10.3～11.1 秒</strong></td>
+<td><strong>最差：线程没隔，慢请求占满共享线程</strong></td>
+</tr>
+<tr>
+<td>10% 慢请求</td>
+<td>连接池 + 线程池都隔离</td>
+<td>2.2 ms</td>
+<td>3.6 ms</td>
+<td>快请求不受影响，慢请求被限流</td>
+</tr>
+</tbody></table>
+<p><strong>防复发：</strong></p>
+<ol>
+<li>慢接口&#x2F;慢下游的<strong>连接池和线程池一起隔离</strong>，慢的一侧限并发、有界队列、满了快速失败；只做一半等于没做。</li>
+<li>给慢查询设 <code>socketTimeout</code> &#x2F; 查询超时、给舱壁调用配超时；没有超时的隔离迟早被挂起调用填满。</li>
+<li>监控每个池的「等待线程数」「活跃连接数 &#x2F; 池大小」以及每个线程池的队列长度；<code>BulkheadFullException</code> 单独告警。</li>
+<li>分配<strong>线程总预算</strong>：每个下游一个舱壁，不要按接口建几十个线程池导致线程总数失控【经验值】。</li>
+</ol>
+<p><strong>适用边界与没有测到的：</strong> 本实验只测了「客户端持有连接」这一种慢请求形态，10% 那档秒级延迟是非稳态值；没有测只隔离连接池 + 极短 <code>connectionTimeout</code> 能否替代独立线程池，也没测信号量 &#x2F; 限流器等其他舱壁形态、Tomcat &#x2F; Jetty + Hikari 的真实 Web 场景、虚拟线程（JDK 21）下的行为、事务里持有连接更长的场景。素材里的机制解释部分为【推算 &#x2F; 推测】，已在正文标注。</p>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li><strong>「给慢请求单独一个连接池就够了」</strong>：10% 慢请求下只隔离连接池反而最差（快请求 P50 约 6 秒）；慢请求仍占着共享线程，必须连线程池一起隔。</li>
+<li><strong>「隔离一定让所有请求变快」</strong>：隔离保护的是快请求，慢请求一侧是被限流的一方（本例约 22～26&#x2F;秒被拒绝），这是有意取舍。</li>
+<li><strong>「信号量隔离和线程池隔离差不多」</strong>：信号量只限进入数量，调用方线程仍会被阻塞型下游占住；耗时不可控的阻塞 I&#x2F;O 要用线程池型。</li>
+<li><strong>「舱壁配了就不用管队列」</strong>：深队列只是把等待挪个地方，请求会耗光超时预算后才失败；队列要小、满了快速拒绝。</li>
+<li><strong>「连接耗尽一定是慢 SQL」</strong>：本例慢请求在数据库侧是 <code>Sleep</code>、不计入 <code>Threads_running</code>；要找的是占着连接不干活的应用侧调用，不是慢查询。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li>本实测中，5% 慢请求（各持有连接 500 ms）就把共用池 16 里快请求 P50 从 2.2 ms 拖到 3.7～4.7 秒；池加到 40 或做隔离可解，但秒级延迟是非稳态值。</li>
+<li>10% 慢请求下慢请求需约 36 个连接，超过隔离池慢侧的 24 个：<strong>只隔离连接池反而最差</strong>（快请求 P50 5.8～6.5 秒），因为慢请求占满共用 200 个线程；连接池 + 线程池都隔离后快请求 P99 恢复到 3.6 ms。</li>
+<li>舱壁要覆盖所有会被占满的共享资源，包括连接池和线程池；慢的一侧限并发、有界队列、满了快速失败。</li>
+<li>信号量隔离轻量、保留 ThreadLocal，但救不了已占住线程的阻塞调用；线程池隔离能真正挪走阻塞调用，代价是线程和上下文传递（联网核查，截至 2026-11）。Sentinel 用并发线程数控制、Resilience4j 提供 <code>SemaphoreBulkhead</code> &#x2F; <code>ThreadPoolBulkhead</code>、<code>BulkheadFullException</code> 需单独告警。</li>
+<li>容量仍按 Little 定律（并发 ≈ 到达率 × 耗时）估算，按健康态需求 + 余量定，并配超时；所有数字限于本机特定负载，不可外推为生产 SLA。</li>
+</ol>
+<h2 id="参考资料"><a href="#参考资料" class="headerlink" title="参考资料"></a>参考资料</h2><ul>
+<li>Resilience4j 官方文档（Bulkhead &#x2F; ThreadPoolBulkhead &#x2F; TimeLimiter） <a target="_blank" rel="noopener" href="https://resilience4j.readme.io/docs/bulkhead">https://resilience4j.readme.io/docs/bulkhead</a></li>
+<li>Hystrix Wiki（线程池隔离与信号量隔离） <a target="_blank" rel="noopener" href="https://github.com/Netflix/Hystrix/wiki/Configuration">https://github.com/Netflix/Hystrix/wiki/Configuration</a></li>
+<li>Sentinel 官方文档（并发线程数 &#x2F; 流量控制） <a target="_blank" rel="noopener" href="https://github.com/alibaba/Sentinel/wiki">https://github.com/alibaba/Sentinel/wiki</a></li>
+<li>Microsoft Azure 架构中心：Bulkhead pattern <a target="_blank" rel="noopener" href="https://learn.microsoft.com/azure/architecture/patterns/bulkhead">https://learn.microsoft.com/azure/architecture/patterns/bulkhead</a></li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Resilience4j/" rel="tag"># Resilience4j</a>
+              <a href="/tags/%E6%80%A7%E8%83%BD%E8%B0%83%E4%BC%98/" rel="tag"># 性能调优</a>
+              <a href="/tags/Sentinel/" rel="tag"># Sentinel</a>
+              <a href="/tags/%E8%88%B1%E5%A3%81%E9%9A%94%E7%A6%BB/" rel="tag"># 舱壁隔离</a>
+              <a href="/tags/Bulkhead/" rel="tag"># Bulkhead</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%8F%AF%E7%94%A8%E5%8C%BA%E6%95%85%E9%9A%9C%E6%BC%94%E7%BB%83/" rel="prev" title="冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill">
+                  <i class="fa fa-angle-left"></i> 冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E9%98%9F%E5%88%97%E4%B8%8E%E6%8B%92%E7%BB%9D%E7%AD%96%E7%95%A5/" rel="next" title="过载时无界队列让 P50 变 12 秒，有界队列+拒绝把 P99 压到 0.9 秒">
+                  过载时无界队列让 P50 变 12 秒，有界队列+拒绝把 P99 压到 0.9 秒 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

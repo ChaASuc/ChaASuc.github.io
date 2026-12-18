@@ -1,0 +1,26 @@
+<mxGraphModel dx="1000" dy="460" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1100" pageHeight="540" math="0" shadow="0">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="title" value="缓存三兄弟：穿透、击穿、雪崩的区别与解法" style="text;html=1;align=center;verticalAlign=middle;fontSize=20;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+      <mxGeometry x="250" y="14" width="500" height="30" as="geometry"/>
+    </mxCell>
+    <mxCell id="sub" value="三者区别只在一点：查不存在的 key / 单个热点 key 过期 / 一批 key 同时过期" style="text;html=1;align=center;fontSize=12;fontColor=#64748B;" vertex="1" parent="1">
+      <mxGeometry x="180" y="44" width="640" height="22" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="penetration" value="缓存穿透&#10;查不存在的 key&#10;&#10;现象：缓存和 DB 都没有&#10;请求全部打到 DB&#10;高并发下压垮数据库&#10;&#10;✓ 解法&#10;· 布隆过滤器提前拦截&#10;· 缓存空值 + 短 TTL&#10;&#10;布隆：多个哈希函数映射位数组，“不存在”一定准，“存在”可能误判" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DC2626;strokeWidth=2;align=center;verticalAlign=top;spacing=8;spacingTop=8;fontSize=12.5;" vertex="1" parent="1">
+      <mxGeometry x="30" y="85" width="290" height="290" as="geometry"/>
+    </mxCell>
+    <mxCell id="breakdown" value="缓存击穿&#10;单个热点 key 过期&#10;&#10;现象：超高访问的热点 key&#10;恰好过期，瞬间大量请求&#10;同时涌向 DB&#10;&#10;✓ 解法&#10;· 热点 key 不设过期时间&#10;· 互斥锁只放一个请求回源&#10;· 限流 + 降级 + 后台预热&#10;&#10;互斥锁需配合后台更新，保证数据新鲜" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#F59E0B;strokeWidth=2;align=center;verticalAlign=top;spacing=8;spacingTop=8;fontSize=12.5;" vertex="1" parent="1">
+      <mxGeometry x="355" y="85" width="290" height="290" as="geometry"/>
+    </mxCell>
+    <mxCell id="avalanche" value="缓存雪崩&#10;大批 key 同时失效&#10;&#10;现象：相同过期时间导致&#10;某一时刻集体失效&#10;或缓存服务整体宕机&#10;&#10;✓ 解法&#10;· 过期时间加随机偏移量&#10;· 多级缓存 + 熔断降级&#10;· 高可用集群防整体宕机&#10;&#10;随机偏移靠取值范围大，与质数无关" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;strokeWidth=2;align=center;verticalAlign=top;spacing=8;spacingTop=8;fontSize=12.5;" vertex="1" parent="1">
+      <mxGeometry x="680" y="85" width="290" height="290" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="summary" value="速记：穿透 = 查不存在　｜　击穿 = 一个热点过期　｜　雪崩 = 一批同时过期 / 服务宕机" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;align=center;verticalAlign=middle;fontSize=13;fontStyle=1;" vertex="1" parent="1">
+      <mxGeometry x="30" y="400" width="940" height="45" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>

@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价“主库返回成功、从库也配了半同步，主库宕机总该不丢了吧？”未必。一组 mysql:8.0.36 的实测里：异步复制在 15 秒网络分区后杀主库，丢了约 68～71% 的客户端已确认事务；换成半同步并把超时设为 5 秒，从库不可达时主库先卡 5 秒，随后自动降级成异步，降级期间确认的事务照样全丢。本文给出两套完整的丢失账本、降级时间">
+<meta property="og:type" content="article">
+<meta property="og:title" content="分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/MySQL%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%A4%8D%E5%88%B6%E4%B8%A2%E4%BA%8B%E5%8A%A1%E4%B8%8E%E5%8D%8A%E5%90%8C%E6%AD%A5%E9%99%8D%E7%BA%A7/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价“主库返回成功、从库也配了半同步，主库宕机总该不丢了吧？”未必。一组 mysql:8.0.36 的实测里：异步复制在 15 秒网络分区后杀主库，丢了约 68～71% 的客户端已确认事务；换成半同步并把超时设为 5 秒，从库不可达时主库先卡 5 秒，随后自动降级成异步，降级期间确认的事务照样全丢。本文给出两套完整的丢失账本、降级时间">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="高可用">
+<meta property="article:tag" content="复制">
+<meta property="article:tag" content="半同步">
+<meta property="article:tag" content="MGR">
+<meta property="article:tag" content="稳定性与运维">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/MySQL%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%A4%8D%E5%88%B6%E4%B8%A2%E4%BA%8B%E5%8A%A1%E4%B8%8E%E5%8D%8A%E5%90%8C%E6%AD%A5%E9%99%8D%E7%BA%A7/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/MySQL%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%A4%8D%E5%88%B6%E4%B8%A2%E4%BA%8B%E5%8A%A1%E4%B8%8E%E5%8D%8A%E5%90%8C%E6%AD%A5%E9%99%8D%E7%BA%A7/","path":"2026/11/24/MySQL稳定性-复制丢事务与半同步降级/","title":"分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%88%86%E5%8C%BA-15-%E7%A7%92%E5%86%8D%E6%9D%80%E4%B8%BB%E5%BA%93%EF%BC%8C%E4%B8%A2-68-71-%E5%B7%B2%E7%A1%AE%E8%AE%A4%E4%BA%8B%E5%8A%A1%EF%BC%9A%E5%BC%82%E6%AD%A5%E5%A4%8D%E5%88%B6%E7%9A%84%E4%BB%A3%E4%BB%B7"><span class="nav-number">1.</span> <span class="nav-text">分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E6%95%85%E9%9A%9C%E7%8E%B0%E8%B1%A1%EF%BC%9A%E6%8F%90%E5%8D%87%E4%BB%8E%E5%BA%93%E5%90%8E%EF%BC%8C%E4%B8%80%E5%A4%A7%E6%89%B9%E2%80%9D%E5%86%99%E6%88%90%E5%8A%9F%E2%80%9D%E7%9A%84%E4%BA%8B%E5%8A%A1%E4%B8%8D%E8%A7%81%E4%BA%86"><span class="nav-number">1.1.</span> <span class="nav-text">一、故障现象：提升从库后，一大批”写成功”的事务不见了</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%AE%9E%E6%B5%8B%E5%A4%8D%E7%8E%B0%E4%B8%80%EF%BC%9A%E5%BC%82%E6%AD%A5%E5%A4%8D%E5%88%B6%EF%BC%8C%E5%88%86%E5%8C%BA-15-%E7%A7%92%E5%86%8D%E6%9D%80%E4%B8%BB%E5%BA%93"><span class="nav-number">1.2.</span> <span class="nav-text">二、实测复现一：异步复制，分区 15 秒再杀主库</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%AE%9E%E6%B5%8B%E5%A4%8D%E7%8E%B0%E4%BA%8C%EF%BC%9A%E5%8D%8A%E5%90%8C%E6%AD%A5-5-%E7%A7%92%E8%B6%85%E6%97%B6%EF%BC%8C%E9%99%8D%E7%BA%A7%E5%90%8E%E7%9A%84%E7%A1%AE%E8%AE%A4%E5%85%A8%E4%B8%A2"><span class="nav-number">1.3.</span> <span class="nav-text">三、实测复现二：半同步 5 秒超时，降级后的确认全丢</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%A0%B9%E5%9B%A0%E4%B8%8E%E6%9C%BA%E5%88%B6%EF%BC%9A%E4%B8%A4%E4%B8%AA%E5%AE%B9%E6%98%93%E8%B8%A9%E7%9A%84%E2%80%9D%E4%BB%A5%E4%B8%BA%E2%80%9D"><span class="nav-number">1.4.</span> <span class="nav-text">四、根因与机制：两个容易踩的”以为”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E8%A7%A3%E5%86%B3%E6%96%B9%E6%A1%88%E4%B8%8E%E5%85%B3%E9%94%AE%E5%8F%82%E6%95%B0"><span class="nav-number">1.5.</span> <span class="nav-text">五、解决方案与关键参数</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、前后对比与适用边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/MySQL%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%A4%8D%E5%88%B6%E4%B8%A2%E4%BA%8B%E5%8A%A1%E4%B8%8E%E5%8D%8A%E5%90%8C%E6%AD%A5%E9%99%8D%E7%BA%A7/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%A8%B3%E5%AE%9A%E6%80%A7%E4%B8%8E%E8%BF%90%E7%BB%B4/" itemprop="url" rel="index"><span itemprop="name">稳定性与运维</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="分区-15-秒再杀主库，丢-68-71-已确认事务：异步复制的代价"><a href="#分区-15-秒再杀主库，丢-68-71-已确认事务：异步复制的代价" class="headerlink" title="分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价"></a>分区 15 秒再杀主库，丢 68-71% 已确认事务：异步复制的代价</h1><p>“主库返回成功、从库也配了半同步，主库宕机总该不丢了吧？”未必。一组 <code>mysql:8.0.36</code> 的实测里：异步复制在 15 秒网络分区后杀主库，丢了约 <strong>68～71%</strong> 的客户端已确认事务；换成半同步并把超时设为 5 秒，从库不可达时主库先卡 5 秒，<strong>随后自动降级成异步</strong>，降级期间确认的事务照样全丢。本文给出两套完整的丢失账本、降级时间线，以及 <code>rpl_semi_sync_source_timeout</code>、<code>sync_binlog</code> &#x2F; <code>innodb_flush_log_at_trx_commit</code>“双一”和 MGR 的选型边界。</p>
+<span id="more"></span>
+
+<h2 id="一、故障现象：提升从库后，一大批”写成功”的事务不见了"><a href="#一、故障现象：提升从库后，一大批”写成功”的事务不见了" class="headerlink" title="一、故障现象：提升从库后，一大批”写成功”的事务不见了"></a>一、故障现象：提升从库后，一大批”写成功”的事务不见了</h2><p><strong>现象</strong>：主从之间网络中断一段时间，应用仍在主库上持续收到提交成功；之后主库宕机、从库被提升为新主，发现一大批已确认事务不在新主上。</p>
+<p>实验环境：<code>mysql:8.0.36</code>（Docker），<code>pymysql 2.2.8</code>，1 主 1 从，GTID 复制（<code>SOURCE_AUTO_POSITION=1</code>）。除专门对照外所有节点都是**”双一”**：<code>sync_binlog=1</code> + <code>innodb_flush_log_at_trx_commit=1</code>。4 个写线程各自自动提交 <code>INSERT</code> 小记录，实测速率在每秒 150～320 个事务之间波动（同一台机器不同批次负载不同）。故障注入是 <code>docker network disconnect</code>（网络分区）和 <code>docker kill</code>（进程消失）；整机掉电、磁盘故障都没有模拟。MySQL 本身没有自动故障转移，提升从库是脚本手动做的（<code>STOP REPLICA; RESET REPLICA ALL; SET GLOBAL read_only=OFF</code>），外部编排工具未测。【实测条件】</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;主库持续提交，客户端收到 OK&quot;] --&gt; B&#123;&quot;主从之间网络是否中断？&quot;&#125;
+    B --&gt;|&quot;异步复制&quot;| C[&quot;主库照常确认，从库收不到&quot;]
+    C --&gt; D[&quot;杀主库 → 提升从库&quot;]
+    D --&gt; E[&quot;已确认事务丢失，量 ≈ 分区时长 × 写入速率&quot;]
+    B --&gt;|&quot;半同步 + 超时 5 秒&quot;| F[&quot;先卡 5 秒，随后 status=OFF 降级异步&quot;]
+    F --&gt; G[&quot;降级后确认的事务全部丢失&quot;]
+    B --&gt;|&quot;半同步 + 超时长&quot;| H[&quot;写入卡死，但已确认事务 0 丢失&quot;]
+    B --&gt;|&quot;MGR 多数派认证&quot;| I[&quot;不丢，但切换窗口约 22～26 秒&quot;]
+    classDef risk fill:#ffe6e6,stroke:#c92a2a,color:#222
+    classDef safe fill:#e6f7e6,stroke:#2b8a3e,color:#222
+    class C,E,G risk
+    class H,I safe</code></pre>
+
+<h2 id="二、实测复现一：异步复制，分区-15-秒再杀主库"><a href="#二、实测复现一：异步复制，分区-15-秒再杀主库" class="headerlink" title="二、实测复现一：异步复制，分区 15 秒再杀主库"></a>二、实测复现一：异步复制，分区 15 秒再杀主库</h2><p><code>async</code> 组：写入开始后第 8 秒断开从库网络，继续写 15 秒后杀主库，再接回网络、提升从库。<code>async_nopart</code> 组：不断网，第 8 秒直接杀主库。各 3 次。【实测】</p>
+<table>
+<thead>
+<tr>
+<th>观测项</th>
+<th><code>async</code>（分区 15 秒再杀主库）</th>
+<th><code>async_nopart</code>（直接杀主库）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>断网期间 &#x2F; 杀主库前客户端确认</td>
+<td><strong>4840 &#x2F; 5037 &#x2F; 5001</strong> 个事务（308～322 个&#x2F;秒，主库完全没受影响）</td>
+<td>杀主库瞬间确认 20～22 个</td>
+</tr>
+<tr>
+<td>客户端确认过但新主上没有的事务</td>
+<td><strong>4855 &#x2F; 5044 &#x2F; 5029 条（约占全部确认的 68～71%）</strong></td>
+<td><strong>0 &#x2F; 0 &#x2F; 0 条</strong></td>
+</tr>
+<tr>
+<td>旧主重启后，旧主有而新主没有的错误事务（<code>GTID_SUBTRACT</code>）</td>
+<td><strong>4858 &#x2F; 5047 &#x2F; 5029 个</strong></td>
+<td>1 &#x2F; 1 &#x2F; 4 个</td>
+</tr>
+<tr>
+<td>丢失集中的时间段</td>
+<td>断网后 +8.4～+24.1 秒（相对写入开始）</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>结论很直白：<strong>异步复制下，只要主库自己能写、从库收不到，主库就一直在”确认”，且不报任何错</strong>。丢失量 ≈ 分区时长 × 写入速率——本次 15 秒 × 约 300 事务&#x2F;秒 ≈ 5000 条。直接杀主库（无分区）这 3 次没丢已确认事务：从库几乎实时收到了 relay log；旧主多出来的 1～4 个事务是”主库已提交、客户端还没收到确认就被杀”的，对客户端不算丢。但这不是保证：后面放宽刷盘的对照里，6 次中有 1 次丢了 2 条已确认事务。</p>
+<p>⚠️ 静默断网下，<code>Seconds_Behind_Source</code> 可能一直显示 0——IO 线程要到 <code>replica_net_timeout</code>（默认 60 秒）才发现断连，而 SQL 线程已经追平。这是机制推断，<strong>本篇没有测</strong>【推测 &#x2F; 经验值】。监控应看主从 <code>gtid_executed</code> 之差或心跳表。</p>
+<h2 id="三、实测复现二：半同步-5-秒超时，降级后的确认全丢"><a href="#三、实测复现二：半同步-5-秒超时，降级后的确认全丢" class="headerlink" title="三、实测复现二：半同步 5 秒超时，降级后的确认全丢"></a>三、实测复现二：半同步 5 秒超时，降级后的确认全丢</h2><p>半同步参数：<code>rpl_semi_sync_source_wait_for_replica_count=1</code>、<code>rpl_semi_sync_source_wait_point=AFTER_SYNC</code>。三组对照：<code>semi</code>（超时 5 秒，分区 15 秒再杀主库）、<code>semi_forever</code>（超时 1 小时，同样分区）、<code>semi_nopart</code>（超时 5 秒，不断网直接杀主库）。各 3 次。【实测】</p>
+<table>
+<thead>
+<tr>
+<th>观测项</th>
+<th><code>semi</code>（超时 5 秒）</th>
+<th><code>semi_forever</code>（超时 1 小时）</th>
+<th><code>semi_nopart</code>（直接杀主库）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>断网后每秒确认的事务数</td>
+<td>第 0 秒 150～164，<strong>第 1～4 秒全是 0</strong>，第 5 秒 32～45，之后每秒约 140～285；最后一次确认在 16.1～16.3 秒</td>
+<td>第 0 秒 159～168，<strong>之后每秒都是 0</strong>；最后一次确认在断网后 0.7～0.8 秒</td>
+<td>—</td>
+</tr>
+<tr>
+<td>断网到杀主库之间最长空档</td>
+<td><strong>5.0 &#x2F; 5.0 &#x2F; 5.0 秒</strong>（&#x3D; 超时）</td>
+<td><strong>15.4 &#x2F; 15.4 &#x2F; 15.4 秒</strong></td>
+<td>0</td>
+</tr>
+<tr>
+<td>杀主库前 <code>Rpl_semi_sync_source_status</code></td>
+<td><strong><code>OFF</code></strong></td>
+<td><code>ON</code></td>
+<td><code>ON</code></td>
+</tr>
+<tr>
+<td>客户端确认过但新主上没有的事务</td>
+<td><strong>2627 &#x2F; 2464 &#x2F; 2382 条</strong></td>
+<td><strong>0 &#x2F; 0 &#x2F; 0 条</strong></td>
+<td><strong>0 &#x2F; 0 &#x2F; 0 条</strong></td>
+</tr>
+<tr>
+<td>旧主重启后的错误事务</td>
+<td>2634 &#x2F; 2467 &#x2F; 2387 个</td>
+<td><strong>20 &#x2F; 20 &#x2F; 20 个</strong></td>
+<td>1 &#x2F; 3 &#x2F; 0 个</td>
+</tr>
+</tbody></table>
+<p><strong>最关键的一条读数</strong>：把 <code>semi</code> 组第 5 秒起的每秒确认数累加，3 次分别是 2627、2464、2382——<strong>恰好等于丢失条数</strong>。也就是说半同步在从库不可达时并不是”阻塞写入”，而是”阻塞 <code>rpl_semi_sync_source_timeout</code> 这么久，然后降级为异步”；<strong>降级之后确认的事务全部丢了</strong>。半同步不等于不丢，要看降级有没有发生、降级期间主库有没有死。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant C as 写客户端
+    participant M as 主库
+    participant R as 从库
+    Note over C,R: t=0 起 4 线程提交，约 150～320 事务/秒
+    Note over M,R: t=8s docker network disconnect 从库
+    C-&gt;&gt;M: 第 0 秒仍确认 150～164 个
+    M-&gt;&gt;R: 等待 ACK，收不到
+    Note over C,M: 第 1～4 秒确认数为 0（卡住）
+    M-&gt;&gt;M: 第 5 秒 rpl_semi_sync_source_timeout 到期，status=OFF，降级异步
+    C-&gt;&gt;M: 第 5 秒起恢复确认，约 140～285 个/秒
+    Note over M,R: t=23s docker kill 主库，提升从库
+    Note over C,R: 降级后确认的 2382～2627 个事务全部丢失</code></pre>
+
+<p>另外三点值得单独记下：</p>
+<ul>
+<li><strong>超时设很长（1 小时）可以不丢，但写入直接卡死</strong>：<code>semi_forever</code> 里断网后只有头 0.7～0.8 秒还有确认，之后 15 秒一个都没有。这等于把”从库不可用”变成”主库不可写”，必须自己准备降级预案。</li>
+<li><strong><code>Rpl_semi_sync_source_yes_tx</code> &#x2F; <code>no_tx</code> 不是事务计数器</strong>：<code>no_tx</code> 是 1132～1272，约为丢失条数的一半。我推测它按组提交的批次计数，<strong>没有核对计数规则</strong>【推测】。判断丢失量要用”降级后每秒确认数累加”，不要拿 <code>no_tx</code> 当事务数。</li>
+<li><strong>没有分区、直接杀主库时半同步 3 次都是 0 丢失</strong>；早一版脚本的 <code>semi</code> 三次丢失是 1504 &#x2F; 3637 &#x2F; 3696 条（当时写入速率更高、更不稳，95～235 个&#x2F;秒），机制和”丢失 &#x3D; 降级后确认数”一致——<strong>绝对数字取决于当时的写入速率，不同模式之间不能直接比大小</strong>。</li>
+</ul>
+<h2 id="四、根因与机制：两个容易踩的”以为”"><a href="#四、根因与机制：两个容易踩的”以为”" class="headerlink" title="四、根因与机制：两个容易踩的”以为”"></a>四、根因与机制：两个容易踩的”以为”</h2><p><strong>以为一：’半同步保证不丢’。</strong> 它保证的是”<strong>没降级时</strong>，已确认的事务至少在一个从库的 relay log 里”。一旦超时降级，语义就退回异步。官方手册对 <code>rpl_semi_sync_source_timeout</code> 的定义就是”源等待从库确认提交多久后超时并<strong>恢复为异步复制</strong>“，默认 10000 毫秒（10 秒），单位为毫秒（截至 2026-11 核查）。所以运维上最重要的一条规则是：<strong>监控 <code>Rpl_semi_sync_source_status</code>，变成 <code>OFF</code> 立即按事故级别告警</strong>。</p>
+<p><code>AFTER_SYNC</code> 还解释了一个反直觉现象：等待 ACK 的事务<strong>已经写进主库 binlog 并刷盘，但还没提交到存储引擎</strong>；主库重启时崩溃恢复会把它们提交出来，于是旧主上多出一批新主没有的”错误事务”——<code>semi_forever</code> 里正好是 20 个 &#x3D; 杀主库前 16 次读超时 + 杀主库时 4 个在途事务（数字吻合，没有核对 binlog）【推测】。<strong>故障转移后旧主不能直接复用</strong>。</p>
+<p><strong>以为二：’从库收到 ACK 就等于回放完了’。</strong> 半同步等的是从库<strong>收到</strong>（写入 relay log），不是<strong>回放完</strong>。所以提升前仍要等积压回放完，否则那部分事务就不在新主上——那是另一种形式的丢数据。本篇实测：双一设置下单线程回放积压约 1.4 万事务要 177～215 秒（约 67～77 个&#x2F;秒），放宽从库刷盘后单线程 6.4～8.0 秒；提升前用 <code>WAIT_FOR_EXECUTED_GTID_SET</code> 等回放完。这些绝对数字依赖本机磁盘，只作量级参考。</p>
+<h2 id="五、解决方案与关键参数"><a href="#五、解决方案与关键参数" class="headerlink" title="五、解决方案与关键参数"></a>五、解决方案与关键参数</h2><p>版本&#x2F;术语事实（截至 2026-11 联网核查）：</p>
+<table>
+<thead>
+<tr>
+<th>事实</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>术语变更</td>
+<td>MySQL <strong>8.0.26</strong> 起半同步插件改用 source &#x2F; replica 术语：<code>rpl_semi_sync_master_timeout</code> → **<code>rpl_semi_sync_source_timeout</code>**，<code>Rpl_semi_sync_master_status</code> → <code>Rpl_semi_sync_source_status</code>，插件文件为 <code>semisync_source.so</code> &#x2F; <code>semisync_replica.so</code></td>
+</tr>
+<tr>
+<td>默认值</td>
+<td><code>rpl_semi_sync_source_timeout</code> 默认 <strong>10000 毫秒（10 秒）</strong>，范围 0～4294967295，可动态修改；<code>rpl_semi_sync_source_enabled</code> 默认 OFF</td>
+</tr>
+<tr>
+<td>降级定义</td>
+<td>超时后源”恢复为异步复制”，<code>Rpl_semi_sync_source_status</code> 从 ON 变 OFF；有从库重新 ACK 后才恢复 ON（<strong>本篇没有测恢复耗时</strong>）【没有测到】</td>
+</tr>
+<tr>
+<td>等待点</td>
+<td><code>rpl_semi_sync_source_wait_point=AFTER_SYNC</code> 是默认：写 binlog 并刷盘 → 等 ACK → 提交引擎；<code>AFTER_COMMIT</code> 是提交后再等，主库故障时可能丢数据给其他客户端看到</td>
+</tr>
+<tr>
+<td>“双一”</td>
+<td><code>sync_binlog=1</code> + <code>innodb_flush_log_at_trx_commit=1</code>：MySQL 官方手册明确推荐这两个设置用于”复制场景下最大可能的持久性与一致性”</td>
+</tr>
+<tr>
+<td>MGR</td>
+<td>单主模式（<code>group_replication_single_primary_mode=ON</code>）下写入走多数派认证；<code>group_replication_consistency</code> 在 8.0 默认 <code>EVENTUAL</code>，8.4.0 起默认 <code>BEFORE_ON_PRIMARY_FAILOVER</code>（新主回放完积压前阻塞请求）</td>
+</tr>
+</tbody></table>
+<p>常用的查看与设置命令（8.0.26+ 新插件名；旧插件安装的实例请用 <code>master</code> 系列旧名）：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 现场取证：半同步是否还在生效</span></span><br><span class="line"><span class="keyword">SHOW</span> <span class="keyword">GLOBAL</span> STATUS <span class="keyword">LIKE</span> <span class="string">&#x27;Rpl_semi_sync_source%&#x27;</span>;</span><br><span class="line"><span class="keyword">SHOW</span> VARIABLES <span class="keyword">LIKE</span> <span class="string">&#x27;rpl_semi_sync%&#x27;</span>;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 运行中调整超时（单位毫秒；持久化要写 my.cnf）</span></span><br><span class="line"><span class="keyword">SET</span> <span class="keyword">GLOBAL</span> rpl_semi_sync_source_timeout <span class="operator">=</span> <span class="number">5000</span>;   <span class="comment">-- 短超时：可用性优先</span></span><br><span class="line"><span class="comment">-- SET GLOBAL rpl_semi_sync_source_timeout = 3600000;  -- 长超时：一致性优先，但主库可能不可写</span></span><br><span class="line"></span><br><span class="line"><span class="comment">-- 双一与 GTID 基础配置（my.cnf，[mysqld] 段）</span></span><br><span class="line"><span class="comment">-- sync_binlog = 1</span></span><br><span class="line"><span class="comment">-- innodb_flush_log_at_trx_commit = 1</span></span><br><span class="line"><span class="comment">-- gtid_mode = ON</span></span><br><span class="line"><span class="comment">-- enforce_gtid_consistency = ON</span></span><br></pre></td></tr></table></figure>
+
+<p>防复发清单：</p>
+<ol>
+<li><strong>监控三件事</strong>：<code>Rpl_semi_sync_source_status</code>（是否 <code>OFF</code>）、主从 <code>gtid_executed</code> 之差、<code>Retrieved_Gtid_Set</code> 与 <code>Executed_Gtid_Set</code> 之差（回放积压）。</li>
+<li><strong>超时按业务取舍</strong>：短超时（几秒）&#x3D; 可用性优先，接受降级窗口内可能丢数据；长超时 &#x3D; 一致性优先，接受从库一挂主库就不可写，并自建写入降级预案。</li>
+<li><strong>提升前必须等回放完</strong>：<code>WAIT_FOR_EXECUTED_GTID_SET</code>；不要为了快而不等回放就提升。</li>
+<li><strong>关键数据始终要有幂等 + 对账 + 可重放来源（消息 &#x2F; 日志）</strong>【经验值】——无论异步、半同步还是 MGR，这都是最后一道防线。</li>
+</ol>
+<h2 id="六、前后对比与适用边界"><a href="#六、前后对比与适用边界" class="headerlink" title="六、前后对比与适用边界"></a>六、前后对比与适用边界</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>本篇实测丢失</th>
+<th>可用性代价</th>
+<th>适用边界</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>异步复制</td>
+<td>分区 15 秒丢 <strong>68～71%</strong> 已确认事务；直接杀主库 0（放宽刷盘对照里 6 次有 1 次丢 2 条）</td>
+<td>主库一直可写</td>
+<td>接受丢失风险；必须监控 GTID 差</td>
+</tr>
+<tr>
+<td>半同步（超时 5 秒）</td>
+<td>降级后 2382～2627 条全丢</td>
+<td>卡 5 秒后恢复可写</td>
+<td>能接受降级窗口风险；必须监控 <code>status</code></td>
+</tr>
+<tr>
+<td>半同步（超时 1 小时）</td>
+<td><strong>0 条</strong>（3 次）</td>
+<td>从库不可达时写入卡死</td>
+<td>一致性优先、有写入降级预案</td>
+</tr>
+<tr>
+<td>MGR（单主， EVENTUAL）</td>
+<td><code>kill</code> 3 次 + <code>part</code> 3 次共 <strong>6 次 0 丢失</strong></td>
+<td>切换窗口约 <strong>22～26 秒</strong>（<code>member_expel_timeout=5</code>）；少数派主库显示正常却写不进</td>
+<td>要求”确认过的不能丢”、能接受约 25 秒窗口；生产要配路由层（本篇没测）</td>
+</tr>
+</tbody></table>
+<p>所有数字都来自小实例（700 MB、128 MB 缓冲池、4～8 写线程）、每项 2～3 次的本机实测；写入速率、磁盘 fsync 能力、网络质量一变，绝对数字就变，<strong>不要外推成生产 SLA</strong>【实测条件】。另外”半同步的切换窗口”本篇<strong>没有测</strong>（提升步骤是手动做的）【没有测到】。</p>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li><strong>“双一保证不丢”——不对</strong>。<code>sync_binlog=1</code> + <code>innodb_flush_log_at_trx_commit=1</code> 保证的是<strong>单机崩溃安全</strong>（已提交事务落盘），不保证<strong>主从之间</strong>不丢；网络分区下异步复制照样丢 68～71%。</li>
+<li><strong>“开了半同步就不会丢”——不对</strong>。超时降级后立即退回异步，降级期间确认的事务全丢。要看 <code>Rpl_semi_sync_source_status</code>，不能只看”插件装了”。</li>
+<li><strong>“ <code>Rpl_semi_sync_source_no_tx</code> 就是丢了几个事务”——不对</strong>。它约是丢失条数的一半，按组提交批次计数（推测），要用”降级后每秒确认数累加”对账。</li>
+<li><strong>“从库 ACK 了就可以直接提升”——不对</strong>。ACK 只表示收到 relay log，不表示回放完；不等回放就提升会丢积压的那部分事务。</li>
+<li><strong>“MGR 零丢失就没有代价”——不对</strong>。它有约 22～26 秒切换窗口、少数派卡死、需要路由层等代价；而且 8.0 与 8.4 的 <code>group_replication_consistency</code> 默认值不同，别照搬旧配置。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>异步复制的丢失量 ≈ 分区时长 × 写入速率；本篇 15 秒分区丢了约 5000 条已确认事务，占全部确认的 **68～71%**，主库全程不报错。</li>
+<li>半同步在从库不可达时先卡 <code>rpl_semi_sync_source_timeout</code>（默认 10 秒，本篇设 5 秒），随后<strong>自动降级异步</strong>；降级之后确认的 2382～2627 条全部丢失，恰好等于第 5 秒起每秒确认数之和。</li>
+<li>把超时设到 1 小时可以做到 0 丢失，但代价是从库不可达时主库写入卡死；<code>Rpl_semi_sync_source_status=OFF</code> 必须立即告警。</li>
+<li>提升新主前要用 <code>WAIT_FOR_EXECUTED_GTID_SET</code> 等回放完；旧主不能直接接回，先用 <code>GTID_SUBTRACT</code> 查错误事务。</li>
+<li>MGR 用多数派认证做到 6 次 0 丢失，但有约 25 秒切换窗口与少数派卡死问题；选型是”丢数据风险 vs 可用性 vs 切换窗口”的取舍，关键数据始终要有幂等、对账和可重放来源。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E9%AB%98%E5%8F%AF%E7%94%A8/" rel="tag"># 高可用</a>
+              <a href="/tags/%E5%A4%8D%E5%88%B6/" rel="tag"># 复制</a>
+              <a href="/tags/%E5%8D%8A%E5%90%8C%E6%AD%A5/" rel="tag"># 半同步</a>
+              <a href="/tags/MGR/" rel="tag"># MGR</a>
+              <a href="/tags/%E7%A8%B3%E5%AE%9A%E6%80%A7%E4%B8%8E%E8%BF%90%E7%BB%B4/" rel="tag"># 稳定性与运维</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/MySQL%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E8%BF%9E%E6%8E%A5%E6%95%B0%E6%89%93%E6%BB%A1/" rel="prev" title="连接数打满，root 只靠 1 个预留名额登录：Too many connections 实测">
+                  <i class="fa fa-angle-left"></i> 连接数打满，root 只靠 1 个预留名额登录：Too many connections 实测
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/MySQL%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E4%B8%BB%E9%94%AE%E8%AF%AF%E9%80%89%E4%B8%8E%E5%BB%B6%E8%BF%9F%E5%85%B3%E8%81%94/" rel="next" title="962ms→9ms：MySQL 主键误选的 90 倍优化，为什么 FORCE INDEX 没用">
+                  962ms→9ms：MySQL 主键误选的 90 倍优化，为什么 FORCE INDEX 没用 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

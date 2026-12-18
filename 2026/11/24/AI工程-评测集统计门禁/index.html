@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁“新版 prompt 在 80 条评测集上高了 3 个点，能不能上线？”评审会上很容易把这句话含糊过去。要先分清问的是”看起来高”还是”真的高”：【模拟，20 万次】即使真有 +3 个点的提升，80 条评测集也只有 6% 的概率检出；要有八成把握，大约需要 1000 条。本文把配对比较、McNemar 检验、配">
+<meta property="og:type" content="article">
+<meta property="og:title" content="80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E8%AF%84%E6%B5%8B%E9%9B%86%E7%BB%9F%E8%AE%A1%E9%97%A8%E7%A6%81/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁“新版 prompt 在 80 条评测集上高了 3 个点，能不能上线？”评审会上很容易把这句话含糊过去。要先分清问的是”看起来高”还是”真的高”：【模拟，20 万次】即使真有 +3 个点的提升，80 条评测集也只有 6% 的概率检出；要有八成把握，大约需要 1000 条。本文把配对比较、McNemar 检验、配">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="评测体系">
+<meta property="article:tag" content="Prompt工程">
+<meta property="article:tag" content="统计检验">
+<meta property="article:tag" content="McNemar">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E8%AF%84%E6%B5%8B%E9%9B%86%E7%BB%9F%E8%AE%A1%E9%97%A8%E7%A6%81/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E8%AF%84%E6%B5%8B%E9%9B%86%E7%BB%9F%E8%AE%A1%E9%97%A8%E7%A6%81/","path":"2026/11/24/AI工程-评测集统计门禁/","title":"80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#80-%E6%9D%A1%E8%AF%84%E6%B5%8B%E9%9B%86%E5%8D%B3%E4%BD%BF%E7%9C%9F%E6%9C%89-3-%E4%B8%AA%E7%82%B9%EF%BC%8C%E4%B9%9F%E5%8F%AA%E6%9C%89-6-%E6%A6%82%E7%8E%87%E6%A3%80%E5%87%BA%EF%BC%9Aprompt-%E4%B8%8A%E7%BA%BF%E7%9A%84%E7%BB%9F%E8%AE%A1%E9%97%A8%E7%A6%81"><span class="nav-number">1.</span> <span class="nav-text">80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A80-%E6%9D%A1%E9%87%8C%E7%9A%84%E2%80%9D%E9%AB%98-3-%E4%B8%AA%E7%82%B9%E2%80%9D%E5%8F%AA%E6%98%AF%E4%B8%A4%E4%B8%89%E6%9D%A1"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：80 条里的”高 3 个点”只是两三条</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%A8%A1%E6%8B%9F%E5%A4%8D%E7%8E%B0%EF%BC%9A%E5%90%8C%E6%A0%B7%E2%80%9D%E5%87%80%E5%A4%9A-3-%E6%9D%A1%E2%80%9D%EF%BC%8C%E7%BB%93%E8%AE%BA%E5%8F%AF%E4%BB%A5%E5%AE%8C%E5%85%A8%E7%9B%B8%E5%8F%8D"><span class="nav-number">1.2.</span> <span class="nav-text">二、模拟复现：同样”净多 3 条”，结论可以完全相反</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E6%9C%BA%E5%88%B6%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8F%AA%E7%BB%9F%E8%AE%A1%E7%BF%BB%E8%BD%AC%E6%A0%B7%E6%9C%AC"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因机制：为什么只统计翻转样本</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E9%85%8D%E5%A5%97%E6%96%B9%E6%A1%88%EF%BC%9A%E8%AF%84%E6%B5%8B%E4%BD%93%E7%B3%BB%E6%80%8E%E4%B9%88%E6%90%AD%EF%BC%88%E7%B4%A0%E6%9D%90-19-%E5%8F%B7-Q139-%E8%A1%A5%E5%85%85%EF%BC%89"><span class="nav-number">1.4.</span> <span class="nav-text">四、配套方案：评测体系怎么搭（素材 19 号 Q139 补充）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E6%97%A7%E6%B5%81%E7%A8%8B-vs-%E6%96%B0%E9%97%A8%E7%A6%81"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：旧流程 vs 新门禁</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E8%BE%B9%E7%95%8C%E4%B8%8E%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">六、边界与防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E8%AF%84%E6%B5%8B%E9%9B%86%E7%BB%9F%E8%AE%A1%E9%97%A8%E7%A6%81/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="80-条评测集即使真有-3-个点，也只有-6-概率检出：prompt-上线的统计门禁"><a href="#80-条评测集即使真有-3-个点，也只有-6-概率检出：prompt-上线的统计门禁" class="headerlink" title="80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁"></a>80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁</h1><p>“新版 prompt 在 80 条评测集上高了 3 个点，能不能上线？”评审会上很容易把这句话含糊过去。要先分清问的是”看起来高”还是”真的高”：<strong>【模拟，20 万次】即使真有 +3 个点的提升，80 条评测集也只有 6% 的概率检出；要有八成把握，大约需要 1000 条</strong>。本文把配对比较、McNemar 检验、配对自助法和非劣效门禁串成一条可执行的发布闸门，并交代这些数字的适用边界。</p>
+<span id="more"></span>
+
+<h2 id="一、问题现象：80-条里的”高-3-个点”只是两三条"><a href="#一、问题现象：80-条里的”高-3-个点”只是两三条" class="headerlink" title="一、问题现象：80 条里的”高 3 个点”只是两三条"></a>一、问题现象：80 条里的”高 3 个点”只是两三条</h2><p>3 个百分点乘以 80 条，就是 2～3 条样本的差别。两个版本在绝大多数题上答案相同，真正携带”谁更好”信息的只有结果发生<strong>翻转</strong>的题：旧版错、新版对（记为 b），旧版对、新版错（记为 c）。</p>
+<p>直接比两个正确率（81% vs 84%）然后把差值当成提升，等于把采样噪声当信号。正确的问题是：<strong>在 b 和 c 里，净多出来的那几条是稳定的趋势，还是抛硬币抛出来的？</strong></p>
+<h2 id="二、模拟复现：同样”净多-3-条”，结论可以完全相反"><a href="#二、模拟复现：同样”净多-3-条”，结论可以完全相反" class="headerlink" title="二、模拟复现：同样”净多 3 条”，结论可以完全相反"></a>二、模拟复现：同样”净多 3 条”，结论可以完全相反</h2><blockquote>
+<p><strong>数字性质声明</strong>：本节全部数字来自 <code>eval_stats.py</code> 的 <strong>20 万次【模拟】</strong>，不是线上实测。不一致率 d、真实提升幅度都是脚本里设定的<strong>假设</strong>；真实项目的 d 必须从你自己的新旧两版结果里统计。模拟也没有处理同一评测集被反复调优带来的多重比较方差。</p>
+</blockquote>
+<p><strong>1. 净增相同、翻转数不同，p 值和区间完全不同</strong>（n &#x3D; 80；精确 McNemar 双侧；配对自助法 95% 区间，单位百分点）：</p>
+<table>
+<thead>
+<tr>
+<th>新版变对 b &#x2F; 变错 c</th>
+<th>净增</th>
+<th>p 值</th>
+<th>差值 95% 区间</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>3 &#x2F; 0</td>
+<td>+3 条</td>
+<td><strong>0.250</strong></td>
+<td>[0.0, +8.8]</td>
+</tr>
+<tr>
+<td>4 &#x2F; 1</td>
+<td>+3 条</td>
+<td>0.375</td>
+<td>[−1.2, +8.8]</td>
+</tr>
+<tr>
+<td>6 &#x2F; 3</td>
+<td>+3 条</td>
+<td>0.508</td>
+<td>[−3.8, +11.2]</td>
+</tr>
+<tr>
+<td>12 &#x2F; 9</td>
+<td>+3 条</td>
+<td>0.664</td>
+<td>[−7.5, +15.0]</td>
+</tr>
+<tr>
+<td>20 &#x2F; 17</td>
+<td>+3 条</td>
+<td>0.743</td>
+<td>[−11.2, +18.8]</td>
+</tr>
+</tbody></table>
+<p>最乐观的情形（3 条变对、0 条变错）p 值也只有 0.25；翻转越多，区间越宽。还要留意一个技术细节：<strong>b &#x3D; 3、c &#x3D; 0 时配对自助法里 c 永远抽不出来，区间下限被卡在 0，低估了不确定性</strong>，这种边界情形应改用精确区间或 Newcombe 区间（Newcombe 区间的计算细节本次未逐项复核，标「待核实」）。</p>
+<p><strong>2. 两个版本其实一样好（真实差为 0），80 条里”看起来高 ≥ 3 条”有多常见</strong>（【模拟】20 万次；d &#x3D; 每道题新旧结果不一致的概率）：</p>
+<table>
+<thead>
+<tr>
+<th>d</th>
+<th>净多对 ≥ 3 条的概率</th>
+<th>≥ 2 条的概率</th>
+<th>McNemar 显著（p &lt; 0.05）的概率</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0.05</td>
+<td><strong>10.1%</strong></td>
+<td>22.0%</td>
+<td>0.48%</td>
+</tr>
+<tr>
+<td>0.10</td>
+<td><strong>18.5%</strong></td>
+<td>29.4%</td>
+<td>1.64%</td>
+</tr>
+<tr>
+<td>0.20</td>
+<td><strong>26.3%</strong></td>
+<td>35.1%</td>
+<td>2.67%</td>
+</tr>
+<tr>
+<td>0.30</td>
+<td><strong>30.3%</strong></td>
+<td>37.9%</td>
+<td>2.83%</td>
+</tr>
+</tbody></table>
+<p>版本其实没差别时，约 10%～30% 的概率仍然”看起来高 3 个点以上”，但经检验”显著”的不到 3%——<strong>检验的作用就是把这部分噪声过滤掉</strong>。</p>
+<p><strong>3. 真实提升 +3 个点（q_b &#x3D; 6.5%、q_c &#x3D; 3.5%，总不一致率 10%）时，不同评测集大小下的检出概率</strong>（【模拟】20 万次）：</p>
+<table>
+<thead>
+<tr>
+<th>评测集 n</th>
+<th>检出概率（p &lt; 0.05）</th>
+<th>真没差别时的误报率</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>80</strong></td>
+<td><strong>6%</strong></td>
+<td>1.9%</td>
+</tr>
+<tr>
+<td>200</td>
+<td>21%</td>
+<td>2.9%</td>
+</tr>
+<tr>
+<td>500</td>
+<td>52%</td>
+<td>3.2%</td>
+</tr>
+<tr>
+<td>1000</td>
+<td>83%</td>
+<td>4.0%</td>
+</tr>
+<tr>
+<td>2000</td>
+<td>99%</td>
+<td>4.5%</td>
+</tr>
+<tr>
+<td>4000</td>
+<td>100%</td>
+<td>4.6%</td>
+</tr>
+</tbody></table>
+<p>这就是标题里”6%”的来源：<strong>80 条的评测集即使真的提升了 3 个点，也只有 6% 的概率能检出</strong>；要有 80% 以上把握检出 +3 个点，大约需要 1000 条。注意这个数依赖”总不一致率 10%”的假设，d 不同结论会变。</p>
+<p><strong>4. 非劣效门禁</strong>（【模拟】：假设总不一致率 10%、真实无差别时，”差值 95% 区间下限 &gt; −5 个点”的通过概率）：n &#x3D; 80 → <strong>28%<strong>；200 → 60%；400 → 90%；800 → 99%。用 80 条做”不比旧版差超过 5 个点”的门禁，大多数时候通不过——</strong>不是新版差，是样本不够</strong>。</p>
+<h2 id="三、根因机制：为什么只统计翻转样本"><a href="#三、根因机制：为什么只统计翻转样本" class="headerlink" title="三、根因机制：为什么只统计翻转样本"></a>三、根因机制：为什么只统计翻转样本</h2><p>配对数据的 2×2 表是这样的：a &#x3D; 两版都对，b &#x3D; 旧对新错，c &#x3D; 旧错对新对，d &#x3D; 两版都错。a 和 d 不携带比较信息，<strong>只有 b 和 c 决定谁更好</strong>。用独立两样本的比例检验会把 a、d 也当成随机波动，白白丢掉配对信息、放大方差（联网核查：这是模型对比中最常见的误报来源之一）。</p>
+<ul>
+<li><p><strong>McNemar 精确检验</strong>：原假设是 b &#x3D; c。在”两版一样好”的前提下，每次翻转落进 b 或 c 如同抛公平硬币，因此 b 服从二项分布 Bin(b + c, 0.5)，双侧精确 p 值就是”至少这么偏”的概率。样本量较小（经验阈值 b + c &lt; 25）时应使用精确检验，而不是卡方近似。素材里的实现与这一原理一致：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> math</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">mcnemar_exact</span>(<span class="params">b, c</span>):</span><br><span class="line">    <span class="string">&quot;&quot;&quot;配对二项检验：b 新版变对，c 新版变错；返回双侧精确 p 值。&quot;&quot;&quot;</span></span><br><span class="line">    n = b + c</span><br><span class="line">    k = <span class="built_in">min</span>(b, c)</span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">min</span>(<span class="number">1.0</span>, <span class="built_in">sum</span>(math.comb(n, i) <span class="keyword">for</span> i <span class="keyword">in</span> <span class="built_in">range</span>(k + <span class="number">1</span>)) / <span class="number">2</span>**n * <span class="number">2</span>)</span><br></pre></td></tr></table></figure>
+
+<p>19 号素材的实测校验：变对 5 条、变错 3 条 → p &#x3D; <strong>0.727</strong>（不显著）；变对 12 条、变错 3 条 → p &#x3D; <strong>0.0352</strong>（显著）。</p>
+</li>
+<li><p><strong>配对自助法（paired bootstrap）</strong>：对<strong>同一组题号</strong>有放回重抽样，每次在两版上算同一个指标并记下”新版 − 旧版”的差值，重复数千次后取 2.5 &#x2F; 97.5 分位得到 95% 区间。它对任意指标都适用（包括没有方差公式的宏平均 F1），回答的是”差多少”；p 值回答的是”有没有差”。注意：<strong>分别给两个模型算区间再看是否重叠是错误做法</strong>，它忽略了配对，区间会过宽。</p>
+</li>
+<li><p><strong>统计功效与样本量</strong>：功效（power）是”真实存在给定大小的差异时，检验能把它判为显著的概率”，工程上常以 80% 为目标。所需样本量由效应量、显著性水平和数据波动（这里是翻转率 d）共同决定；上面”约 1000 条”只是在 d &#x3D; 10% 这个假设下的结果，不能当通用常数背下来。</p>
+</li>
+<li><p><strong>非劣效（non-inferiority）门禁</strong>：先把可接受的劣化幅度（如 −5 个点）<strong>事先</strong>写进发布标准，再看差值的置信区间下限是否高于这条线。它是”没有明显更差”的证明，不是”更好”的证明；阈值不能看完数据再挑。</p>
+</li>
+</ul>
+<p>一条完整的发布闸门应该是这样：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;评测集跑新旧两版&quot;] --&gt; B[&quot;统计翻转样本 b 与 c&quot;]
+    B --&gt; C[&quot;McNemar 精确检验 + 配对自助法区间&quot;]
+    C --&gt; D&#123;&quot;显著变好?&quot;&#125;
+    D -- 否 --&gt; E[&quot;不据此全量; 定位翻转多的类别&quot;]
+    D -- 是 --&gt; F[&quot;非劣效判定: 区间下限高于事先定的阈值&quot;]
+    F --&gt; G&#123;&quot;通过?&quot;&#125;
+    G -- 否 --&gt; E
+    G -- 是 --&gt; H[&quot;小流量灰度 + 线上监控&quot;]
+    H --&gt; I[&quot;抽样校准, 差评回灌评测集&quot;]
+    E --&gt; J[&quot;扩充评测集后重测&quot;]
+    J --&gt; A
+    classDef warn fill:#fff4e5,stroke:#e69500,color:#5a3a00
+    classDef ok fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20
+    class E,J warn
+    class H,I ok</code></pre>
+
+<blockquote>
+<p><strong>事实核查（联网，截至 2026-11）</strong>：McNemar（1947）精确检验等价于对不一致样本 b 做 Bin(b + c, 0.5) 双侧二项检验；b + c 较小时（经验阈值 25）优先用精确检验而非卡方近似；配对自助法必须对同一批样本索引重抽样并取差值的 2.5 &#x2F; 97.5 分位；80% 是统计功效的常用门槛，样本量随效应量与不一致率变化。上述方法学结论与主流统计实践一致。<strong>待核实项</strong>：Newcombe 区间的具体计算公式与边界表现未逐项复核。</p>
+</blockquote>
+<h2 id="四、配套方案：评测体系怎么搭（素材-19-号-Q139-补充）"><a href="#四、配套方案：评测体系怎么搭（素材-19-号-Q139-补充）" class="headerlink" title="四、配套方案：评测体系怎么搭（素材 19 号 Q139 补充）"></a>四、配套方案：评测体系怎么搭（素材 19 号 Q139 补充）</h2><p>统计门禁要落地，前提是有一套能稳定复跑的评测体系。这部分只作补充，不替代上面的主线。</p>
+<p><strong>评测集格式（JSONL，一行一条）</strong>：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span><span class="attr">&quot;id&quot;</span><span class="punctuation">:</span><span class="string">&quot;q001&quot;</span><span class="punctuation">,</span><span class="attr">&quot;question&quot;</span><span class="punctuation">:</span><span class="string">&quot;我上周买的鞋能退吗&quot;</span><span class="punctuation">,</span><span class="attr">&quot;type&quot;</span><span class="punctuation">:</span><span class="string">&quot;policy&quot;</span><span class="punctuation">,</span><span class="attr">&quot;expect_refuse&quot;</span><span class="punctuation">:</span><span class="literal"><span class="keyword">false</span></span><span class="punctuation">,</span></span><br><span class="line"> <span class="attr">&quot;gold_docs&quot;</span><span class="punctuation">:</span><span class="punctuation">[</span><span class="string">&quot;退货政策#7天无理由&quot;</span><span class="punctuation">,</span><span class="string">&quot;退货政策#质量问题&quot;</span><span class="punctuation">]</span><span class="punctuation">,</span><span class="attr">&quot;gold_answer_points&quot;</span><span class="punctuation">:</span><span class="punctuation">[</span><span class="string">&quot;15天内可退&quot;</span><span class="punctuation">,</span><span class="string">&quot;需保持吊牌完好&quot;</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line"> <span class="attr">&quot;tags&quot;</span><span class="punctuation">:</span><span class="punctuation">[</span><span class="string">&quot;version_sensitive&quot;</span><span class="punctuation">]</span><span class="punctuation">,</span><span class="attr">&quot;source&quot;</span><span class="punctuation">:</span><span class="string">&quot;online_sample_2026-09&quot;</span><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>gold_docs</code> 标到”<strong>文档#章节</strong>“而不是片段 ID，否则切分策略一变评测集就失效；</li>
+<li><code>expect_refuse</code> 标记”知识库里没有答案、应该拒答”的样本，建议占 10%～20%；</li>
+<li><code>tags</code> 标记版本敏感、权限相关、拒答等关键类别，门禁时分别统计。</li>
+</ul>
+<p><strong>样本量的两种口径不要混</strong>：估计一个正确率、要求 95% 置信度 ±5% 误差时，约需 385 条（<code>n = 1.96² × 0.25 ÷ 0.05²</code>），±3% 则约 1068 条。这是”估一个比例”的样本量；第二节”检出配对差异”的样本量依赖不一致率与功效，是另一套计算，两者不能互相替代。</p>
+<p><strong>指标分层</strong>：检索层用 <code>recall@k</code>、MRR、nDCG（素材 3 条样例的实测：recall@3 &#x3D; 0.500、recall@5 &#x3D; 0.667，nDCG@3 &#x3D; 0.296、nDCG@5 &#x3D; 0.384，MRR &#x3D; 0.278，仅作格式示例）；生成层用 Ragas 的忠实度、答案相关性、上下文精确率&#x2F;召回率，加上规则校验的引用有效率与拒答准确率。LLM 裁判要拆成二元检查、交换回答顺序各评一次，并换一家厂商的模型当裁判，减少位置与自我偏好偏差。</p>
+<p><strong>CI 门禁代码（示意）</strong>：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">test_no_regression</span>():</span><br><span class="line">    base, new = load(<span class="string">&quot;baseline.json&quot;</span>), run_eval(<span class="string">&quot;candidate&quot;</span>)</span><br><span class="line">    <span class="keyword">assert</span> new[<span class="string">&quot;overall&quot;</span>] &gt;= base[<span class="string">&quot;overall&quot;</span>] - <span class="number">0.01</span>, <span class="string">&quot;总体正确率下降超过 1 个百分点&quot;</span></span><br><span class="line">    <span class="keyword">for</span> tag <span class="keyword">in</span> (<span class="string">&quot;version_sensitive&quot;</span>, <span class="string">&quot;permission&quot;</span>, <span class="string">&quot;refuse&quot;</span>):</span><br><span class="line">        <span class="keyword">assert</span> new[tag] &gt;= base[tag] - <span class="number">0.02</span>, <span class="string">f&quot;关键类别 <span class="subst">&#123;tag&#125;</span> 下降超过 2 个百分点&quot;</span></span><br><span class="line">    <span class="keyword">assert</span> <span class="built_in">all</span>(<span class="keyword">case</span>[<span class="string">&quot;passed&quot;</span>] <span class="keyword">for</span> <span class="keyword">case</span> <span class="keyword">in</span> new[<span class="string">&quot;fixed_bad_cases&quot;</span>]), <span class="string">&quot;历史修复过的坏例子必须全部通过&quot;</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>上线后</strong>：看隐式信号（点踩率、转人工率、重复提问率，按租户&#x2F;问题类型拆分并设样本量门槛）；每周随机抽样 100～200 条线上对话人工打分，作为”真实水平”基线并校准 LLM 裁判；差评经人工复核后回灌评测集；<strong>评测集本身要版本化</strong>，更新后历史分数不再可比。</p>
+<h2 id="五、前后对比：旧流程-vs-新门禁"><a href="#五、前后对比：旧流程-vs-新门禁" class="headerlink" title="五、前后对比：旧流程 vs 新门禁"></a>五、前后对比：旧流程 vs 新门禁</h2><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>旧流程</th>
+<th>统计门禁</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>判定依据</td>
+<td>两个正确率谁大</td>
+<td>只看翻转样本 b &#x2F; c</td>
+</tr>
+<tr>
+<td>样本量</td>
+<td>80 条凭经验</td>
+<td>检出 +3 点约需 1000 条（模拟、d &#x3D; 10% 假设）</td>
+</tr>
+<tr>
+<td>统计方法</td>
+<td>无</td>
+<td>精确 McNemar + 配对自助法区间</td>
+</tr>
+<tr>
+<td>发布阈值</td>
+<td>事后讨论</td>
+<td>事先约定非劣效 margin 与关键类别跌幅</td>
+</tr>
+<tr>
+<td>结论口径</td>
+<td>“高 3 个点，上线”</td>
+<td>不显著 → 灰度不扩量；显著且过门禁 → 灰度观察</td>
+</tr>
+<tr>
+<td>防过拟合</td>
+<td>反复在 80 条上调</td>
+<td>开发集&#x2F;保留集分离，保留集只在最终检验用</td>
+</tr>
+</tbody></table>
+<h2 id="六、边界与防复发"><a href="#六、边界与防复发" class="headerlink" title="六、边界与防复发"></a>六、边界与防复发</h2><ol>
+<li><strong>全部是模拟</strong>。不一致率 d 和提升大小是脚本假设；真实 d 要从你自己的新旧两版结果里统计，不能拿 6% 和 1000 条当普适常数。</li>
+<li><strong>没有处理多次采样的方差</strong>。同一批题被反复调优、反复看结果，会抬高假阳性；开发集用于调优，保留集只在上线前最终检验一次。</li>
+<li><strong>关键类别要单独看</strong>。版本敏感、权限、拒答这类题在总体里占比小，整体不显著也可能某一类明显退化；样本不够就先扩充再下结论。</li>
+<li><strong>非劣效阈值必须事先定</strong>。看完 p 值再决定”差 5 个点也能接受”，等于没有门禁。</li>
+<li><strong>灰度不是妥协，是收集真实 d 的手段</strong>。80 条下不显著并不等于新版更差，灰度期间同步积累翻转样本，再回来重估样本量。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“高 3 个点就是新版更好”</strong> —— 80 条里只是 2～3 条翻转；最乐观的 b &#x3D; 3、c &#x3D; 0 精确 p 值也有 0.25。</li>
+<li><strong>“p &gt; 0.05 说明新版更差”</strong> —— 只能说”没有证据表明更好”，和”更差”是两回事；真正判断有没有明显更差，要靠事先约定的非劣效检验。</li>
+<li><strong>“两个置信区间重叠就是没差异”</strong> —— 这是用独立样本的思路处理配对数据，区间过宽，会漏掉真实差异（联网核查）。</li>
+<li><strong>“我们一直用 80 条发版，没出过事”</strong> —— 【模拟】下 80 条的非劣效门禁通过率只有 28%，多数”通过”其实是样本不足造成的假象。</li>
+<li><strong>“自助法区间一定比 p 值可靠”</strong> —— b 或 c 为 0 时百分位自助法下限被卡在边界，反而低估不确定性，需改用精确区间或 Newcombe 区间（后者细节待核实）。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>80 条评测集上净多 3 条，最乐观情形精确 p &#x3D; 0.25；【模拟，20 万次】真实 +3 个点的检出概率只有 6%。</li>
+<li>配对比较只看翻转样本：用 McNemar 精确检验回答”有没有差”，用配对自助法区间回答”差多少”。</li>
+<li>要有八成把握检出 +3 个点，约需 1000 条评测集；这个数依赖总不一致率 10% 的假设，d 要测自己的。</li>
+<li>发布闸门用事先约定的非劣效阈值 + 关键类别门禁，不显著就灰度扩样本，不直接全量。</li>
+<li>所有数字均为模拟；真实项目必须保留开发集&#x2F;保留集分离、评测集版本化和上线后抽样校准，防止反复调优带来的假阳性。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/%E8%AF%84%E6%B5%8B%E4%BD%93%E7%B3%BB/" rel="tag"># 评测体系</a>
+              <a href="/tags/Prompt%E5%B7%A5%E7%A8%8B/" rel="tag"># Prompt工程</a>
+              <a href="/tags/%E7%BB%9F%E8%AE%A1%E6%A3%80%E9%AA%8C/" rel="tag"># 统计检验</a>
+              <a href="/tags/McNemar/" rel="tag"># McNemar</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E6%8F%90%E7%A4%BA%E7%BC%93%E5%AD%98%E6%88%90%E6%9C%AC/" rel="prev" title="账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关">
+                  <i class="fa fa-angle-left"></i> 账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E6%A8%A1%E5%9E%8B%E6%8F%90%E8%AE%AE%E6%9C%8D%E5%8A%A1%E7%AB%AF%E5%86%B3%E5%AE%9A/" rel="next" title="模型只&quot;提议&quot;、服务端&quot;决定&quot;：订单助手 Agent 的越权防线">
+                  模型只"提议"、服务端"决定"：订单助手 Agent 的越权防线 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

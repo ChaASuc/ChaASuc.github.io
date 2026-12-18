@@ -1,0 +1,91 @@
+<mxfile host="app.diagrams.net" version="21.0.0">
+  <diagram name="Page-1" id="classloader-delegation">
+    <mxGraphModel dx="900" dy="480" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="900" pageHeight="480" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="双亲委派模型：先向上委托，失败后自己加载" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=21;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="0" y="20" width="900" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="loader1" value="" style="rounded=1;fillColor=#dbeafe;strokeColor=#2563eb;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="330" y="60" width="240" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="l1t" value="启动类加载器 Bootstrap" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=15;fontStyle=1;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="336" y="67" width="228" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="l1s" value="C++ 实现 / JDK 9+ 内置 · 加载核心类库" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#1e40af;" vertex="1" parent="1">
+          <mxGeometry x="336" y="90" width="228" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="loader2" value="" style="rounded=1;fillColor=#e0f2fe;strokeColor=#0284c7;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="330" y="150" width="240" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="l2t" value="扩展类加载器 Extension" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=15;fontStyle=1;fontColor=#075985;" vertex="1" parent="1">
+          <mxGeometry x="336" y="157" width="228" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="l2s" value="加载 ext 目录（JDK 9+ 改为平台类加载器）" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#0369a1;" vertex="1" parent="1">
+          <mxGeometry x="336" y="180" width="228" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="loader3" value="" style="rounded=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="330" y="240" width="240" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="l3t" value="系统类加载器 Application" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=15;fontStyle=1;fontColor=#166534;" vertex="1" parent="1">
+          <mxGeometry x="336" y="247" width="228" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="l3s" value="加载 CLASSPATH 下的应用类" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#15803d;" vertex="1" parent="1">
+          <mxGeometry x="336" y="270" width="228" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="loader4" value="" style="rounded=1;fillColor=#fef3c7;strokeColor=#d97706;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="330" y="330" width="240" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="l4t" value="自定义类加载器 Custom" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=15;fontStyle=1;fontColor=#92400e;" vertex="1" parent="1">
+          <mxGeometry x="336" y="337" width="228" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="l4s" value="继承 ClassLoader，重写 findClass" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#b45309;" vertex="1" parent="1">
+          <mxGeometry x="336" y="357" width="228" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="up43" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=0.375;exitY=0;entryX=0.375;entryY=1;" edge="1" parent="1" source="loader4" target="loader3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="up32" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=0.375;exitY=0;entryX=0.375;entryY=1;" edge="1" parent="1" source="loader3" target="loader2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="up21" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=0.375;exitY=0;entryX=0.375;entryY=1;" edge="1" parent="1" source="loader2" target="loader1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="upTitle" value="① 向上委托" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontStyle=1;fontColor=#2563eb;" vertex="1" parent="1">
+          <mxGeometry x="255" y="118" width="180" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="upDesc" value="loadClass 逐层委托父加载器" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#2563eb;" vertex="1" parent="1">
+          <mxGeometry x="255" y="139" width="240" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="down12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#dc2626;strokeWidth=2;endArrow=classic;endFill=1;exitX=0.625;exitY=1;entryX=0.625;entryY=0;" edge="1" parent="1" source="loader1" target="loader2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="down23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#dc2626;strokeWidth=2;endArrow=classic;endFill=1;exitX=0.625;exitY=1;entryX=0.625;entryY=0;" edge="1" parent="1" source="loader2" target="loader3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="down34" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#dc2626;strokeWidth=2;endArrow=classic;endFill=1;exitX=0.625;exitY=1;entryX=0.625;entryY=0;" edge="1" parent="1" source="loader3" target="loader4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="downTitle" value="② 父加载不了" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontStyle=1;fontColor=#dc2626;" vertex="1" parent="1">
+          <mxGeometry x="640" y="238" width="180" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="downDesc" value="才由自己尝试加载" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#dc2626;" vertex="1" parent="1">
+          <mxGeometry x="640" y="259" width="180" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="footer" value="设计目的：避免类重复加载 + 保护 Java 核心类库不被篡改（如自定义 java.lang.String 永远不会被加载）" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=13;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="30" y="427" width="840" height="20" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

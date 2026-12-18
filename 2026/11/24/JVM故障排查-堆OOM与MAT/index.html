@@ -1,0 +1,563 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链堆 OOM 的现场往往只留一次：dump 没开就没得看，dump 到手不会看也一样。一次 -Xmx96m 的实测复现里，9 次 Full GC 最后 7 次都是 87M-&gt;87M 回收为 0；从 GC 日志到直方图、堆转储、MAT（Memory Analyzer Tool），最后在一张 L">
+<meta property="og:type" content="article">
+<meta property="og:title" content="9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A0%86OOM%E4%B8%8EMAT/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链堆 OOM 的现场往往只留一次：dump 没开就没得看，dump 到手不会看也一样。一次 -Xmx96m 的实测复现里，9 次 Full GC 最后 7 次都是 87M-&gt;87M 回收为 0；从 GC 日志到直方图、堆转储、MAT（Memory Analyzer Tool），最后在一张 L">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="OOM">
+<meta property="article:tag" content="MAT">
+<meta property="article:tag" content="GC">
+<meta property="article:tag" content="JDK 21">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A0%86OOM%E4%B8%8EMAT/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A0%86OOM%E4%B8%8EMAT/","path":"2026/11/24/JVM故障排查-堆OOM与MAT/","title":"9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#9-%E6%AC%A1-Full-GC-%E5%9B%9E%E6%94%B6%E5%85%A8%E6%98%AF-0%E3%80%81MAT-%E6%8C%87%E5%87%BA%E4%B8%80%E4%B8%AA-Map-%E5%8D%A0-99-24-%EF%BC%9A%E5%A0%86-OOM-%E5%AE%8C%E6%95%B4%E5%8F%96%E8%AF%81%E9%93%BE"><span class="nav-number">1.</span> <span class="nav-text">9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%8E%B0%E8%B1%A1%EF%BC%9A9-%E6%AC%A1-Full-GC-%E4%B9%8B%E5%90%8E%EF%BC%8C%E5%A0%86%E6%B2%A1%E6%9C%89%E5%8F%98%E5%B0%8F"><span class="nav-number">1.1.</span> <span class="nav-text">现象：9 次 Full GC 之后，堆没有变小</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E6%8A%8A%E7%8E%B0%E5%9C%BA%E5%9B%BA%E5%AE%9A%E4%B8%8B%E6%9D%A5"><span class="nav-number">1.2.</span> <span class="nav-text">止损：先把现场固定下来</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%92%E6%9F%A5%EF%BC%9A%E5%9B%9B%E6%AD%A5%E4%BB%8E%E7%8E%B0%E8%B1%A1%E8%B5%B0%E5%88%B0%E4%BB%A3%E7%A0%81"><span class="nav-number">1.3.</span> <span class="nav-text">排查：四步从现象走到代码</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-GC-%E6%97%A5%E5%BF%97%EF%BC%9A%E7%9C%8B%E2%80%9DFull-GC-%E4%B9%8B%E5%90%8E%E8%BF%98%E5%89%A9%E5%A4%9A%E5%B0%91%E2%80%9D"><span class="nav-number">1.3.1.</span> <span class="nav-text">1. GC 日志：看”Full GC 之后还剩多少”</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-%E7%9B%B4%E6%96%B9%E5%9B%BE%EF%BC%9A%E5%85%88%E7%8C%9C%E6%98%AF%E4%BB%80%E4%B9%88%E5%AF%B9%E8%B1%A1"><span class="nav-number">1.3.2.</span> <span class="nav-text">2. 直方图：先猜是什么对象</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-%E5%A0%86%E8%BD%AC%E5%82%A8-MAT%EF%BC%9A%E8%AE%A9%E6%95%B0%E6%8D%AE%E8%AF%B4%E8%AF%9D"><span class="nav-number">1.3.3.</span> <span class="nav-text">3. 堆转储 + MAT：让数据说话</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-%E5%9B%9E%E5%88%B0%E4%BB%A3%E7%A0%81"><span class="nav-number">1.3.4.</span> <span class="nav-text">4. 回到代码</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%A7%A3%E5%86%B3%EF%BC%9A%E7%BB%99%E7%BC%93%E5%AD%98%E8%A3%85%E4%B8%8A%E8%BE%B9%E7%95%8C"><span class="nav-number">1.4.</span> <span class="nav-text">解决：给缓存装上边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A4-3-%E4%B8%87%E6%9D%A1%E8%80%97%E5%B0%BD-vs-40-%E4%B8%87%E6%9D%A1%E6%AD%A3%E5%B8%B8"><span class="nav-number">1.5.</span> <span class="nav-text">前后对比：4.3 万条耗尽 vs 40 万条正常</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A0%86OOM%E4%B8%8EMAT/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="9-次-Full-GC-回收全是-0、MAT-指出一个-Map-占-99-24-：堆-OOM-完整取证链"><a href="#9-次-Full-GC-回收全是-0、MAT-指出一个-Map-占-99-24-：堆-OOM-完整取证链" class="headerlink" title="9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链"></a>9 次 Full GC 回收全是 0、MAT 指出一个 Map 占 99.24%：堆 OOM 完整取证链</h1><p>堆 OOM 的现场往往只留一次：dump 没开就没得看，dump 到手不会看也一样。一次 <code>-Xmx96m</code> 的实测复现里，9 次 Full GC 最后 7 次都是 <code>87M-&gt;87M</code> 回收为 0；从 GC 日志到直方图、堆转储、MAT（Memory Analyzer Tool），最后在一张 LinkedHashMap 上看到 99.24% 的占用，顺着引用链落到代码里的静态缓存。</p>
+<span id="more"></span>
+
+<h2 id="现象：9-次-Full-GC-之后，堆没有变小"><a href="#现象：9-次-Full-GC-之后，堆没有变小" class="headerlink" title="现象：9 次 Full GC 之后，堆没有变小"></a>现象：9 次 Full GC 之后，堆没有变小</h2><p>【实测，条件：<code>-Xmx96m</code>、Parallel GC】OOM 之前共发生 9 次 Full GC：第一次 <code>56M-&gt;45M</code>、第二次 <code>69M-&gt;68M</code>，之后**连续 7 次 <code>87M-&gt;87M</code>**（堆容量 92 M，回收几乎为 0），随后抛出 <code>OutOfMemoryError: Java heap space</code>，程序输出”放入 42,872 个”。GC 日志片段：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">GC(4)  Pause Full (Ergonomics)        87M-&gt;87M(92M) 12.055ms</span><br><span class="line">GC(8)  Pause Full (Allocation Failure) 87M-&gt;87M(92M) 12.885ms</span><br><span class="line">GC(10) Pause Full (Allocation Failure) 87M-&gt;87M(92M)  9.675ms</span><br></pre></td></tr></table></figure>
+
+<p>Full GC 之后几乎没有回收，说明<strong>存活数据占满了堆</strong>。但这里不能直接下”内存泄漏”的结论：是泄漏还是”数据本来就这么多”，要看趋势——负载不变的前提下，每次 Full GC 之后老年代的基线是否在持续上涨（【经验值】）。</p>
+<h2 id="止损：先把现场固定下来"><a href="#止损：先把现场固定下来" class="headerlink" title="止损：先把现场固定下来"></a>止损：先把现场固定下来</h2><ol>
+<li><strong>启动参数标配</strong>：<code>-XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=&lt;容量足够的卷&gt;</code>。联网核查 Oracle &#x2F; OpenJDK 官方文档确认：该参数<strong>默认关闭</strong>，开启后当 <code>java.lang.OutOfMemoryError</code> 抛出时用 HPROF 把堆写到文件，默认文件名为 <code>java_pid&lt;pid&gt;.hprof</code>。它覆盖 <strong>Java heap space、GC overhead limit exceeded、Metaspace、直接内存</strong>等多种 OOM——【版本更正】早期资料常说”只覆盖 Java 堆耗尽、Metaspace 不触发”，这是错的：Oracle 官方 JVM Troubleshooting MOOC Lab3 就用 <code>-XX:MaxMetaspaceSize=300m -XX:+HeapDumpOnOutOfMemoryError</code> 成功复现 Metaspace OOM 并拿到 .hprof、用 MAT 分析类加载器。要注意的是：hprof 里只含<strong>堆对象</strong>，Metaspace &#x2F; 类加载器泄漏的根源不在堆直方图里，要在 MAT 用 Class Loader Explorer、<code>-verbose:class</code> 看类数量增长来定位。<code>unable to create new native thread</code> &#x2F; native memory 耗尽是否落 hprof 依 JVM 实现（【待核实】）。</li>
+<li><strong>还没 OOM 但已经很危险时</strong>手动导出：<code>jcmd &lt;pid&gt; GC.heap_dump &lt;文件&gt;</code>。Oracle 官方 Troubleshooting Guide 明确 <code>jcmd GC.heap_dump</code> 与 <code>jmap -dump</code> 等价，但 <strong>JDK 9+ 推荐 jcmd</strong>。注意它<strong>默认只导存活对象</strong>（<code>-all=false</code>），会先触发一次 Full GC，应用会停顿——务必先把实例摘出流量再导（【经验值】）。【实测】512 MB 堆的存活 dump 为 137,414,838 字节；OOM 自动生成的 dump 为 96,678,702 字节。</li>
+<li>摘流量 → 重启恢复。加 <code>-XX:+ExitOnOutOfMemoryError</code> 可让进程在 OOM 时立刻退出、交给容器重启，避免半死不活（【经验值，本次未测】）。</li>
+</ol>
+<pre><code class="highlight mermaid">flowchart TD
+    A[接口越来越慢&lt;br/&gt;GC 时间占比升高] --&gt; B[OOM: Java heap space]
+    B --&gt; C[GC 日志 -Xlog:gc&lt;br/&gt;看 Full GC 前后堆变化]
+    C --&gt; D[直方图 GC.class_histogram&lt;br/&gt;猜是哪类对象]
+    D --&gt; E[堆转储 hprof&lt;br/&gt;OOM 自动 / jcmd 手动]
+    E --&gt; F[MAT 无界面 suspects 报告]
+    F --&gt; G[支配树 99.24%&lt;br/&gt;定位 LinkedHashMap]
+    G --&gt; H[Shortest Paths&lt;br/&gt;找到静态缓存 CACHE]
+    H --&gt; I[回到代码加淘汰上限]</code></pre>
+
+<h2 id="排查：四步从现象走到代码"><a href="#排查：四步从现象走到代码" class="headerlink" title="排查：四步从现象走到代码"></a>排查：四步从现象走到代码</h2><h3 id="1-GC-日志：看”Full-GC-之后还剩多少”"><a href="#1-GC-日志：看”Full-GC-之后还剩多少”" class="headerlink" title="1. GC 日志：看”Full GC 之后还剩多少”"></a>1. GC 日志：看”Full GC 之后还剩多少”</h3><p><code>-Xlog:gc</code> 打开统一 GC 日志（JDK 9+ 语法；JDK 8 是 <code>-XX:+PrintGCDetails -Xloggc:</code>）。判读重点是每次 Full GC 的”前 → 后”：连续 7 次 <code>87M-&gt;87M</code> 说明能回收的都回收了，堆里剩下的 87 M 全是活的。此时再去看老年代基线是否逐次抬升，判断是”缓存无上限增长”还是”一次性载入了大量数据”。</p>
+<h3 id="2-直方图：先猜是什么对象"><a href="#2-直方图：先猜是什么对象" class="headerlink" title="2. 直方图：先猜是什么对象"></a>2. 直方图：先猜是什么对象</h3><p><code>jcmd &lt;pid&gt; GC.class_histogram</code> 只统计存活对象，默认会先做一次 Full GC（【经验值】；Oracle 文档说明它等价于 <code>jmap -histo</code>，但 jcmd 是推荐工具）。【实测，512 MB 堆跑 4 秒】：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">1:  60362 个  119,046,808 字节  [B                      ← byte[]</span><br><span class="line">2:  57600 个    2,304,000 字节  java.util.LinkedHashMap$Entry</span><br><span class="line">3:  57728 个    1,385,472 字节  java.lang.Long</span><br></pre></td></tr></table></figure>
+
+<p><code>byte[]</code> 占了几乎全部字节，而 <code>LinkedHashMap$Entry</code> 的个数与 <code>byte[]</code> 同量级 → <strong>猜测</strong>是一个 LinkedHashMap 里存了大量 byte[]。直方图只能给出”是什么”，**不能给出”谁在持有”**，必须用堆转储证实。</p>
+<h3 id="3-堆转储-MAT：让数据说话"><a href="#3-堆转储-MAT：让数据说话" class="headerlink" title="3. 堆转储 + MAT：让数据说话"></a>3. 堆转储 + MAT：让数据说话</h3><p>导出方式见止损一节。分析用 Eclipse MAT 的无界面模式，不必打开 GUI 就能出报告：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">eclipsec.exe -consoleLog -application org.eclipse.mat.api.parse &lt;dump.hprof&gt; org.eclipse.mat.api:suspects</span><br></pre></td></tr></table></figure>
+
+<p>生成 <code>*_Leak_Suspects.zip</code>。【实测】报告的 Problem Suspect 1 原文要点：</p>
+<blockquote>
+<p>One instance of <code>java.util.LinkedHashMap</code> loaded by <code>&lt;system class loader&gt;</code> occupies <strong>91,488,640 (99.24%)</strong> bytes. The instance is referenced by classloader&#x2F;component <code>jdk.internal.loader.ClassLoaders$AppClassLoader @ 0xfc946e90</code>.</p>
+</blockquote>
+<p><strong>一个 LinkedHashMap 占了堆的 99.24%<strong>。这里有个重要澄清：<code>loaded by &lt;system class loader&gt;</code> 只说明这个类是 JDK 自带的，</strong>不能</strong>由此推出”它被静态字段持有”。</p>
+<p>要回答”谁在持有它”，看报告的 “Shortest Paths To the Accumulation Point”（到累积点的最短路径）。【实测】给出两条引用链：</p>
+<ul>
+<li><code>CACHE class JvmIncidents</code> —— 即类 <code>JvmIncidents</code> 的静态字段 <code>CACHE</code>；</li>
+<li>main 线程的局部变量 <code>&lt;Java Local&gt;</code>，并附上 main 线程栈 <code>JvmIncidents.gcoverhead(JvmIncidents.java:121)</code>。</li>
+</ul>
+<p>这条链直接定位到代码里的<strong>静态缓存</strong>。</p>
+<p>MAT 的判定逻辑（联网核查 Eclipse 官方文档）：Leak Suspects 报告的起点就是<strong>支配树（Dominator Tree，也译作主导树）</strong>——按 <strong>Retained Heap（保留堆，回收该对象能级联释放的内存）</strong>排序，顶层占用显著的项成为疑点；”累积点（accumulation point）”指自身与最大子对象 retained size 差距很大的对象，即大量小对象内存汇集的位置。理解这两个概念，才知道为什么一张浅堆只有几十字节的 Map 能”占 99.24%”：它独占可达的 byte[] 全算在它的 retained heap 里。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[GC Root&lt;br/&gt;AppClassLoader / main 线程] --&gt; B[CACHE 静态字段&lt;br/&gt;JvmIncidents]
+    A --&gt; C[&quot;Java Local 局部变量&lt;br/&gt;main 线程栈&quot;]
+    B --&gt; D[LinkedHashMap&lt;br/&gt;retained heap 99.24%]
+    C --&gt; D
+    D --&gt; E[LinkedHashMap$Entry&lt;br/&gt;约 5.76 万个]
+    E --&gt; F[&quot;byte[]&lt;br/&gt;约 6.04 万个 / 119 MB&quot;]</code></pre>
+
+<blockquote>
+<p><strong>待核实</strong>：本次只跑了无界面 suspects 报告，**没有在 MAT GUI 里手动点开 Dominator Tree、也没有点 “Merge Shortest Paths to GC Roots”**（素材”没有测到的”如实记录）。上面关于支配树与累积点的解释来自 Eclipse 官方文档，属于工具原理；实际定位依赖的是报告里的 “Shortest Paths To the Accumulation Point”。</p>
+</blockquote>
+<h3 id="4-回到代码"><a href="#4-回到代码" class="headerlink" title="4. 回到代码"></a>4. 回到代码</h3><p>搜 <code>static</code> 的 Map &#x2F; List，找没有上限的缓存。本例的 <code>CACHE</code> 就是这样一个静态 LinkedHashMap，每放入一条数据就新建一个 byte[]，从不淘汰。</p>
+<h2 id="解决：给缓存装上边界"><a href="#解决：给缓存装上边界" class="headerlink" title="解决：给缓存装上边界"></a>解决：给缓存装上边界</h2><p>缓存加上限和淘汰：本例简化成按插入顺序淘汰最老的（FIFO，上限 5,000 条）；真实项目用 Caffeine 的 <code>maximumSize</code>（它是 LRU 近似，不是精确 LRU），必要时再给每条数据设 TTL。</p>
+<h2 id="前后对比：4-3-万条耗尽-vs-40-万条正常"><a href="#前后对比：4-3-万条耗尽-vs-40-万条正常" class="headerlink" title="前后对比：4.3 万条耗尽 vs 40 万条正常"></a>前后对比：4.3 万条耗尽 vs 40 万条正常</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>放入条数</th>
+<th>结果</th>
+<th>缓存大小</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>修复前【实测】</td>
+<td>约 43,000</td>
+<td>堆耗尽、OOM 前 9 次 Full GC 且最后 7 次回收为 0</td>
+<td>无上限</td>
+</tr>
+<tr>
+<td>修复后【实测】</td>
+<td>400,000</td>
+<td>仍正常</td>
+<td>稳定在 5,000</td>
+</tr>
+</tbody></table>
+<p>条件说明：本地 <code>-Xmx96m</code>、泄漏速度很快（约 3 秒），这是为了快速复现，<strong>不是生产 SLA</strong>；线上几小时到几天的缓慢泄漏、GC 日志的长期趋势本次没有模拟。</p>
+<h2 id="防复发"><a href="#防复发" class="headerlink" title="防复发"></a>防复发</h2><ul>
+<li>所有进程内缓存必须有界（<code>maximumSize</code> &#x2F; <code>maximumWeight</code>），并监控命中率与大小；</li>
+<li>监控老年代使用率、Full GC 次数、GC 时间占比——负载不变时 Full GC 后老年代基线持续上涨是最强的泄漏信号；</li>
+<li>启动参数标配 <code>-XX:+HeapDumpOnOutOfMemoryError</code>、<code>-XX:HeapDumpPath</code>，并确保卷容量足够；</li>
+<li>容器场景注意：堆之外还有 Metaspace、直接内存、线程栈，进程可能在堆没满时就被 <code>OOMKilled</code>。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“Full GC 后堆不降就一定是内存泄漏”</strong> —— 不一定。还要看负载不变时老年代基线是否持续上涨；一次性载入大量数据也会让 Full GC 前后几乎不变。</li>
+<li><strong>“<code>loaded by &lt;system class loader&gt;</code> 说明是静态字段”</strong> —— 错。它只说明这个类是 JDK 自带的；谁在持有要看支配树的引用链。</li>
+<li><strong>“直方图里 byte[] 最多，所以是 byte[] 泄漏”</strong> —— 直方图只告诉你”是什么”，不告诉你”谁持有”。byte[] 背后是 LinkedHashMap 的条目，真正的持有者是静态缓存。</li>
+<li><strong>“配了 HeapDumpOnOutOfMemoryError 就万事大吉”</strong> —— 它默认关闭；开启后 Java heap space、GC overhead limit exceeded、Metaspace、直接内存等 OOM 都会生成 hprof，但 <strong>hprof 只含堆对象</strong>，Metaspace &#x2F; 类加载器泄漏要到 MAT 的 Class Loader Explorer 里看；<code>unable to create new native thread</code> 等 native 内存耗尽是否落盘依实现（待核实）。卷空间不足同样会导致 dump 失败。</li>
+<li><strong>“支配树要手动点开才有用”</strong> —— Leak Suspects 报告本身就是基于支配树生成的，无界面模式也能拿到 99.24% 和引用链；GUI 的 “Merge Shortest Paths to GC Roots” 只是更灵活的后续分析手段。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>取证顺序：GC 日志看回收效果 → 直方图猜对象类型 → 堆转储 + MAT 定位持有者 → 回到代码。</li>
+<li><code>-Xmx96m</code> 下 9 次 Full GC、最后 7 次 <code>87M-&gt;87M</code>，说明存活数据占满堆；判断泄漏要看老年代基线趋势。</li>
+<li><code>HeapDumpOnOutOfMemoryError</code>（多种 OOM 均触发，但 hprof 只含堆对象）与 <code>jcmd GC.heap_dump</code>（JDK 9+ 推荐，替代 <code>jmap -dump</code>，默认只导存活对象且会触发 Full GC）是两种现场来源。</li>
+<li>MAT 的核心是按 Retained Heap 排序的支配树和到 GC Roots 的引用链；本例一张 LinkedHashMap 占 99.24%，持有者是静态字段 <code>CACHE</code>。</li>
+<li>修复靠有界缓存 + 淘汰，实测从 4.3 万条耗尽变为 40 万条正常；数字为单机小规模实测，不外推为生产 SLA，GUI 支配树操作与 <code>ExitOnOutOfMemoryError</code> 行为待核实。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/OOM/" rel="tag"># OOM</a>
+              <a href="/tags/MAT/" rel="tag"># MAT</a>
+              <a href="/tags/GC/" rel="tag"># GC</a>
+              <a href="/tags/JDK-21/" rel="tag"># JDK 21</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E5%A0%86%E5%A4%A7%E5%B0%8F%E5%8F%96%E8%88%8D/" rel="prev" title="堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好">
+                  <i class="fa fa-angle-left"></i> 堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-G1%E5%A4%A7%E5%AF%B9%E8%B1%A1%E4%B8%8Eregion/" rel="next" title="一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms">
+                  一个 600KB 数组引发 31 次 Full GC：G1 region 改 4MB，P99 从 126ms 掉到 14ms <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

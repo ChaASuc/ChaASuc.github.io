@@ -1,0 +1,726 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑监控面板一会儿 “No data”、一会儿又正常，告警表达式写了却永远不触发——这类问题十有八九不是 Prometheus 挂了，而是 rate() &#x2F; increase() 的窗口比抓取间隔还短。在 5 秒抓取的实测数据里，同一个计数器 rate()[5s] 在 61 个采样点里 0">
+<meta property="og:type" content="article">
+<meta property="og:title" content="5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/Prometheus%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-rate%E7%AA%97%E5%8F%A3/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑监控面板一会儿 “No data”、一会儿又正常，告警表达式写了却永远不触发——这类问题十有八九不是 Prometheus 挂了，而是 rate() &#x2F; increase() 的窗口比抓取间隔还短。在 5 秒抓取的实测数据里，同一个计数器 rate()[5s] 在 61 个采样点里 0">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Prometheus">
+<meta property="article:tag" content="Grafana">
+<meta property="article:tag" content="rate">
+<meta property="article:tag" content="increase">
+<meta property="article:tag" content="irate">
+<meta property="article:tag" content="抓取间隔">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/Prometheus%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-rate%E7%AA%97%E5%8F%A3/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/Prometheus%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-rate%E7%AA%97%E5%8F%A3/","path":"2026/11/24/Prometheus故障排查-rate窗口/","title":"5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#5-%E7%A7%92%E6%8A%93%E5%8F%96%E4%B8%8B-rate-5s-0-%E6%9C%89%E6%95%B0%E6%8D%AE%E3%80%81-10s-100-%EF%BC%9APrometheus-%E7%AA%97%E5%8F%A3%E7%9A%84%E5%9D%91"><span class="nav-number">1.</span> <span class="nav-text">5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E9%9D%A2%E6%9D%BF-%E2%80%9CNo-data%E2%80%9D%EF%BC%8C%E5%91%8A%E8%AD%A6%E6%B0%B8%E8%BF%9C%E4%B8%8D%E6%BB%A1%E8%B6%B3"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：面板 “No data”，告警永远不满足</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E5%88%AB%E6%80%A5%E7%9D%80%E6%94%B9%E8%A1%A8%E8%BE%BE%E5%BC%8F%EF%BC%8C%E7%A1%AE%E8%AE%A4%E6%95%B0%E6%8D%AE%E5%88%B0%E5%BA%95%E6%9C%89%E6%B2%A1%E6%9C%89"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：先别急着改表达式，确认数据到底有没有</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9A%E7%AA%97%E5%8F%A3%E5%86%85%E7%9A%84%E6%A0%B7%E6%9C%AC%E6%95%B0%E4%B8%8E%E6%9F%A5%E8%AF%A2%E7%9B%B8%E4%BD%8D%E5%86%B3%E5%AE%9A%E4%B8%80%E5%88%87"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：窗口内的样本数与查询相位决定一切</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E4%B8%BA%E4%BB%80%E4%B9%88-5s-%E4%B8%80%E4%B8%AA%E7%82%B9%E9%83%BD%E7%AE%97%E4%B8%8D%E5%87%BA%E6%9D%A5"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 为什么 [5s] 一个点都算不出来</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E6%8A%93%E5%8F%96%E7%9B%B8%E4%BD%8D%E5%A6%82%E4%BD%95%E5%BD%B1%E5%93%8D-9s-%E7%9A%84-80"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 抓取相位如何影响 [9s] 的 80%</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E5%8F%AA%E5%8F%91%E7%94%9F%E4%B8%80%E6%AC%A1%E7%9A%84%E4%BA%8B%E4%BB%B6%EF%BC%9Aincrease-%E4%B8%8D%E6%98%AF-1"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 只发生一次的事件：increase() 不是 1</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-4-%E8%AE%A1%E6%95%B0%E5%99%A8%E9%87%8D%E7%BD%AE%EF%BC%9A%E7%94%A8-rate%EF%BC%8C%E5%88%AB%E7%94%A8-delta"><span class="nav-number">1.3.4.</span> <span class="nav-text">3.4 计数器重置：用 rate，别用 delta</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9A%E7%AA%97%E5%8F%A3%E5%8F%96%E5%A4%9F%E5%80%8D%E6%95%B0%EF%BC%8C%E5%87%BD%E6%95%B0%E7%94%A8%E5%AF%B9"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：窗口取够倍数，函数用对</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8B%E5%AE%9E%E6%A0%B8%E6%9F%A5%E4%B8%8E%E5%BE%85%E6%A0%B8%E5%AE%9E"><span class="nav-number">1.9.</span> <span class="nav-text">事实核查与待核实</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/Prometheus%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-rate%E7%AA%97%E5%8F%A3/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="5-秒抓取下-rate-5s-0-有数据、-10s-100-：Prometheus-窗口的坑"><a href="#5-秒抓取下-rate-5s-0-有数据、-10s-100-：Prometheus-窗口的坑" class="headerlink" title="5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑"></a>5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑</h1><p>监控面板一会儿 “No data”、一会儿又正常，告警表达式写了却永远不触发——这类问题十有八九不是 Prometheus 挂了，而是 <code>rate()</code> &#x2F; <code>increase()</code> 的窗口比抓取间隔还短。在 <strong>5 秒抓取</strong>的实测数据里，同一个计数器 <code>rate()[5s]</code> 在 61 个采样点里 <strong>0 个有数据</strong>，<code>[10s]</code> 才是 <strong>61 个全部有数据</strong>。只发生一次的事件，<code>increase()</code> 会算出 <code>1.07124</code> 这种小数。实测环境是 <code>prom/prometheus:v2.55.1</code>（自建 lab 容器），所有”秒”都按 5 秒间隔，生产请按你的实际间隔换算。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：面板-“No-data”，告警永远不满足"><a href="#一、现象：面板-“No-data”，告警永远不满足" class="headerlink" title="一、现象：面板 “No data”，告警永远不满足"></a>一、现象：面板 “No data”，告警永远不满足</h2><p>两种典型表现：</p>
+<ol>
+<li>Grafana 面板时有时无，刷新一下又有数据了；</li>
+<li>告警规则一直不成立，但原始计数器明明在涨。</li>
+</ol>
+<p>实验里的计数器是 <code>app_requests_total</code>，<strong>每秒 +5</strong>，抓取间隔 <strong>5 秒</strong>（生产常见是 15–60 秒，这里为了快速复现被压缩了）。在最近 60 秒内<strong>每 1 秒取一个时间点</strong>（<code>query_range</code>，共 61 个点），统计不同窗口下 <code>rate()</code> 有结果的点数：</p>
+<table>
+<thead>
+<tr>
+<th>窗口</th>
+<th>有结果的时间点</th>
+<th>现象</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>[5s]</code></td>
+<td><strong>0 &#x2F; 61（0%）</strong></td>
+<td>面板全空</td>
+</tr>
+<tr>
+<td><code>[9s]</code></td>
+<td><strong>49 &#x2F; 61（80%）</strong></td>
+<td>时有时无，最迷惑人</td>
+</tr>
+<tr>
+<td><code>[10s]</code></td>
+<td>61 &#x2F; 61（100%）</td>
+<td>稳定</td>
+</tr>
+<tr>
+<td><code>[14s]</code> &#x2F; <code>[15s]</code> &#x2F; <code>[30s]</code></td>
+<td>61 &#x2F; 61（100%）</td>
+<td>稳定</td>
+</tr>
+</tbody></table>
+<p>【实测】数据来自本机 <code>prom/prometheus:v2.55.1</code>，每场景只跑一两次，是<strong>单次读数</strong>；不能外推成生产 SLA。</p>
+<h2 id="二、止损：先别急着改表达式，确认数据到底有没有"><a href="#二、止损：先别急着改表达式，确认数据到底有没有" class="headerlink" title="二、止损：先别急着改表达式，确认数据到底有没有"></a>二、止损：先别急着改表达式，确认数据到底有没有</h2><p>改窗口之前，先分清是”没有数据”还是”查询算不出来”。Prometheus 的”现场”是这些接口：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1. 目标是否健康、最近一次抓取报什么错</span></span><br><span class="line">curl -s localhost:19090/api/v1/targets | jq <span class="string">&#x27;.data.activeTargets[] | &#123;job,health,lastError&#125;&#x27;</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 2. 直接查原始计数器，确认数据本身存在（不要一上来就 rate）</span></span><br><span class="line">curl -s --data-urlencode <span class="string">&#x27;query=app_requests_total&#x27;</span> \</span><br><span class="line">  <span class="string">&#x27;http://localhost:19090/api/v1/query&#x27;</span> | jq <span class="string">&#x27;.data.result&#x27;</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 3. 看抓取间隔配置与规则评估间隔</span></span><br><span class="line">curl -s localhost:19090/api/v1/status/config | jq -r <span class="string">&#x27;.yaml&#x27;</span> | grep -E <span class="string">&#x27;scrape_interval|evaluation_interval&#x27;</span></span><br></pre></td></tr></table></figure>
+
+<p>判断顺序：先看 <code>up</code> 与 <code>lastError</code>（抓取是否成功），再查<strong>裸计数器</strong>有没有点，最后才怀疑窗口。若 <code>query_range</code> 里裸计数器是连续台阶状而 <code>rate()</code> 为空，基本可以锁定是窗口问题，而不是采集问题。</p>
+<h2 id="三、排查：窗口内的样本数与查询相位决定一切"><a href="#三、排查：窗口内的样本数与查询相位决定一切" class="headerlink" title="三、排查：窗口内的样本数与查询相位决定一切"></a>三、排查：窗口内的样本数与查询相位决定一切</h2><h3 id="3-1-为什么-5s-一个点都算不出来"><a href="#3-1-为什么-5s-一个点都算不出来" class="headerlink" title="3.1 为什么 [5s] 一个点都算不出来"></a>3.1 为什么 <code>[5s]</code> 一个点都算不出来</h3><p><code>rate()</code> &#x2F; <code>increase()</code> 是在一个<strong>范围向量（range vector）</strong>上做计算：先取<strong>首尾样本之差</strong>（中间样本主要用于识别 counter 重置，而不是逐个相邻样本都算），再按首尾样本的平均间隔把结果<strong>外推到窗口两端</strong>（extrapolation，首&#x2F;尾样本距边界超过约 1.1 倍平均间隔时只外推半个平均间隔），最后还要<strong>把外推后的总量除以窗口秒数</strong>，才得到每秒速率——官方文档明确说外推是为了处理”漏抓”和”抓取周期与查询窗口没对齐”。</p>
+<p>关键约束是：<strong>窗口内至少要有 2 个样本</strong>才能算变化率。本实验抓取间隔 5 秒，<code>[5s]</code> 窗口无论查询落在哪个相位，窗口内几乎都只有 1 个样本，所以 <strong>0&#x2F;61</strong>；<code>[10s]</code> 恰好能稳定装下 2 个样本，所以 <strong>61&#x2F;61</strong>。<code>[9s]</code> 介于两者之间，约 80% 的查询点能碰到 2 个样本、20% 碰不到，这就是”面板时有时无”的全部真相——<strong>不是数据丢了，是查询相位在作怪</strong>。</p>
+<blockquote>
+<p>「窗口内至少 2 个样本」是本实验直接验证的结论；Prometheus 官方文档在 <code>rate()</code> &#x2F; <code>increase()</code> 段落里写了外推行为，但没有逐字写出这句下限（相同的措辞出现在 <code>deriv()</code> &#x2F; <code>predict_linear()</code> 段落）。见文末「待核实」。</p>
+</blockquote>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;查询 rate(x[W])&quot;] --&gt; B&#123;&quot;窗口 W 内样本数 &gt;= 2 ?&quot;&#125;
+    B --&gt;|&quot;否&quot;| C[&quot;无结果：面板 No data / 告警永不触发&quot;]
+    B --&gt;|&quot;是&quot;| D[&quot;按相邻样本差分，外推到窗口两端&quot;]
+    C --&gt; E[&quot;W 小于约 2 倍抓取间隔：结果随查询相位波动&quot;]
+    D --&gt; F[&quot;W 大于等于 2 倍抓取间隔：稳定有数据&quot;]
+    F --&gt; G[&quot;经验做法 W 取 4 倍抓取间隔以上，抗漏抓与抖动&quot;]
+    classDef bad fill:#ffe6e6,stroke:#cc0000,color:#333
+    classDef good fill:#e6ffe6,stroke:#008800,color:#333
+    class C,E bad
+    class D,F,G good</code></pre>
+
+<h3 id="3-2-抓取相位如何影响-9s-的-80"><a href="#3-2-抓取相位如何影响-9s-的-80" class="headerlink" title="3.2 抓取相位如何影响 [9s] 的 80%"></a>3.2 抓取相位如何影响 <code>[9s]</code> 的 80%</h3><p>下面把 5 秒抓取的两个窗口并排看：窗口越接近 2 倍间隔，越不容易因”卡在两次抓取之间”而得空。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant P as Prometheus 抓取
+    participant Q as 查询时刻
+    Note over P,Q: 计数器每秒 +5，抓取间隔 5s（实测 v2.55.1）
+    P-&gt;&gt;P: t=0s 抓取样本
+    P-&gt;&gt;P: t=5s 抓取样本
+    P-&gt;&gt;P: t=10s 抓取样本
+    Q-&gt;&gt;Q: rate(...[5s])
+    Note over Q: 窗口只容纳约 1 个样本间隔 → 0/61 有数据
+    Q-&gt;&gt;Q: rate(...[9s])
+    Note over Q: 相位决定能否碰到 2 个样本 → 49/61（80%）
+    Q-&gt;&gt;Q: rate(...[10s])
+    Note over Q: 稳定容纳 2 个样本 → 61/61（100%）</code></pre>
+
+<h3 id="3-3-只发生一次的事件：increase-不是-1"><a href="#3-3-只发生一次的事件：increase-不是-1" class="headerlink" title="3.3 只发生一次的事件：increase() 不是 1"></a>3.3 只发生一次的事件：<code>increase()</code> 不是 1</h3><p>实验里 <code>app_events_total</code> 从 0 变成 1，整个过程只增加了 1：</p>
+<table>
+<thead>
+<tr>
+<th>表达式</th>
+<th>结果</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>increase(app_events_total[30s])</code></td>
+<td><strong>1.07124</strong></td>
+<td>外推导致的小数</td>
+</tr>
+<tr>
+<td><code>increase(app_events_total[1m])</code></td>
+<td><strong>1.0329</strong></td>
+<td>窗口越长越接近 1</td>
+</tr>
+<tr>
+<td><code>changes(app_events_total[1m])</code></td>
+<td>1</td>
+<td>数”值变了几次”</td>
+</tr>
+<tr>
+<td><code>resets(app_events_total[1m])</code></td>
+<td>0</td>
+<td>没有重置</td>
+</tr>
+</tbody></table>
+<p>【实测】官方文档确认：<code>increase()</code> 会对窗口两端外推，<strong>即使计数器只按整数增长，结果也可能是非整数</strong>。要数”发生了几次”，用 <code>round(increase(x[5m]))</code>，或直接看业务日志；<code>changes()</code> 数的是值变化的次数——两次抓取之间加了 2 也只算 1 次，计数器重置也会被算进去，<strong>不等于事件数</strong>【经验值】。</p>
+<h3 id="3-4-计数器重置：用-rate，别用-delta"><a href="#3-4-计数器重置：用-rate，别用-delta" class="headerlink" title="3.4 计数器重置：用 rate，别用 delta"></a>3.4 计数器重置：用 <code>rate</code>，别用 <code>delta</code></h3><p>进程重启后计数器从 0 开始，重置后 22 秒实测：</p>
+<table>
+<thead>
+<tr>
+<th>表达式</th>
+<th>结果</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>rate(app_requests_total[1m])</code></td>
+<td><strong>4.82</strong></td>
+<td>接近真实的 5，<code>rate</code> 识别并补偿了重置</td>
+</tr>
+<tr>
+<td><code>resets(app_requests_total[1m])</code></td>
+<td>1</td>
+<td>检测到一次重置</td>
+</tr>
+<tr>
+<td><code>delta(app_requests_total[1m])</code></td>
+<td><strong>−165.8</strong></td>
+<td>对计数器用 <code>delta</code> 得到负数，错误用法</td>
+</tr>
+<tr>
+<td>当前值</td>
+<td>90</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>【实测】另外，Prometheus 刚启动时数据不满窗口，<code>rate</code> 会偏低：实验里服务才运行约 20 秒，<code>rate(app_requests_total[1m])</code> 查出来是 <strong>1.13 &#x2F; 1.45</strong>，不是真实的 5。原因就在 3.1 的最后一步：外推只补窗口首尾各半个平均间隔，数据实际只覆盖约 20 秒，但总量仍被<strong>摊到整个 60 秒窗口</strong>上除以窗口秒数，分子没补够、分母却是满的，结果自然偏低——这就是”外推后仍要除以窗口秒数”带来的直接后果。</p>
+<h2 id="四、解决：窗口取够倍数，函数用对"><a href="#四、解决：窗口取够倍数，函数用对" class="headerlink" title="四、解决：窗口取够倍数，函数用对"></a>四、解决：窗口取够倍数，函数用对</h2><p><strong>窗口选择</strong></p>
+<ul>
+<li>下限：窗口 <strong>≥ 2 倍抓取间隔</strong>；经验做法取 <strong>4 倍以上</strong>，这样漏抓一次或抓取抖动时也不会掉到 1 个样本【经验值】。</li>
+<li>Grafana 里优先用 <code>$__rate_interval</code>（它依赖数据源里配置的抓取间隔）。它<strong>不是固定按 15 秒算</strong>：官方公式是 <code>max($__interval + scrape_interval, 4 * scrape_interval)</code>，即取”面板采样间隔 + 抓取间隔”和”4 倍抓取间隔”中的较大者；所谓”默认 15 秒”指的是 Grafana <strong>Prometheus 数据源的 Scrape interval 默认是 15s</strong>（本实验是 5 秒），不是变量本身写死 15 秒。<strong>坑就在这里</strong>：若数据源 Scrape interval 留默认 15s、而实际抓取是 60s，算出的窗口会偏小，<code>rate()</code> 查不到数据——正是本文反复说的”窗口小于约 2 倍抓取间隔就没数据”。实验里只在 <code>/api/ds/query</code> 的返回中看到 <code>Step: 15s</code>，<strong>没有测变量本身</strong>【经验值 &#x2F; 待核实】。</li>
+<li>查询范围跨多天时，避免窗口远大于抓取间隔带来的性能开销，按”够用且抗抖”取值。</li>
+</ul>
+<p><strong>函数选择</strong></p>
+<table>
+<thead>
+<tr>
+<th>函数</th>
+<th>含义</th>
+<th>外推</th>
+<th>处理重置</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>rate()</code></td>
+<td>每秒<strong>平均</strong>增长率</td>
+<td>是</td>
+<td>是</td>
+<td>告警、慢速变化计数器（官方推荐）</td>
+</tr>
+<tr>
+<td><code>increase()</code></td>
+<td>窗口内增量 &#x3D; <code>rate()</code> × 窗口秒数</td>
+<td>是，结果可非整数</td>
+<td>是</td>
+<td>人类可读的”涨了多少”，配合 <code>round()</code></td>
+</tr>
+<tr>
+<td><code>irate()</code></td>
+<td>基于<strong>最后两个数据点</strong>的<strong>瞬时</strong>增长率</td>
+<td>否（只取两点）</td>
+<td>是</td>
+<td>快速变化计数器的图形展示；官方不建议用于告警</td>
+</tr>
+<tr>
+<td><code>delta()</code></td>
+<td>首尾值之差</td>
+<td>是，可非整数</td>
+<td>官方文档未描述自动修正</td>
+<td><strong>只应用于 gauge</strong>，不要用于计数器</td>
+</tr>
+</tbody></table>
+<p>（以上函数语义、外推行为、<code>irate</code> 基于最后两点、<code>delta</code> 只用于 gauge，均已联网核对 Prometheus 官方文档，截至 2026-11。）</p>
+<p><strong>针对一次性事件与重置</strong></p>
+<ul>
+<li>数次数：<code>round(increase(x[5m]))</code>，或看业务日志；不要用 <code>changes()</code> 当事件计数器；</li>
+<li>计数器**永远用 <code>rate</code> &#x2F; <code>increase</code> &#x2F; <code>irate</code>**，不要用 <code>delta</code> 或直接相减；</li>
+<li>启动后不满一个窗口的这段时间，<code>rate</code> 天然偏低，<strong>告警初始静默期要覆盖这段时间</strong>。</li>
+</ul>
+<h2 id="五、前后对比"><a href="#五、前后对比" class="headerlink" title="五、前后对比"></a>五、前后对比</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>改前</th>
+<th>改后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>窗口</td>
+<td><code>[5s]</code>（&#x3D; 1×抓取间隔）</td>
+<td><code>[20s]</code>（&#x3D; 4×抓取间隔）</td>
+</tr>
+<tr>
+<td>有数据点</td>
+<td>0 &#x2F; 61</td>
+<td>61 &#x2F; 61（外推到 4 倍窗口同样稳定）</td>
+</tr>
+<tr>
+<td>面板</td>
+<td>大面积 “No data”</td>
+<td>连续曲线</td>
+</tr>
+<tr>
+<td>一次性事件计数</td>
+<td><code>increase([30s])</code> &#x3D; 1.07124，误以为”出错”</td>
+<td><code>round(increase([5m]))</code> &#x3D; 1，符合预期</td>
+</tr>
+<tr>
+<td>重置后处理</td>
+<td>想用 <code>delta</code> 相减，得到 −165.8</td>
+<td><code>rate([1m])</code> &#x3D; 4.82，正确处理</td>
+</tr>
+</tbody></table>
+<p>注：改后 <code>[20s]</code> 的 61&#x2F;61 是按”窗口 ≥ 2×抓取间隔即稳定有数据”的机制推断【推算】，本实验没有单独跑 <code>[20s]</code> 这一组；实测覆盖的是 <code>[5s]/[9s]/[10s]/[14s]/[15s]/[30s]</code>。</p>
+<h2 id="六、防复发"><a href="#六、防复发" class="headerlink" title="六、防复发"></a>六、防复发</h2><ol>
+<li>建立约定：<strong>任何 <code>rate</code>&#x2F;<code>increase</code> 的窗口 ≥ 4 倍抓取间隔</strong>，写进监控规范；</li>
+<li>Grafana 面板统一用 <code>$__rate_interval</code>，并在数据源里填对抓取间隔；</li>
+<li>新告警上线前，用 <code>query_range</code> 扫一遍最近 60 秒，确认有数据的比例是 100% 而不是 80%；</li>
+<li>对”启动时数据不满窗口”设置初始化观察期，避免上线即误报；</li>
+<li>把 <code>rate</code> &#x2F; <code>increase</code> &#x2F; <code>irate</code> &#x2F; <code>delta</code> 的适用场景写成团队速查表。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>误区：<code>rate()[5s]</code> 没数据是因为采集挂了。</strong> 采集好好的，裸计数器一直在涨；是窗口里没有 2 个样本，算不出变化率。</li>
+<li><strong>误区：窗口越小越实时。</strong> <code>irate()</code> 比 <code>rate()</code> 更”实时”，但它只看最后两个点，抖动大；官方明确建议告警用 <code>rate</code>，<code>irate</code> 只用于画快速变化的计数器。把 <code>rate</code> 窗口缩到抓取间隔以下，得到的不是实时，而是空。</li>
+<li><strong>误区：<code>increase()</code> 算出 1.07 说明计数器有问题。</strong> 这是外推的正常结果，不是 bug；要整数就 <code>round()</code>。</li>
+<li><strong>误区：计数器重置用 <code>delta()</code> 相减。</strong> <code>delta()</code> 官方定位是 gauge，对计数器会给出 −165.8 这种负数；重置补偿请用 <code>rate</code> &#x2F; <code>increase</code>。</li>
+<li><strong>误区：<code>changes()</code> 能数事件次数。</strong> 它数的是值变化次数，两次抓取之间加 2 也算 1 次，重置也算 1 次，不等于业务事件数。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><code>rate()</code> &#x2F; <code>increase()</code> 的窗口内<strong>至少 2 个样本</strong>才有结果，窗口小于约 2 倍抓取间隔时，结果随查询相位波动——这是面板时有时无的根因。</li>
+<li>窗口取 <strong>≥ 2 倍抓取间隔，经验做法 ≥ 4 倍</strong>；Grafana 用 <code>$__rate_interval</code>，并注意它默认按 15 秒抓取间隔计算。</li>
+<li><code>increase()</code> 会按窗口两端<strong>外推</strong>，结果可以是小数；数次数用 <code>round(increase(...))</code>，不要用 <code>changes()</code>。</li>
+<li>计数器重置由 <code>rate</code> &#x2F; <code>increase</code> &#x2F; <code>irate</code> 自动补偿，<code>delta()</code> 只用于 gauge；启动不满窗口时 <code>rate</code> 会偏低。</li>
+<li>结论均基于 <code>v2.55.1</code>、5 秒抓取的单机实验（【实测】），数字是单次读数，不可当作生产 SLA。</li>
+</ol>
+<h2 id="事实核查与待核实"><a href="#事实核查与待核实" class="headerlink" title="事实核查与待核实"></a>事实核查与待核实</h2><p><strong>已联网核查（截至 2026-11，来源：Prometheus 官方文档 Functions 页面）</strong></p>
+<ul>
+<li><code>rate()</code> 对时间窗口<strong>两端外推</strong>，以处理漏抓与抓取周期未对齐；适合告警和慢速计数器。</li>
+<li><code>increase()</code> 是 <code>rate()</code> 乘以窗口秒数的语法糖，结果<strong>可能为非整数</strong>；计数器重置会被自动修正。</li>
+<li><code>irate()</code> <strong>基于最后两个数据点</strong>计算瞬时速率，适合快速变化计数器的图形展示，官方不建议用于告警。</li>
+<li><code>delta()</code> 计算首尾差并可外推，文档明确”只应用于 gauges”，未描述计数器重置修正。</li>
+</ul>
+<p><strong>待核实</strong></p>
+<ul>
+<li>「窗口内至少 2 个样本才有结果」由本实验直接验证，但 Prometheus 官方文档在 <code>rate()</code> &#x2F; <code>increase()</code> 段落未逐字写出这句下限（源码层面与 <code>deriv()</code> &#x2F; <code>predict_linear()</code> 的措辞需进一步确认）。</li>
+<li><strong>Prometheus 3.x 中范围选择器的窗口边界（inclusive &#x2F; exclusive）是否有变化</strong>：本次核查的文档页面未涉及，仍标待核实；本实验基于 2.55。</li>
+<li>Grafana <code>$__rate_interval</code> 变量本身的行为未实测，只观察到 <code>/api/ds/query</code> 返回 <code>Step: 15s</code>；以官方 Grafana 文档为准。</li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Prometheus/" rel="tag"># Prometheus</a>
+              <a href="/tags/Grafana/" rel="tag"># Grafana</a>
+              <a href="/tags/rate/" rel="tag"># rate</a>
+              <a href="/tags/increase/" rel="tag"># increase</a>
+              <a href="/tags/irate/" rel="tag"># irate</a>
+              <a href="/tags/%E6%8A%93%E5%8F%96%E9%97%B4%E9%9A%94/" rel="tag"># 抓取间隔</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MONITOR%E4%BB%A3%E4%BB%B7%E4%B8%8E%E7%83%ADkey/" rel="prev" title="挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源">
+                  <i class="fa fa-angle-left"></i> 挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Nginx%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-504%E4%B8%8E%E9%87%8D%E8%AF%95/" rel="next" title="504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑">
+                  504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

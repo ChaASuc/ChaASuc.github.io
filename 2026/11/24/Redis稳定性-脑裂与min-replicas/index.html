@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条主从切换、Sentinel 一切正常，业务却丢了一大批”已经写成功”的数据——这是 Redis 高可用里最反直觉的一类事故。原因往往不在切换本身，而在网络分区期间旧主仍在接收写入：Sentinel 已经选出新主，旧主却还被直连客户端写着；网络一恢复，旧主被降级成从库、清空数据重新同步，那批已确认写入">
+<meta property="og:type" content="article">
+<meta property="og:title" content="脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/Redis%E7%A8%B3%E5%AE%9A%E6%80%A7-%E8%84%91%E8%A3%82%E4%B8%8Emin-replicas/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条主从切换、Sentinel 一切正常，业务却丢了一大批”已经写成功”的数据——这是 Redis 高可用里最反直觉的一类事故。原因往往不在切换本身，而在网络分区期间旧主仍在接收写入：Sentinel 已经选出新主，旧主却还被直连客户端写着；网络一恢复，旧主被降级成从库、清空数据重新同步，那批已确认写入">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="高可用">
+<meta property="article:tag" content="稳定性与运维">
+<meta property="article:tag" content="Redis">
+<meta property="article:tag" content="脑裂">
+<meta property="article:tag" content="Sentinel">
+<meta property="article:tag" content="min-replicas-to-write">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/Redis%E7%A8%B3%E5%AE%9A%E6%80%A7-%E8%84%91%E8%A3%82%E4%B8%8Emin-replicas/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/Redis%E7%A8%B3%E5%AE%9A%E6%80%A7-%E8%84%91%E8%A3%82%E4%B8%8Emin-replicas/","path":"2026/11/24/Redis稳定性-脑裂与min-replicas/","title":"脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E8%84%91%E8%A3%82%E4%B8%A2-8900-%E6%9D%A1%E5%B7%B2%E7%A1%AE%E8%AE%A4%E5%86%99%E5%85%A5%EF%BC%9Amin-replicas-to-write-%E6%8A%8A%E6%8D%9F%E5%A4%B1%E9%99%8D%E5%88%B0-1000-%E6%9D%A1"><span class="nav-number">1.</span> <span class="nav-text">脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E6%95%85%E9%9A%9C%E7%8E%B0%E8%B1%A1%EF%BC%9A%E5%88%86%E5%8C%BA%E6%81%A2%E5%A4%8D%E5%90%8E%EF%BC%8C%E2%80%9D%E5%86%99%E6%88%90%E5%8A%9F%E2%80%9D%E7%9A%84%E6%95%B0%E6%8D%AE%E5%87%AD%E7%A9%BA%E6%B6%88%E5%A4%B1"><span class="nav-number">1.1.</span> <span class="nav-text">一、故障现象：分区恢复后，”写成功”的数据凭空消失</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%AE%9E%E6%B5%8B%E5%A4%8D%E7%8E%B0%EF%BC%9A%E4%BB%8E%E7%BA%A6-8900-%E6%9D%A1%E5%88%B0%E7%BA%A6-1000-%E6%9D%A1"><span class="nav-number">1.2.</span> <span class="nav-text">二、实测复现：从约 8900 条到约 1000 条</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E4%B8%8E%E6%9C%BA%E5%88%B6%EF%BC%9A%E4%B8%A4%E4%B8%AA%E4%B8%BB%E3%80%81%E4%B8%80%E6%AC%A1%E8%A6%86%E7%9B%96%E3%80%81%E4%B8%80%E6%AE%B5%E6%B2%A1%E4%BA%BA%E7%9B%AF%E7%9A%84-10-%E7%A7%92"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因与机制：两个主、一次覆盖、一段没人盯的 10 秒</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%E6%96%B9%E6%A1%88%E4%B8%8E%E5%8F%82%E6%95%B0%EF%BC%9A%E8%AE%A9%E6%97%A7%E4%B8%BB%E8%87%AA%E5%B7%B1%E2%80%9D%E9%97%AD%E5%98%B4%E2%80%9D"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决方案与参数：让旧主自己”闭嘴”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%E4%B8%8E%E4%BB%A3%E4%BB%B7%E8%BE%B9%E7%95%8C"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比与代价边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/Redis%E7%A8%B3%E5%AE%9A%E6%80%A7-%E8%84%91%E8%A3%82%E4%B8%8Emin-replicas/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%A8%B3%E5%AE%9A%E6%80%A7%E4%B8%8E%E8%BF%90%E7%BB%B4/" itemprop="url" rel="index"><span itemprop="name">稳定性与运维</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="脑裂丢-8900-条已确认写入：min-replicas-to-write-把损失降到-1000-条"><a href="#脑裂丢-8900-条已确认写入：min-replicas-to-write-把损失降到-1000-条" class="headerlink" title="脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条"></a>脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条</h1><p>主从切换、Sentinel 一切正常，业务却丢了一大批”已经写成功”的数据——这是 Redis 高可用里最反直觉的一类事故。原因往往不在切换本身，而在<strong>网络分区期间旧主仍在接收写入</strong>：Sentinel 已经选出新主，旧主却还被直连客户端写着；网络一恢复，旧主被降级成从库、清空数据重新同步，那批已确认写入就永久消失了。一组 1 主 2 从 + 3 Sentinel 的实测里，默认配置丢了 <strong>8890～8910 条</strong>已确认写入；加上 <code>min-replicas-to-write 1</code> + <code>min-replicas-max-lag 5</code> 后，损失被压到 <strong>1002～1009 条</strong>。本文拆开这 45.5 秒分区里的时间线、参数语义和代价边界。</p>
+<span id="more"></span>
+
+<h2 id="一、故障现象：分区恢复后，”写成功”的数据凭空消失"><a href="#一、故障现象：分区恢复后，”写成功”的数据凭空消失" class="headerlink" title="一、故障现象：分区恢复后，”写成功”的数据凭空消失"></a>一、故障现象：分区恢复后，”写成功”的数据凭空消失</h2><p><strong>现象</strong>：网络分区出现两个主库；分区恢复后，旧主被重新同步，一部分客户端已经收到 <code>OK</code> 的写入不见了。</p>
+<p>实测用两个 Docker 网络模拟：数据网络里跑旧主、两个从库和 3 个 Sentinel（<code>quorum 2</code>、<code>failover-timeout 10000</code>、<code>parallel-syncs 1</code>、<code>down-after-milliseconds=5000</code>），旧主同时接在”客户端网络”上。写入开始后第 10 秒，把旧主从<strong>数据网络</strong>断开——Sentinel 和从库连不上它，但一个<strong>不经过 Sentinel、直连旧主地址</strong>的 <code>stale</code> 客户端仍能写它；另一个 <code>good</code> 客户端通过 Sentinel 写另一个 key。45.5 秒后接回网络。【实测，<code>redis:7.2</code> + <code>redis-py 8.1.0</code>，单线程写入约 156～160 次&#x2F;秒，每组 3 次】</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;网络分区：旧主与数据网络断开&quot;] --&gt; B[&quot;旧主仍连着客户端网络&quot;]
+    B --&gt; C&#123;&quot;旧主还有健康从库？&quot;&#125;
+    C --&gt;|&quot;默认 min-replicas-to-write=0：不检查&quot;| D[&quot;照常确认 stale 客户端的写入&quot;]
+    D --&gt; E[&quot;Sentinel 选出新主&quot;]
+    E --&gt; F[&quot;分区恢复：旧主被转为从库&quot;]
+    F --&gt; G[&quot;Flushing old data：分区期写入全部丢失&quot;]
+    C --&gt;|&quot;min-replicas-to-write 1 + max-lag 5&quot;| H[&quot;约 6.5 秒后返回 NOREPLICAS 拒写&quot;]
+    H --&gt; I[&quot;损失被限制在约 1000 条&quot;]
+    classDef risk fill:#ffe6e6,stroke:#c92a2a,color:#222
+    classDef safe fill:#e6f7e6,stroke:#2b8a3e,color:#222
+    class D,G risk
+    class H,I safe</code></pre>
+
+<p>注意实验里的 <code>stale</code> 客户端代表”还握着旧主地址、没有随切换更新的连接池”——真实环境里这类连接很常见。<strong>这不是 Sentinel 失效</strong>：Sentinel 的选主和 <code>+switch-master</code> 都正常发生了，丢的是旧主那一侧”没人管”的写入。</p>
+<h2 id="二、实测复现：从约-8900-条到约-1000-条"><a href="#二、实测复现：从约-8900-条到约-1000-条" class="headerlink" title="二、实测复现：从约 8900 条到约 1000 条"></a>二、实测复现：从约 8900 条到约 1000 条</h2><p>两组拓扑和配置完全相同，只改旧主的 <code>min-replicas-to-write</code> &#x2F; <code>min-replicas-max-lag</code>。数字是 3 次运行的实测值。【实测】</p>
+<table>
+<thead>
+<tr>
+<th>观测项</th>
+<th>默认（未设 min-replicas）</th>
+<th><code>min-replicas-to-write 1</code> + <code>min-replicas-max-lag 5</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Sentinel <code>+sdown</code> &#x2F; <code>+switch-master</code>（相对断网命令）</td>
+<td>+5.4～5.6 &#x2F; +6.9～7.2 秒</td>
+<td>+5.4～5.8 &#x2F; +6.7～7.1 秒</td>
+</tr>
+<tr>
+<td>断网期间旧主上 <code>stale</code> 客户端确认的写入</td>
+<td><strong>7290 &#x2F; 7291 &#x2F; 7285 次</strong></td>
+<td><strong>1069 &#x2F; 1056 &#x2F; 1060 次</strong></td>
+</tr>
+<tr>
+<td>首次 <code>NOREPLICAS</code> 出现时刻</td>
+<td>不出现</td>
+<td><strong>6.6 &#x2F; 6.5 &#x2F; 6.5 秒</strong>（断网命令本身约 0.35 秒延迟），之后断网期间全部报 <code>NOREPLICAS Not enough good replicas</code></td>
+</tr>
+<tr>
+<td>接回网络前已确认但最终丢失</td>
+<td>7234 &#x2F; 7237 &#x2F; 7230 条</td>
+<td>1009 &#x2F; 1002 &#x2F; 1004 条</td>
+</tr>
+<tr>
+<td>接回网络后旧主继续确认写入</td>
+<td><strong>10.4 &#x2F; 10.4 &#x2F; 10.4 秒</strong>（又确认 1661 &#x2F; 1673 &#x2F; 1660 次）</td>
+<td><strong>0 秒</strong>（先 <code>NOREPLICAS</code> 1665～1686 次，再 <code>READONLY</code> 约 4800 次）</td>
+</tr>
+<tr>
+<td><strong>全程丢失的已确认写入</strong></td>
+<td><strong>8895 &#x2F; 8910 &#x2F; 8890 条</strong></td>
+<td><strong>1009 &#x2F; 1002 &#x2F; 1004 条</strong></td>
+</tr>
+<tr>
+<td>旧主恢复后的角色</td>
+<td>从库</td>
+<td>从库</td>
+</tr>
+<tr>
+<td>旧主日志</td>
+<td><code>Discarding previously cached master state</code>、<code>MASTER &lt;-&gt; REPLICA sync: Flushing old data</code></td>
+<td>同左</td>
+</tr>
+</tbody></table>
+<p>怎么读这张表：</p>
+<ul>
+<li>**默认配置下，丢的不止”分区那 45.5 秒”**：断网期间确认了约 7290 次，接回网络后旧主又确认了 10.4 秒、约 1660 次，两段加起来就是约 8900 条。断网期间确认的 7290 次与”接回前丢失 7234 条”相差约 55 条，是断网命令生效前已经复制到从库的那一小段写入【推算：新主上 <code>stale</code> 的最终值比分区前确认值多约 55，约 0.35 秒的量】。</li>
+<li><strong>min-replicas 方案把旧主的”可写窗口”压到了约 6.5 秒</strong>：这 6.5 秒里确认的 1056～1069 次，就是丢失量 1002～1009 条的来源（差额同样是断网前已复制的那约 55 条）。</li>
+<li><strong><code>good</code> 客户端（走 Sentinel）的失败次数是噪声</strong>：默认 79／121／79，min-replicas 下 122／115／124，看不出系统性影响。别拿”失败次数”或”报错条数”衡量这一类事故的影响，<strong>要看已确认写入的丢失量</strong>。</li>
+</ul>
+<p><strong>所有数字只说明现象和量级</strong>：写入是单线程每秒约 160 次、100 MB 小实例、每组 3 次、本机 Docker 网络；写入速率提高或分区时间变长，丢失量会线性放大，<strong>不能外推成生产 SLA</strong>。整机掉电、真实丢包、延迟抖动都没有模拟【实测条件】。</p>
+<h2 id="三、根因与机制：两个主、一次覆盖、一段没人盯的-10-秒"><a href="#三、根因与机制：两个主、一次覆盖、一段没人盯的-10-秒" class="headerlink" title="三、根因与机制：两个主、一次覆盖、一段没人盯的 10 秒"></a>三、根因与机制：两个主、一次覆盖、一段没人盯的 10 秒</h2><p>完整时间线如下（时刻相对断网命令发出；命令本身有约 0.35 秒延迟）。【实测】</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant SC as stale 客户端
+    participant OM as 旧主
+    participant S as Sentinel 集群
+    participant NM as 新主
+    participant GC as good 客户端
+    Note over SC,GC: t=0 起持续写入，约 160 次/秒
+    Note over OM,S: t=10s 旧主断开数据网络（客户端网络仍通）
+    S-&gt;&gt;S: +sdown（+5.4～5.8s）→ +odown → 选领头
+    S-&gt;&gt;NM: +switch-master（+6.7～7.2s）
+    GC-&gt;&gt;NM: 经 Sentinel 发现新主，继续写入
+    SC-&gt;&gt;OM: 断网期间继续 INCR
+    Note over OM: 默认配置照单全收；min-replicas 约 6.5s 起返回 NOREPLICAS
+    Note over OM,S: t=55.5s 左右接回网络（分区 45.5s）
+    S-&gt;&gt;OM: +convert-to-slave（+55.9s，比重新发现晚约 10s）
+    OM-&gt;&gt;OM: Flushing old data，旧数据被丢弃
+    Note over SC,GC: 全程丢失 8890～8910 条 / 1002～1009 条</code></pre>
+
+<p>三个关键机制点：</p>
+<ol>
+<li>**异步复制不保证”已确认 &#x3D; 已复制到从库”**。主库写完内存就返回成功，复制到从库是后台的事。进程被杀 &#x2F; 冻结时这个窗口很小（前面一组实验里 9 次运行都没丢），但网络分区时窗口等于”分区时长 + 旧主被降成从库之前的时间”，也就是本次的 45.5 秒 + 10.4 秒。</li>
+<li><strong>恢复是”last failover wins”，不是合并</strong>。<em>last failover wins</em> 是 Redis Cluster 文档的精确术语（”last failover wins implicit merge function”，<a target="_blank" rel="noopener" href="https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/%EF%BC%89%EF%BC%9BSentinel">https://redis.io/docs/latest/operate/oss_and_stack/reference/cluster-spec/）；Sentinel</a> 文档用等价表述说明同一机制——旧主恢复后会被降级为从库、分区期写入被丢弃，且异步复制无法彻底杜绝已确认写入的丢失（”impose the last logical configuration” &#x2F; “Masters failed over are reconfigured as replicas when they return available”，<a target="_blank" rel="noopener" href="https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/%EF%BC%8C%E6%88%AA%E8%87%B3">https://redis.io/docs/latest/operate/oss_and_stack/management/sentinel/，截至</a> 2026-11 核查）。日志里的 <code>MASTER &lt;-&gt; REPLICA sync: Flushing old data</code> 就是这一步。</li>
+<li><strong>“再写 10 秒”是接回网络后的独立窗口</strong>：Sentinel 在接回网络后 <strong>0.4 秒</strong>（+45.8～45.9 秒）就重新发现了旧主（<code>-sdown slave …</code>），但直到 <strong>+55.9 秒</strong>才把它改成从库（<code>+convert-to-slave</code>），6 次运行都是正好约 10 秒的整间隔。我推测是 Sentinel 对该实例的 <code>INFO</code> 探测周期（10 秒），也可能叠加了发现后的稳定等待；<strong>没有读源码核对，机制未查明</strong>【推测】。这 10 秒只针对不经过 Sentinel 的直连连接；走 Sentinel 的客户端会被带到新主。</li>
+</ol>
+<h2 id="四、解决方案与参数：让旧主自己”闭嘴”"><a href="#四、解决方案与参数：让旧主自己”闭嘴”" class="headerlink" title="四、解决方案与参数：让旧主自己”闭嘴”"></a>四、解决方案与参数：让旧主自己”闭嘴”</h2><p>核心手段是 Redis 的 <code>min-replicas-to-write</code> + <code>min-replicas-max-lag</code>：主库只有在<strong>健康从库数量 ≥ 前者、且这些从库最近一次通信间隔 ≤ 后者</strong>时才接受写命令，否则返回 <code>NOREPLICAS Not enough good replicas to write</code>（读不受影响）。从库每秒向主库上报一次复制进度，超过 <code>min-replicas-max-lag</code> 秒没上报就不算”健康从库”（截至 2026-11 核查 Redis 官方文档）。</p>
+<p>版本事实（截至 2026-11 联网核查）：</p>
+<table>
+<thead>
+<tr>
+<th>事实</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>引入版本</td>
+<td>Redis <strong>2.8</strong> 引入，当时名为 <code>min-slaves-to-write</code> &#x2F; <code>min-slaves-max-lag</code></td>
+</tr>
+<tr>
+<td>更名</td>
+<td>Redis <strong>5.0</strong> 起改名为 <code>min-replicas-to-write</code> &#x2F; <code>min-replicas-max-lag</code>，旧名仍兼容</td>
+</tr>
+<tr>
+<td>默认值</td>
+<td><code>min-replicas-to-write = 0</code>（不限制），<code>min-replicas-max-lag = 10</code> 秒</td>
+</tr>
+<tr>
+<td>错误信息</td>
+<td><code>NOREPLICAS Not enough good replicas to write.</code>；把 <code>min-replicas-to-write</code> 设为 0 即关闭该检查</td>
+</tr>
+<tr>
+<td>Sentinel 判定</td>
+<td><code>down-after-milliseconds</code> 默认 <strong>30000 ms（30 秒）</strong>：连续这么久没有有效 PING 回复才标记主观下线（SDOWN）</td>
+</tr>
+</tbody></table>
+<p>配置示例（主库侧；本实验用的是 5 秒，生产常见值 10 秒需按业务权衡）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"># redis.conf —— 至少 1 个从库在 5 秒内有 ACK，主库才接受写</span><br><span class="line">min-replicas-to-write 1</span><br><span class="line">min-replicas-max-lag 5</span><br><span class="line"></span><br><span class="line"># 运行中临时修改（CONFIG REWRITE 可写回配置文件）</span><br><span class="line"># CONFIG SET min-replicas-to-write 1</span><br><span class="line"># CONFIG SET min-replicas-max-lag 5</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"># sentinel.conf —— 窗口 ≈ down-after-milliseconds + 约 1 秒</span><br><span class="line">sentinel down-after-milliseconds mymaster 5000   # 默认 30000；调小缩短窗口，代价是更易误切换</span><br></pre></td></tr></table></figure>
+
+<p>止损与防复发清单：</p>
+<ol>
+<li><strong>先保留现场</strong>：旧主和新主的 <code>INFO replication</code>（<code>role</code>、<code>connected_slaves</code>、<code>master_repl_offset</code>）、<code>SENTINEL master mymaster</code>、各节点日志；不要在旧主上做任何写操作。</li>
+<li><strong>要找回旧主数据，必须在恢复网络之前导出</strong>【经验值】——一旦接回并被转成从库，数据会被覆盖，事后无法找回。</li>
+<li><strong>客户端及时跟随切换</strong>：通过 Sentinel 订阅 <code>+switch-master</code> 更新主库地址，不要长期缓存旧主 IP【经验值】。</li>
+<li><strong>业务侧兜底</strong>：关键数据做幂等 + 对账 + 可重放的来源（消息 &#x2F; 日志），不把”Redis 不丢”当成前提【经验值】。</li>
+<li><strong><code>WAIT</code> 命令</strong>可让写入等待指定数量从库确认，但本篇<strong>没有测</strong>它的效果和代价【没有测到】。</li>
+</ol>
+<h2 id="五、前后对比与代价边界"><a href="#五、前后对比与代价边界" class="headerlink" title="五、前后对比与代价边界"></a>五、前后对比与代价边界</h2><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>默认配置</th>
+<th>min-replicas 配置</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>旧主可写窗口（分区后）</td>
+<td>全程 45.5 秒 + 接回后 10.4 秒</td>
+<td>约 6.5 秒，接回后 0 秒</td>
+</tr>
+<tr>
+<td>全程丢失已确认写入</td>
+<td>8890～8910 条</td>
+<td>1002～1009 条</td>
+</tr>
+<tr>
+<td>一致性</td>
+<td>弱：旧主”照单全收”</td>
+<td>较强：用可用性换一致性</td>
+</tr>
+<tr>
+<td>从库全挂时</td>
+<td>主库照常可写</td>
+<td><strong>主库也拒绝写入</strong>（本篇没有测这种情况）【没有测到】</td>
+</tr>
+<tr>
+<td>客户端报错形态</td>
+<td>写入照常成功，事后才发现丢失</td>
+<td>立即 <code>NOREPLICAS</code>，业务可降级</td>
+</tr>
+</tbody></table>
+<p>代价要说清楚：**<code>min-replicas-to-write</code> 不是免费的一致性**。从库全部不可用时，主库会拒绝所有写入，等于把”从库不可用”变成”主库不可写”；如果业务不能接受，就要配好降级预案。另外 <code>min-replicas-max-lag</code> 以整秒计、从库每秒回一次 ACK，所以设 5 秒并不等于 5 秒整开始拒写——实测第一次 <code>NOREPLICAS</code> 是 6.5～6.6 秒（含约 0.35 秒命令延迟）【推测：整秒计数 + 每秒 ACK 的解释，未读源码核对】。</p>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li><strong>“杀主库没丢数据，所以脑裂也不会丢”——错</strong>。进程被杀 &#x2F; 冻结时复制窗口很小，9 次运行确实 0 丢失；但那是”主库没了、没人再往它写”。脑裂是”旧主还活着、还有客户端能写”，窗口等于分区时长，两者不是一回事。</li>
+<li><strong>“配了 min-replicas 就不会丢”——错</strong>。它只是把丢失窗口限制在几秒（本次约 6.5 秒），而且异步复制下无法做到零丢失；官方 Sentinel 文档也明确写了这一点。</li>
+<li><strong>“设了 <code>min-replicas-max-lag 5</code> 就第 5 秒拒写”——不准确</strong>。整秒计数 + 每秒 ACK，实测是 6.5～6.6 秒；调参要按实测窗口留余量。</li>
+<li><strong>“Sentinel 已 <code>+switch-master</code>，分区那侧就没人写了”——不成立</strong>。直连旧主地址的连接不会自动跟随切换；本篇里正是它们在接回网络后又写了 10.4 秒。</li>
+<li><strong>“8890 条 &#x2F; 1000 条是 Redis 的固定损失量”——错</strong>。这是单线程约 160 次&#x2F;秒、45.5 秒分区、小实例本机实测的量级；换个写入速率或网络环境就要重算，更不能直接写成生产 SLA。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li>脑裂丢数据的根因是<strong>异步复制 + 旧主继续接收写入 + 恢复时覆盖</strong>，不是 Sentinel 选主出错。</li>
+<li>丢失窗口 &#x3D; 分区时长 + 旧主被降成从库之前的时间；本篇里是 45.5 秒 + 10.4 秒，默认配置丢了约 8900 条已确认写入。</li>
+<li><code>min-replicas-to-write 1</code> + <code>min-replicas-max-lag 5</code> 把旧主可写窗口压到约 6.5 秒，损失降到约 1000 条；代价是从库不可用时主库拒写。</li>
+<li>客户端要订阅 <code>+switch-master</code> 更新地址，业务要备好幂等、对账和可重放来源；要抢救旧主数据必须在恢复网络前导出。</li>
+<li>所有数字来自单机小规模实测（约 160 次&#x2F;秒、100 MB 实例、每组 3 次），只说明量级；Sentinel 10 秒转换窗口的机制、<code>WAIT</code> 的效果、从库全挂时的影响、误切换概率均未验证【没有测到 &#x2F; 未查明】。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E9%AB%98%E5%8F%AF%E7%94%A8/" rel="tag"># 高可用</a>
+              <a href="/tags/%E7%A8%B3%E5%AE%9A%E6%80%A7%E4%B8%8E%E8%BF%90%E7%BB%B4/" rel="tag"># 稳定性与运维</a>
+              <a href="/tags/Redis/" rel="tag"># Redis</a>
+              <a href="/tags/%E8%84%91%E8%A3%82/" rel="tag"># 脑裂</a>
+              <a href="/tags/Sentinel/" rel="tag"># Sentinel</a>
+              <a href="/tags/min-replicas-to-write/" rel="tag"># min-replicas-to-write</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/RocketMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%A3%81%E7%9B%98%E6%B0%B4%E4%BD%8D%E9%9D%99%E9%BB%98%E5%88%A0%E9%99%A4/" rel="prev" title="发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除">
+                  <i class="fa fa-angle-left"></i> 发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/RabbitMQ%E7%A8%B3%E5%AE%9A%E6%80%A7-%E7%BD%91%E7%BB%9C%E5%88%86%E5%8C%BA%E7%AD%96%E7%95%A5/" rel="next" title="网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整">
+                  网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

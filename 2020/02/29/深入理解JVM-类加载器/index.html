@@ -1,0 +1,673 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="一个类到底由谁加载？双亲委派机制的三次”打破”与一次致命 demo 反转[toc]  为什么你写的 java.lang.String 永远不生效？为什么 JDBC 只给接口、驱动却能自己找上门？为什么两个加载器加载同一份 class，&#x3D;&#x3D; 可能是 false——也可能在你的代码里其实是 true？答案都在”谁来定义这个类”上。本文以 JDK 8 经典模型为基线，串起双亲委派的实现、三次被”打破”的">
+<meta property="og:type" content="article">
+<meta property="og:title" content="一个类到底由谁加载？双亲委派机制的三次&quot;打破&quot;与一次致命 demo 反转">
+<meta property="og:url" content="https://chaasuc.github.io/2020/02/29/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="一个类到底由谁加载？双亲委派机制的三次”打破”与一次致命 demo 反转[toc]  为什么你写的 java.lang.String 永远不生效？为什么 JDBC 只给接口、驱动却能自己找上门？为什么两个加载器加载同一份 class，&#x3D;&#x3D; 可能是 false——也可能在你的代码里其实是 true？答案都在”谁来定义这个类”上。本文以 JDK 8 经典模型为基线，串起双亲委派的实现、三次被”打破”的">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://chaasuc.github.io/uploads/diagrams/classloader-delegation.svg">
+<meta property="article:published_time" content="2020-02-29T09:37:09.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="类加载器">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://chaasuc.github.io/uploads/diagrams/classloader-delegation.svg">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2020/02/29/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2020/02/29/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8/","path":"2020/02/29/深入理解JVM-类加载器/","title":"一个类到底由谁加载？双亲委派机制的三次\"打破\"与一次致命 demo 反转"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>一个类到底由谁加载？双亲委派机制的三次"打破"与一次致命 demo 反转 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%B8%80%E4%B8%AA%E7%B1%BB%E5%88%B0%E5%BA%95%E7%94%B1%E8%B0%81%E5%8A%A0%E8%BD%BD%EF%BC%9F%E5%8F%8C%E4%BA%B2%E5%A7%94%E6%B4%BE%E6%9C%BA%E5%88%B6%E7%9A%84%E4%B8%89%E6%AC%A1%E2%80%9D%E6%89%93%E7%A0%B4%E2%80%9D%E4%B8%8E%E4%B8%80%E6%AC%A1%E8%87%B4%E5%91%BD-demo-%E5%8F%8D%E8%BD%AC"><span class="nav-number">1.</span> <span class="nav-text">一个类到底由谁加载？双亲委派机制的三次”打破”与一次致命 demo 反转</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%B1%BB%E4%B8%8E%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8%E7%9A%84%E5%85%B3%E7%B3%BB"><span class="nav-number">1.1.</span> <span class="nav-text">一、类与类加载器的关系</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8%E7%A7%8D%E7%B1%BB%EF%BC%88%E4%BB%A5-JDK-8-%E4%B8%BA%E5%9F%BA%E7%BA%BF%EF%BC%89"><span class="nav-number">1.2.</span> <span class="nav-text">二、类加载器种类（以 JDK 8 为基线）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%B1%BB%E5%8A%A0%E8%BD%BD%E6%9C%BA%E5%88%B6"><span class="nav-number">1.3.</span> <span class="nav-text">三、类加载机制</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%8F%8C%E4%BA%B2%E5%A7%94%E6%B4%BE%E6%A8%A1%E5%9E%8B%E6%BA%90%E7%A0%81%E5%88%86%E6%9E%90"><span class="nav-number">1.4.</span> <span class="nav-text">四、双亲委派模型源码分析</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E8%87%AA%E5%AE%9A%E4%B9%89%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8%EF%BC%9A%E4%B8%80%E4%B8%AA%E2%80%9D%E5%8F%8D%E7%9B%B4%E8%A7%89%E2%80%9D%E7%9A%84-demo"><span class="nav-number">1.5.</span> <span class="nav-text">五、自定义类加载器：一个”反直觉”的 demo</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E6%89%93%E7%A0%B4%E5%8F%8C%E4%BA%B2%E5%A7%94%E6%B4%BE%E6%9C%BA%E5%88%B6%EF%BC%9A%E4%B8%89%E6%AC%A1%E7%9C%9F%E5%AE%9E%E5%9C%BA%E6%99%AF"><span class="nav-number">1.6.</span> <span class="nav-text">六、打破双亲委派机制：三次真实场景</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#6-1-%E4%B8%BA%E4%BB%80%E4%B9%88%E8%A6%81%E6%89%93%E7%A0%B4"><span class="nav-number">1.6.1.</span> <span class="nav-text">6.1 为什么要打破</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6-2-%E5%A6%82%E4%BD%95%E6%89%93%E7%A0%B4"><span class="nav-number">1.6.2.</span> <span class="nav-text">6.2 如何打破</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E9%AB%98%E7%89%88%E6%9C%AC%E5%8F%98%E5%8C%96%EF%BC%9AJDK-9-%E6%A8%A1%E5%9D%97%E5%8C%96%E5%AF%B9%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8%E7%9A%84%E5%BD%B1%E5%93%8D"><span class="nav-number">1.7.</span> <span class="nav-text">七、高版本变化：JDK 9 模块化对类加载器的影响</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2020/02/29/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="一个类到底由谁加载？双亲委派机制的三次&quot;打破&quot;与一次致命 demo 反转 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          一个类到底由谁加载？双亲委派机制的三次"打破"与一次致命 demo 反转
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2020-02-29 17:37:09" itemprop="dateCreated datePublished" datetime="2020-02-29T17:37:09+08:00">2020-02-29</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/JVM/" itemprop="url" rel="index"><span itemprop="name">JVM</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>9 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="一个类到底由谁加载？双亲委派机制的三次”打破”与一次致命-demo-反转"><a href="#一个类到底由谁加载？双亲委派机制的三次”打破”与一次致命-demo-反转" class="headerlink" title="一个类到底由谁加载？双亲委派机制的三次”打破”与一次致命 demo 反转"></a>一个类到底由谁加载？双亲委派机制的三次”打破”与一次致命 demo 反转</h1><p>[toc]</p>
+<blockquote>
+<p>为什么你写的 <code>java.lang.String</code> 永远不生效？为什么 JDBC 只给接口、驱动却能自己找上门？为什么两个加载器加载同一份 class，<code>==</code> 可能是 false——也可能<strong>在你的代码里其实是 true</strong>？答案都在”谁来定义这个类”上。本文以 JDK 8 经典模型为基线，串起双亲委派的实现、三次被”打破”的真实场景，以及一个很多人照着做就翻车的 demo。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="一、类与类加载器的关系"><a href="#一、类与类加载器的关系" class="headerlink" title="一、类与类加载器的关系"></a>一、类与类加载器的关系</h2><ul>
+<li>任意一个类的唯一性，都由<strong>加载它的类加载器</strong>与<strong>这个类本身</strong>共同确立。可以用一个公式记忆：<code>类唯一性 = 类名 + 定义它的加载器</code>。</li>
+<li>每个类加载器都有各自的<strong>命名空间</strong>，命名空间由该加载器及所有父加载器所加载的类组成。</li>
+</ul>
+<p>这意味着：两个不同的类加载器，加载同一个 class 文件，得到的也是两个不同的 Class 对象（后文 demo 会验证——但验证过程本身有个坑）。</p>
+<p>“类加载”发生在类生命周期的<strong>加载</strong>阶段，后面还有连接（验证 &#x2F; 准备 &#x2F; 解析）与初始化。本文聚焦”由谁加载”，生命周期全貌见同系列《类加载过程详解》。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    subgraph LOAD[&quot;加载&quot;]
+        L[&quot;查找字节流 → 创建 Class 对象&quot;]
+    end
+    subgraph LINK[&quot;连接&quot;]
+        V[&quot;验证&quot;] --&gt; P[&quot;准备&quot;] --&gt; R[&quot;解析&quot;]
+    end
+    I[&quot;初始化&quot;] --&gt; U[&quot;使用&quot;] --&gt; UN[&quot;卸载&quot;]
+    LOAD --&gt; LINK --&gt; I
+    N[&quot;本文聚焦：类由哪个加载器定义&quot;]:::focus
+    classDef focus fill:#fef3c7,stroke:#f59e0b,color:#92400e</code></pre>
+
+<h2 id="二、类加载器种类（以-JDK-8-为基线）"><a href="#二、类加载器种类（以-JDK-8-为基线）" class="headerlink" title="二、类加载器种类（以 JDK 8 为基线）"></a>二、类加载器种类（以 JDK 8 为基线）</h2><ul>
+<li><strong>启动类加载器（Bootstrap ClassLoader）</strong>：由 C++ 实现（HotSpot，JDK 8 及以前），无法通过 Java 程序直接得到。负责加载 Java 核心类库，JDK 8 中主要是 <code>&lt;JAVA_HOME&gt;/lib/rt.jar</code> 中的类。</li>
+<li><strong>扩展类加载器（Extension ClassLoader）</strong>：负责加载 Java 扩展类，JDK 8 中主要位于 <code>&lt;JAVA_HOME&gt;/lib/ext</code> 目录。</li>
+<li><strong>系统类加载器（Application ClassLoader）</strong>：负责加载 CLASSPATH 路径下的类，是程序默认的类加载器。</li>
+</ul>
+<blockquote>
+<p><strong>版本基线</strong>：以上三层是 <strong>JDK 8 及以前</strong>的经典模型。JDK 9 引入模块系统后名称与实现都变了（见第七节）。后文凡未特别说明，均指 JDK 8 基线。</p>
+</blockquote>
+<pre><code class="highlight mermaid">flowchart TB
+    subgraph J8[&quot;JDK 8 经典三层&quot;]
+        direction TB
+        B8[&quot;Bootstrap ClassLoader&lt;br/&gt;C++ 实现 · rt.jar&quot;] --&gt; E8[&quot;Extension ClassLoader&lt;br/&gt;lib/ext&quot;]
+        E8 --&gt; A8[&quot;Application ClassLoader&lt;br/&gt;CLASSPATH&quot;]
+    end
+    subgraph J9[&quot;JDK 9+ 模块时代&quot;]
+        direction TB
+        B9[&quot;BootClassLoader&lt;br/&gt;JVM 内置 · java.base · 返回 null&quot;] --&gt; P9[&quot;PlatformClassLoader&lt;br/&gt;其他 JDK 模块 · java.sql&quot;]
+        P9 --&gt; S9[&quot;AppClassLoader&lt;br/&gt;模块路径 / 类路径&quot;]
+    end
+    J8 -.-&gt;|&quot;Extension → Platform 不是简单改名&quot;| J9</code></pre>
+
+<p>理解了”类由加载器唯一确定”，再来看 JVM 默认提供了哪些加载器，以及它们如何协作。</p>
+<h2 id="三、类加载机制"><a href="#三、类加载机制" class="headerlink" title="三、类加载机制"></a>三、类加载机制</h2><ul>
+<li><strong>全盘委托</strong>：当一个类加载器加载一个类时，除非显式指定另一个类加载器，否则该类所依赖和引用的类也由这个类加载器（或其父加载器）加载。</li>
+<li><strong>双亲委派</strong>：一个类加载器要加载类时，先检查是否已加载；若没有，则委托父加载器尝试加载；以此类推，直到启动类加载器。<strong>只有当父加载器都无法完成时，才由自己尝试加载。</strong></li>
+</ul>
+<p><img src="/uploads/diagrams/classloader-delegation.svg" alt="双亲委派模型"></p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant C as 自定义Loader
+    participant A as AppLoader
+    participant P as PlatformLoader
+    participant B as BootstrapLoader
+    C-&gt;&gt;C: 1. findLoadedClass 查缓存
+    C-&gt;&gt;A: 2. parent.loadClass 委托
+    A-&gt;&gt;P: 继续向上委托
+    P-&gt;&gt;B: 继续向上委托
+    B--&gt;&gt;P: 核心类(如 java.base) 在此定义
+    P--&gt;&gt;A: 未命中则继续向下
+    A--&gt;&gt;C: 未命中则继续向下
+    Note over C,B: 所有父加载器都失败，才由发起者自己 findClass
+    C-&gt;&gt;C: 3. findClass 自定义加载</code></pre>
+
+<blockquote>
+<p><strong>设计目的</strong>：① 避免类被重复加载——父加载器加载过的，子加载器直接用；② 保护 Java 核心类库安全——即使你自己写了一个 <code>java.lang.String</code>，双亲委派也会优先让启动类加载器加载核心库中的 String，你的伪造类永远不会被加载。其本质是<strong>把”类的定义权”收敛到最上层</strong>，从而保证类型安全（同一个类若被不同加载器定义，会产生不同的 <code>Class</code> 对象，互相转型时抛 <code>ClassCastException</code>）。</p>
+</blockquote>
+<h2 id="四、双亲委派模型源码分析"><a href="#四、双亲委派模型源码分析" class="headerlink" title="四、双亲委派模型源码分析"></a>四、双亲委派模型源码分析</h2><p>双亲委派的核心逻辑在 <code>java.lang.ClassLoader</code> 的 <code>loadClass()</code> 方法中（以下为简化后的关键代码；此重载在 JDK 8 &#x2F; 17 &#x2F; 21 &#x2F; 25 中主体逻辑一致，已按 JDK 17u 源码核对）：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">protected</span> <span class="type">Class</span>&lt;?&gt; <span class="title function_">loadClass</span><span class="params">(String name, <span class="type">boolean</span> resolve)</span></span><br><span class="line">        <span class="keyword">throws</span> ClassNotFoundException &#123;</span><br><span class="line">    <span class="keyword">synchronized</span> (getClassLoadingLock(name)) &#123;</span><br><span class="line">        <span class="comment">// 1. 先检查该类是否已被加载</span></span><br><span class="line">        <span class="type">Class</span>&lt;?&gt; <span class="variable">c</span> <span class="operator">=</span> findLoadedClass(name);</span><br><span class="line">        <span class="keyword">if</span> (c == <span class="literal">null</span>) &#123;</span><br><span class="line">            <span class="keyword">try</span> &#123;</span><br><span class="line">                <span class="comment">// 2. 有父加载器就委托父加载器</span></span><br><span class="line">                <span class="keyword">if</span> (parent != <span class="literal">null</span>) &#123;</span><br><span class="line">                    c = parent.loadClass(name, <span class="literal">false</span>);</span><br><span class="line">                &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">                    <span class="comment">// 没有父加载器，委托启动类加载器</span></span><br><span class="line">                    c = findBootstrapClassOrNull(name);</span><br><span class="line">                &#125;</span><br><span class="line">            &#125; <span class="keyword">catch</span> (ClassNotFoundException e) &#123;</span><br><span class="line">                <span class="comment">// 父加载器无法加载，忽略异常</span></span><br><span class="line">            &#125;</span><br><span class="line">            <span class="comment">// 3. 父加载器都失败，才由自己找</span></span><br><span class="line">            <span class="keyword">if</span> (c == <span class="literal">null</span>) &#123;</span><br><span class="line">                c = findClass(name);</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">if</span> (resolve) &#123;</span><br><span class="line">            resolveClass(c);</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> c;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>这段代码就是”先 parent、后 findClass”的完整写照：先查缓存 → 委托父加载 → 父失败则自己 <code>findClass</code>。自定义类加载器通常只需重写 <code>findClass()</code>，而不破坏 <code>loadClass()</code> 中的委派逻辑。</p>
+<blockquote>
+<p><strong>JDK 9+ 的补充</strong>：模块化后新增了 <code>loadClass(Module module, String name)</code> 与 <code>findClass(String moduleName, String name)</code> 两个重载。其中 <code>loadClass(Module,String)</code> 的 Javadoc 明确写着 **”does not delegate to the parent class loader”**——模块化场景下不能只看上面这段经典模板。</p>
+</blockquote>
+<h2 id="五、自定义类加载器：一个”反直觉”的-demo"><a href="#五、自定义类加载器：一个”反直觉”的-demo" class="headerlink" title="五、自定义类加载器：一个”反直觉”的 demo"></a>五、自定义类加载器：一个”反直觉”的 demo</h2><p>下面的 demo 用两个不同的自定义加载器加载同一个类，验证”类由加载器唯一确定”。<strong>先猜输出：<code>class01 == class02</code> 是 <code>true</code> 还是 <code>false</code>？</strong></p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">package</span> cn.deschen.jvm.gc;</span><br><span class="line"></span><br><span class="line"><span class="keyword">import</span> java.io.*;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">CustomClassLoaderDemo</span> &#123;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">void</span> <span class="title function_">main</span><span class="params">(String[] args)</span> <span class="keyword">throws</span> ClassNotFoundException &#123;</span><br><span class="line">        <span class="comment">// 路径请按自己的环境调整；确保 D:/jvm-note/classes/cn/deschen/jvm/gc/C.class 存在</span></span><br><span class="line">        <span class="type">String</span> <span class="variable">path</span> <span class="operator">=</span> <span class="string">&quot;D:/jvm-note/classes/&quot;</span>;</span><br><span class="line">        <span class="type">CustomClassLoader</span> <span class="variable">loader01</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">CustomClassLoader</span>(path, <span class="string">&quot;.class&quot;</span>, <span class="string">&quot;loader01&quot;</span>);</span><br><span class="line">        <span class="type">CustomClassLoader</span> <span class="variable">loader02</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">CustomClassLoader</span>(path, <span class="string">&quot;.class&quot;</span>, <span class="string">&quot;loader02&quot;</span>);</span><br><span class="line">        <span class="type">Class</span>&lt;?&gt; <span class="variable">class01</span> <span class="operator">=</span> loader01.loadClass(<span class="string">&quot;cn.deschen.jvm.gc.C&quot;</span>);</span><br><span class="line">        <span class="type">Class</span>&lt;?&gt; <span class="variable">class02</span> <span class="operator">=</span> loader02.loadClass(<span class="string">&quot;cn.deschen.jvm.gc.C&quot;</span>);</span><br><span class="line">        System.out.println(<span class="string">&quot;class01 类加载器：&quot;</span> + class01.getClassLoader());</span><br><span class="line">        System.out.println(<span class="string">&quot;class02 类加载器：&quot;</span> + class02.getClassLoader());</span><br><span class="line">        <span class="comment">// 输出 false：loader01 与 loader02 各自 defineClass，得到两个不同的 Class 对象</span></span><br><span class="line">        System.out.println(<span class="string">&quot;class01 == class02：&quot;</span> + (class01 == class02));</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">CustomClassLoader</span> <span class="keyword">extends</span> <span class="title class_">ClassLoader</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> String loadPath;</span><br><span class="line">    <span class="keyword">private</span> String filePrefix;</span><br><span class="line">    <span class="keyword">private</span> String loaderName;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">CustomClassLoader</span><span class="params">(String loadPath, String filePrefix, String loaderName)</span> &#123;</span><br><span class="line">        <span class="comment">// 关键：用 super(null) 把父加载器设为启动类加载器，</span></span><br><span class="line">        <span class="comment">// 避免系统类加载器先从 CLASSPATH 命中 C.class，导致 findClass 根本不被调用。</span></span><br><span class="line">        <span class="built_in">super</span>(<span class="literal">null</span>);</span><br><span class="line">        <span class="built_in">this</span>.loadPath = loadPath;</span><br><span class="line">        <span class="built_in">this</span>.filePrefix = filePrefix;</span><br><span class="line">        <span class="built_in">this</span>.loaderName = loaderName;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/** class 文件转字节数组 */</span></span><br><span class="line">    <span class="keyword">private</span> <span class="type">byte</span>[] <span class="title function_">loadClassData</span><span class="params">(String name)</span> &#123;</span><br><span class="line">        name = name.replace(<span class="string">&quot;.&quot;</span>, <span class="string">&quot;/&quot;</span>);   <span class="comment">// 包名转路径分隔符，用 File.separator 更严谨</span></span><br><span class="line">        <span class="type">File</span> <span class="variable">file</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">File</span>(loadPath + name + filePrefix);</span><br><span class="line">        <span class="keyword">try</span> (<span class="type">InputStream</span> <span class="variable">in</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">FileInputStream</span>(file);</span><br><span class="line">             <span class="type">ByteArrayOutputStream</span> <span class="variable">baos</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">ByteArrayOutputStream</span>()) &#123;</span><br><span class="line">            <span class="type">byte</span>[] <span class="variable">buf</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">byte</span>[<span class="number">1024</span>];</span><br><span class="line">            <span class="type">int</span> len;</span><br><span class="line">            <span class="keyword">while</span> ((len = in.read(buf)) != -<span class="number">1</span>) &#123;</span><br><span class="line">                baos.write(buf, <span class="number">0</span>, len);</span><br><span class="line">            &#125;</span><br><span class="line">            <span class="keyword">return</span> baos.toByteArray();</span><br><span class="line">        &#125; <span class="keyword">catch</span> (IOException e) &#123;</span><br><span class="line">            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">RuntimeException</span>(<span class="string">&quot;加载 class 失败: &quot;</span> + name, e);</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">protected</span> <span class="type">Class</span>&lt;?&gt; <span class="title function_">findClass</span><span class="params">(String name)</span> <span class="keyword">throws</span> ClassNotFoundException &#123;</span><br><span class="line">        <span class="type">byte</span>[] <span class="variable">b</span> <span class="operator">=</span> loadClassData(name);</span><br><span class="line">        <span class="keyword">return</span> defineClass(name, b, <span class="number">0</span>, b.length);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">C</span> &#123;&#125;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>⚠️ 反转真相（原文的坑就在这里）</strong>：如果你像很多示例那样写 <code>super()</code>——无参构造器默认以<strong>系统类加载器</strong>为父——而 <code>C.class</code> 又恰好在 CLASSPATH 上（本例中 <code>class C &#123;&#125;</code> 与 demo 同源文件，编译后必然在），那么 <code>loadClass</code> 第一步委托父加载器就会命中它，<code>findClass()</code> <strong>根本不会被调用</strong>。两个 loader 拿到的都是系统加载器定义的<strong>同一个</strong> <code>Class</code> 对象，输出是 <code>true</code>，<code>getClassLoader()</code> 也会打印 <code>AppClassLoader</code> 而非 <code>CustomClassLoader</code>。把 <code>super()</code> 改成 <code>super(null)</code> 后，<code>findClass()</code> 才会真正执行，<code>==</code> 才是 <code>false</code>。</p>
+<p>运行前自测：先打印 <code>C.class.getClassLoader()</code>，确认它不在 CLASSPATH 上（或直接用本文的 <code>super(null)</code> 写法），否则 demo 会”假失败”。可加 <code>java -verbose:class</code> 观察实际加载路径。</p>
+</blockquote>
+<h2 id="六、打破双亲委派机制：三次真实场景"><a href="#六、打破双亲委派机制：三次真实场景" class="headerlink" title="六、打破双亲委派机制：三次真实场景"></a>六、打破双亲委派机制：三次真实场景</h2><p>双亲委派是默认规则，但现实中有些场景必须”打破”它。下面三件事是经典中的经典。</p>
+<h3 id="6-1-为什么要打破"><a href="#6-1-为什么要打破" class="headerlink" title="6.1 为什么要打破"></a>6.1 为什么要打破</h3><ol>
+<li><strong>① JDBC 驱动加载</strong>：JDBC 的核心接口 <code>java.sql.Driver</code> 位于核心类库——<strong>JDK 8 中它在 <code>rt.jar</code>、由启动类加载器加载；JDK 9 起 <code>java.sql</code> 模块由平台类加载器（PlatformClassLoader）定义</strong>（Oracle 迁移指南明确：平台类对平台加载器”可见”，但不一定由它”定义”，应用不应依赖具体由谁定义）。无论哪个版本，厂商实现（如 MySQL 驱动）都在 CLASSPATH 下、不在核心加载器的搜索路径上，因此需要<strong>线程上下文类加载器（TCCL，Thread Context ClassLoader）</strong>反向委托——父加载器请求子加载器去完成加载，打破单向委派。</li>
+<li><strong>② Tomcat 多应用隔离</strong>：多个 Web 应用可能依赖同一库的不同版本，需要每个应用有独立的加载器，且优先加载应用自身目录下的类（而非父加载器）——这通过自定义 <code>WebappClassLoader</code> <strong>改变委派顺序</strong>实现。</li>
+<li><strong>③ SPI 机制</strong>：<code>ServiceLoader</code> 通过线程上下文类加载器加载 <code>META-INF/services</code> 下配置的实现类，同样是打破委派的典型。</li>
+</ol>
+<p>共同本质都是一句话：<strong>接口在上层、实现在下层，上层加载器”看不见”下层的 classpath</strong>，只能反向委托或改变顺序。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant J as DriverManager
+    participant T as 线程上下文加载器
+    participant A as AppClassLoader
+    participant S as ServiceLoader
+    participant M as MySQL Driver
+    J-&gt;&gt;T: 父加载器请求子加载器(反向)
+    T-&gt;&gt;A: getContextClassLoader
+    A-&gt;&gt;S: ServiceLoader.load
+    S-&gt;&gt;M: 读 META-INF/services 并加载实现
+    M--&gt;&gt;J: 返回驱动实例
+    Note over J,M: 父加载器看不见 classpath 下的实现，只能反向委托</code></pre>
+
+<h3 id="6-2-如何打破"><a href="#6-2-如何打破" class="headerlink" title="6.2 如何打破"></a>6.2 如何打破</h3><p>知道了为什么要打破，再看怎么改。核心手段是<strong>重写 <code>loadClass()</code> 方法</strong>，改变”先父后己”的默认顺序。例如优先自己加载：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@Override</span></span><br><span class="line"><span class="keyword">protected</span> <span class="type">Class</span>&lt;?&gt; <span class="title function_">loadClass</span><span class="params">(String name, <span class="type">boolean</span> resolve)</span></span><br><span class="line">        <span class="keyword">throws</span> ClassNotFoundException &#123;</span><br><span class="line">    <span class="comment">// 示例省略了并发保护，生产代码必须加锁（见下方说明）</span></span><br><span class="line">    <span class="keyword">if</span> (name.startsWith(<span class="string">&quot;com.myapp.&quot;</span>)) &#123;</span><br><span class="line">        <span class="keyword">synchronized</span> (getClassLoadingLock(name)) &#123;   <span class="comment">// 防止并发重复 defineClass</span></span><br><span class="line">            <span class="type">Class</span>&lt;?&gt; <span class="variable">c</span> <span class="operator">=</span> findLoadedClass(name);</span><br><span class="line">            <span class="keyword">if</span> (c == <span class="literal">null</span>) &#123;</span><br><span class="line">                c = findClass(name);</span><br><span class="line">            &#125;</span><br><span class="line">            <span class="keyword">if</span> (resolve) resolveClass(c);</span><br><span class="line">            <span class="keyword">return</span> c;</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="comment">// 其他类仍走默认双亲委派</span></span><br><span class="line">    <span class="keyword">return</span> <span class="built_in">super</span>.loadClass(name, resolve);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>并发提醒</strong>：<code>com.myapp.</code> 分支里如果只调 <code>findLoadedClass</code> 而不加 <code>synchronized (getClassLoadingLock(name))</code>，两个线程并发加载同名类时可能各自执行 <code>defineClass</code>，抛 <code>LinkageError: duplicate class definition</code>。父类 <code>loadClass</code> 的同步块正是为此而设。</p>
+</blockquote>
+<blockquote>
+<p><strong>谨慎使用</strong>：打破双亲委派可能导致重复加载核心类、破坏类型安全，甚至引发类加载器泄漏（热部署 &#x2F; OSGi 场景）。除非做容器、框架开发，一般业务代码无需打破。</p>
+</blockquote>
+<p>三种打破方式的取舍：</p>
+<table>
+<thead>
+<tr>
+<th>方式</th>
+<th>代表场景</th>
+<th>做法</th>
+<th>风险 &#x2F; 代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>线程上下文类加载器（TCCL）</td>
+<td>JDBC、SPI</td>
+<td>父加载器通过 <code>Thread.currentThread().getContextClassLoader()</code> 反向委托子加载器</td>
+<td>需正确设置上下文加载器，否则 <code>ClassNotFoundException</code></td>
+</tr>
+<tr>
+<td>改变委派顺序</td>
+<td>Tomcat WebappClassLoader</td>
+<td>重写 <code>loadClass</code>，优先自己加载应用类</td>
+<td>需小心避开核心类，否则类型不安全</td>
+</tr>
+<tr>
+<td>完全自定义加载器</td>
+<td>OSGi、热部署</td>
+<td>每个模块独立加载器 + 自定义委派规则</td>
+<td>最复杂，易内存泄漏，需配套卸载机制</td>
+</tr>
+</tbody></table>
+<h2 id="七、高版本变化：JDK-9-模块化对类加载器的影响"><a href="#七、高版本变化：JDK-9-模块化对类加载器的影响" class="headerlink" title="七、高版本变化：JDK 9 模块化对类加载器的影响"></a>七、高版本变化：JDK 9 模块化对类加载器的影响</h2><p>以上是 JDK 8 时代的经典模型。从 <strong>JDK 9 引入模块系统（JPMS，Java Platform Module System）</strong> 后，有几点变化需要了解：</p>
+<ul>
+<li><strong><code>rt.jar</code> 被移除</strong>：JDK 9 起，核心类库不再以单一 <code>rt.jar</code> 存在，而是拆分为 <strong>jmods 模块</strong>，放在 <code>&lt;JAVA_HOME&gt;/jmods/</code> 目录。启动类加载器改为加载模块化的核心类。</li>
+<li><strong>扩展类加载器被平台类加载器取代</strong>：<code>Extension ClassLoader</code> 变为 <strong>Platform ClassLoader</strong>，它加载的是”未被启动加载器定义的其他 JDK 模块”（如 <code>java.sql</code>），并不只是简单改名。<code>&lt;JAVA_HOME&gt;/lib/ext</code> 目录不复存在，扩展机制由模块系统承担。**<code>-Djava.ext.dirs</code> 在 JDK 9+ 静默失效**——这是升级时最容易踩的坑之一：参数还在、不报错，但完全不起作用。</li>
+<li><strong>委派关系调整</strong>：平台加载器和系统加载器不再继承 <code>URLClassLoader</code>，三者都继承自 <code>BuiltinClassLoader</code>。真实规则是：收到请求后先判断类是否归属于某个系统模块，若能找到归属则<strong>优先委派给负责该模块的加载器</strong>；同时新增的 <code>loadClass(Module,String)</code> 重载<strong>不委派父加载器</strong>，这与传统委派模型是关键差异。</li>
+<li><strong>启动类加载器的实现</strong>：JDK 9 之后，启动类加载器仍然<strong>内置于 JVM</strong>，在 ClassLoader API 中用 <code>null</code> 表示，<code>String.class.getClassLoader()</code> 依旧返回 <code>null</code>；Java 层只是以 <code>jdk.internal.loader.ClassLoaders$BootClassLoader</code> 作为表示，实际类定义仍由 VM 原生代码完成。</li>
+</ul>
+<p>JDK 8 与 JDK 9+ 的四维对照：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>JDK 8</th>
+<th>JDK 9+</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>核心类库形态</td>
+<td><code>rt.jar</code></td>
+<td><code>jmods</code> 模块</td>
+</tr>
+<tr>
+<td>扩展加载器</td>
+<td>ExtensionClassLoader（<code>lib/ext</code>）</td>
+<td>PlatformClassLoader（其他 JDK 模块）</td>
+</tr>
+<tr>
+<td>启动加载器获取</td>
+<td><code>null</code>（C++ 实现）</td>
+<td><code>null</code>（JVM 内置，Java 层有表示类）</td>
+</tr>
+<tr>
+<td>扩展参数</td>
+<td><code>-Djava.ext.dirs</code> 有效</td>
+<td><code>-Djava.ext.dirs</code> <strong>静默失效</strong></td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">timeline
+    title 类加载器演进（截至 2026-11）
+    section 经典时代
+        JDK 8 : rt.jar + ExtLoader : 三层委派
+    section 模块时代
+        JDK 9 : JPMS / jmods : ExtLoader → PlatformLoader
+        JDK 11 : 迁移指南明确 可见 ≠ 定义
+        JDK 17 : loadClass 模板稳定 : 新增 Module 重载
+        JDK 21 : LTS
+        JDK 25 : 最新 LTS
+        JDK 27 : 截至 2026-11 最新特性版本</code></pre>
+
+<p>但对<strong>日常业务开发</strong>而言，双亲委派的核心思想与自定义加载器的写法依然适用——变的只是底层实现细节。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li>**误区一：”两个加载器加载同一个 class，<code>==</code> 一定是 false”**。错。若父加载器（如系统加载器）先在 CLASSPATH 命中该类，<code>findClass()</code> 根本不会执行，两个 loader 拿到的是同一个 <code>Class</code> 对象——这正是第五节 demo 的反转真相。</li>
+<li><strong>误区二：”JDK 9 后 <code>java.sql.Driver</code> 由启动类加载器加载”<strong>。错。JDK 8 是启动加载器，</strong>JDK 9 起 <code>java.sql</code> 模块由平台加载器定义</strong>。但无论哪个版本，都需要 TCCL 反向委托才能加载厂商实现，结论不变、加载器名字随版本变。</li>
+<li>**误区三：”JDK 9 后启动类加载器变成 Java 类，可以拿到实例”**。错。它仍内置于 JVM，<code>Object.class.getClassLoader()</code> 永远返回 <code>null</code>，Java 层的 <code>BootClassLoader</code> 只是表示，不能拿来自定义加载。</li>
+<li>**误区四：”扩展加载器只是改了个名”**。错。PlatformClassLoader 加载范围、父类、<code>-Djava.ext.dirs</code> 失效等都是实质差异，不只是重命名。</li>
+<li>**误区五：”打破委派时调用 <code>findLoadedClass</code> 就够了”**。错。缺少 <code>getClassLoadingLock(name)</code> 同步会导致并发下重复定义类，抛 <code>LinkageError</code>。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>类的唯一性由”类加载器 + 类”共同决定；但父加载器若先命中，子加载器的 <code>findClass()</code> 不会执行——demo 的 <code>true/false</code> 反转正是源于此。</li>
+<li>双亲委派”先向上委托、失败后自己加载”，本质是收敛定义权、保证类型安全，既避免重复加载，又保护核心类库。</li>
+<li>自定义加载器重写 <code>findClass()</code>；打破委派才重写 <code>loadClass()</code>，且<strong>必须加并发锁</strong>；JDK 9+ 的 <code>loadClass(Module,String)</code> 不委派父加载器。</li>
+<li>JDBC、Tomcat、SPI 是打破委派的三次经典场景，靠线程上下文类加载器或改变委派顺序实现——根因都是”接口在上、实现在下”。</li>
+<li>JDK 9 模块化后 <code>rt.jar</code> 移除、扩展加载器变为平台加载器、<code>-Djava.ext.dirs</code> 静默失效，但委派思想不变（版本对照见第七节，截至 2026-11）。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/%E7%B1%BB%E5%8A%A0%E8%BD%BD%E5%99%A8/" rel="tag"># 类加载器</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2020/01/05/IDEA%20%E9%85%8D%E7%BD%AEGradle/" rel="prev" title="告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走">
+                  <i class="fa fa-angle-left"></i> 告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2020/03/28/%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BD%BF%E7%94%A8ThreadPoolExecutor%E5%88%9B%E5%BB%BA%E7%BA%BF%E7%A8%8B%E6%B1%A0/" rel="next" title="从 OOM 反推线程池配置：7 个参数、3 种队列、4 种拒绝策略怎么选">
+                  从 OOM 反推线程池配置：7 个参数、3 种队列、4 种拒绝策略怎么选 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

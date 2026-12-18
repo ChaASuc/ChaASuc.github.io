@@ -1,0 +1,89 @@
+<mxGraphModel dx="1000" dy="440" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1100" pageHeight="520" math="0" shadow="0">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="title" value="Redis 三种集群模式：一条可用性递增的演进链" style="text;html=1;align=center;verticalAlign=middle;fontSize=20;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+      <mxGeometry x="200" y="14" width="600" height="30" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="box1" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#94A3B8;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="30" y="70" width="280" height="200" as="geometry"/>
+    </mxCell>
+    <mxCell id="t1" value="① 主从复制" style="text;html=1;align=center;fontSize=17;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+      <mxGeometry x="80" y="80" width="180" height="30" as="geometry"/>
+    </mxCell>
+    <mxCell id="m1" value="Master" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="70" y="120" width="100" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="s1" value="Slave" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E2E8F0;strokeColor=#CBD5E1;fontColor=#475569;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="180" y="120" width="100" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="s2" value="Slave" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E2E8F0;strokeColor=#CBD5E1;fontColor=#475569;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="180" y="166" width="100" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563EB;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="m1" target="s1">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563EB;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="m1" target="s2">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="p1" value="✓ 备份 + 读写分离&#10;✗ 主库挂了要手动切换" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;" vertex="1" parent="1">
+      <mxGeometry x="60" y="225" width="240" height="45" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="box2" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#F59E0B;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="350" y="70" width="280" height="200" as="geometry"/>
+    </mxCell>
+    <mxCell id="t2" value="② Sentinel 哨兵" style="text;html=1;align=center;fontSize=17;fontStyle=1;fontColor=#92400E;" vertex="1" parent="1">
+      <mxGeometry x="400" y="80" width="180" height="30" as="geometry"/>
+    </mxCell>
+    <mxCell id="sen" value="Sentinel 集群" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#FCD34D;fontColor=#92400E;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="390" y="120" width="110" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="m2" value="Master" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="520" y="120" width="90" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="s3" value="Slave" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E2E8F0;strokeColor=#CBD5E1;fontColor=#475569;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="520" y="166" width="90" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#F59E0B;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="sen" target="m2">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="p2" value="✓ 自动故障转移&#10;✗ 数据仍全量堆在单主节点" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;" vertex="1" parent="1">
+      <mxGeometry x="380" y="225" width="240" height="45" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="box3" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#16A34A;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="670" y="70" width="300" height="200" as="geometry"/>
+    </mxCell>
+    <mxCell id="t3" value="③ Cluster 分片" style="text;html=1;align=center;fontSize=17;fontStyle=1;fontColor=#166534;" vertex="1" parent="1">
+      <mxGeometry x="730" y="80" width="180" height="30" as="geometry"/>
+    </mxCell>
+    <mxCell id="m3a" value="Master(shard1)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#86EFAC;fontColor=#166534;fontSize=11;" vertex="1" parent="1">
+      <mxGeometry x="700" y="120" width="110" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="m3b" value="Master(shard2)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#86EFAC;fontColor=#166534;fontSize=11;" vertex="1" parent="1">
+      <mxGeometry x="830" y="120" width="110" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="r1" value="Replica" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1F5F9;strokeColor=#CBD5E1;fontColor=#475569;fontSize=11;" vertex="1" parent="1">
+      <mxGeometry x="700" y="166" width="110" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="r2" value="Replica" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1F5F9;strokeColor=#CBD5E1;fontColor=#475569;fontSize=11;" vertex="1" parent="1">
+      <mxGeometry x="830" y="166" width="110" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="p3" value="✓ 分片 + 高可用 + 去中心化&#10;✗ 跨槽批量操作受限" style="text;html=1;align=left;verticalAlign=top;fontSize=12;whiteSpace=wrap;" vertex="1" parent="1">
+      <mxGeometry x="690" y="225" width="260" height="45" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="ea" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563EB;strokeWidth=3;endArrow=block;" edge="1" parent="1" source="box1" target="box2">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+    <mxCell id="eb" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563EB;strokeWidth=3;endArrow=block;" edge="1" parent="1" source="box2" target="box3">
+      <mxGeometry relative="1" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="notes" value="关键辨析（原文易错点）&#10;· 主从复制是异步的（准实时），无法保证强一致；“实时备份”言过其实&#10;· Sentinel 面向的是“主从架构”的高可用，不是 Redis Cluster（Cluster 自带故障转移，无需哨兵）&#10;· 主从同步：Redis 2.8+ 用 PSYNC 支持增量复制/断点续传，早期 SYNC 全量已过时&#10;· 跳转重定向分 MOVED（槽位已永久迁移）和 ASK（迁移进行中）两种" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="30" y="295" width="940" height="125" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>

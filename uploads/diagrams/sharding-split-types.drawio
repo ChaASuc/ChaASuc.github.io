@@ -1,0 +1,73 @@
+<mxGraphModel dx="1000" dy="520" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1100" pageHeight="600" math="0" shadow="0">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="title" value="分库分表的四种拆法：垂直 / 水平 × 拆库 / 拆表" style="text;html=1;align=center;verticalAlign=middle;fontSize=20;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+      <mxGeometry x="250" y="14" width="500" height="30" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="vertical" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2563EB;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="30" y="65" width="455" height="195" as="geometry"/>
+    </mxCell>
+    <mxCell id="vtitle" value="垂直拆分：按业务/字段切（结构不同）" style="text;html=1;align=center;fontSize=16;fontStyle=1;fontColor=#1E3A8A;" vertex="1" parent="1">
+      <mxGeometry x="60" y="75" width="395" height="28" as="geometry"/>
+    </mxCell>
+    <mxCell id="vlabel1" value="垂直拆库（按业务耦合度）" style="text;html=1;align=left;fontSize=13;fontStyle=1;fontColor=#2563EB;" vertex="1" parent="1">
+      <mxGeometry x="50" y="105" width="300" height="22" as="geometry"/>
+    </mxCell>
+    <mxCell id="vdb1" value="用户库" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="50" y="132" width="120" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="vdb2" value="商品库" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="180" y="132" width="120" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="vdb3" value="订单库" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="310" y="132" width="150" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="vlabel2" value="垂直拆表（按字段热点/大字段）" style="text;html=1;align=left;fontSize=13;fontStyle=1;fontColor=#2563EB;" vertex="1" parent="1">
+      <mxGeometry x="50" y="182" width="350" height="22" as="geometry"/>
+    </mxCell>
+    <mxCell id="vt1" value="商品表(标题/价格/图片)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0F2FE;strokeColor=#BAE6FD;fontColor=#075985;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="50" y="212" width="200" height="36" as="geometry"/>
+    </mxCell>
+    <mxCell id="vt2" value="商品详情表(大文本描述)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E0F2FE;strokeColor=#BAE6FD;fontColor=#075985;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="265" y="212" width="195" height="36" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="horizontal" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#16A34A;strokeWidth=2;" vertex="1" parent="1">
+      <mxGeometry x="515" y="65" width="455" height="195" as="geometry"/>
+    </mxCell>
+    <mxCell id="htitle" value="水平拆分：按数据行切（结构相同）" style="text;html=1;align=center;fontSize=16;fontStyle=1;fontColor=#166534;" vertex="1" parent="1">
+      <mxGeometry x="545" y="75" width="395" height="28" as="geometry"/>
+    </mxCell>
+    <mxCell id="hlabel" value="水平拆库 / 拆表（数据分散到多库多表）" style="text;html=1;align=left;fontSize=13;fontStyle=1;fontColor=#16A34A;" vertex="1" parent="1">
+      <mxGeometry x="535" y="105" width="400" height="22" as="geometry"/>
+    </mxCell>
+    <mxCell id="ht1" value="ds0.t_order0" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#86EFAC;fontColor=#166534;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="535" y="132" width="130" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="ht2" value="ds0.t_order1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#86EFAC;fontColor=#166534;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="675" y="132" width="130" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="ht3" value="ds1.t_order0" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#86EFAC;fontColor=#166534;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="815" y="132" width="135" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="ht4" value="ds1.t_order1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#86EFAC;fontColor=#166534;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="535" y="186" width="130" height="44" as="geometry"/>
+    </mxCell>
+    <mxCell id="htnote" value="每表结构相同、数据不同，并集是全量" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1F5F9;strokeColor=#CBD5E1;fontColor=#475569;fontSize=11.5;" vertex="1" parent="1">
+      <mxGeometry x="675" y="186" width="275" height="44" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="vfeat" value="垂直拆分特点&#10;· 每个库（表）结构都不同&#10;· 每个库（表）数据至少有一列相同（关联键），并集是全量" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=12.5;" vertex="1" parent="1">
+      <mxGeometry x="30" y="285" width="455" height="95" as="geometry"/>
+    </mxCell>
+    <mxCell id="hfeat" value="水平拆分特点（原文写错处）&#10;· 每个库（表）结构相同 ← 关键区别&#10;· 每个库（表）数据都不同，并集是全量" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#86EFAC;fontColor=#166534;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=12.5;" vertex="1" parent="1">
+      <mxGeometry x="515" y="285" width="455" height="95" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="cost" value="收益 vs 代价&#10;✓ 收益：降低单库表单表容量、减少 I/O 次数、提升查询性能、突破单机连接数瓶颈&#10;✗ 代价：维护成本上升、分布式事务难处理、跨库 JOIN 失效、分页排序复杂、全局主键需专门设计" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#FCD34D;fontColor=#92400E;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=12.5;" vertex="1" parent="1">
+      <mxGeometry x="30" y="405" width="940" height="95" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>

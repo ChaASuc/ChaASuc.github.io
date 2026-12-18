@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="RESTful 接口设计的 5 条硬约束：别再把动词写进 URL&#x2F;getUser、&#x2F;deleteUser?id&#x3D;1、&#x2F;updateUser……当团队接口长成这样，每加一个功能就要口头对齐一次。问题不在命名品味，而在缺少统一契约。RESTful 给出的答案其实只有一句话：动词交给 HTTP，URL 只放名词。 TL;DR 自查清单：① URI 用名词复数表示资源；② 方法语义用对（GET 读、POS">
+<meta property="og:type" content="article">
+<meta property="og:title" content="RESTful 接口设计的 5 条硬约束：别再把动词写进 URL">
+<meta property="og:url" content="https://chaasuc.github.io/2019/05/12/Restful%E9%A3%8E%E6%A0%BC%E8%AE%BE%E8%AE%A1/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="RESTful 接口设计的 5 条硬约束：别再把动词写进 URL&#x2F;getUser、&#x2F;deleteUser?id&#x3D;1、&#x2F;updateUser……当团队接口长成这样，每加一个功能就要口头对齐一次。问题不在命名品味，而在缺少统一契约。RESTful 给出的答案其实只有一句话：动词交给 HTTP，URL 只放名词。 TL;DR 自查清单：① URI 用名词复数表示资源；② 方法语义用对（GET 读、POS">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20190812220550723.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20190812215824743.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20190812223401709.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20190812223617463.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20190812224405307.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20190812224442895.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20190812224924274.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20190812225235496.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+<meta property="article:published_time" content="2019-05-12T00:22:11.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="接口设计">
+<meta property="article:tag" content="Spring MVC">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://img-blog.csdnimg.cn/20190812220550723.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/05/12/Restful%E9%A3%8E%E6%A0%BC%E8%AE%BE%E8%AE%A1/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/05/12/Restful%E9%A3%8E%E6%A0%BC%E8%AE%BE%E8%AE%A1/","path":"2019/05/12/Restful风格设计/","title":"RESTful 接口设计的 5 条硬约束：别再把动词写进 URL"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>RESTful 接口设计的 5 条硬约束：别再把动词写进 URL | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#RESTful-%E6%8E%A5%E5%8F%A3%E8%AE%BE%E8%AE%A1%E7%9A%84-5-%E6%9D%A1%E7%A1%AC%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%88%AB%E5%86%8D%E6%8A%8A%E5%8A%A8%E8%AF%8D%E5%86%99%E8%BF%9B-URL"><span class="nav-number">1.</span> <span class="nav-text">RESTful 接口设计的 5 条硬约束：别再把动词写进 URL</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81REST-%E4%B8%8D%E6%98%AF%E6%96%B0%E6%8A%80%E6%9C%AF%EF%BC%8C%E8%80%8C%E6%98%AF%E4%B8%80%E7%A7%8D%E6%9E%B6%E6%9E%84%E9%A3%8E%E6%A0%BC"><span class="nav-number">1.1.</span> <span class="nav-text">一、REST 不是新技术，而是一种架构风格</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E4%BD%BF%E7%94%A8-RESTful-%E9%A3%8E%E6%A0%BC"><span class="nav-number">1.2.</span> <span class="nav-text">二、为什么使用 RESTful 风格</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81RESTful-%E7%9A%84%E8%A7%84%E8%8C%83"><span class="nav-number">1.3.</span> <span class="nav-text">三、RESTful 的规范</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81%E6%A0%B8%E5%BF%83%E5%85%AC%E5%BC%8F%EF%BC%9AHTTP-%E6%96%B9%E6%B3%95%EF%BC%88%E5%8A%A8%E8%AF%8D%EF%BC%89-URI%EF%BC%88%E5%90%8D%E8%AF%8D%EF%BC%89"><span class="nav-number">1.3.1.</span> <span class="nav-text">1、核心公式：HTTP 方法（动词）+ URI（名词）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81URI-%E7%94%A8%E5%90%8D%E8%AF%8D%E8%A1%A8%E7%A4%BA%E8%B5%84%E6%BA%90"><span class="nav-number">1.3.2.</span> <span class="nav-text">2、URI 用名词表示资源</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81%E5%8A%A8%E8%AF%8D-%E5%90%8D%E8%AF%8D%E7%BB%84%E5%90%88%E7%A4%BA%E4%BE%8B"><span class="nav-number">1.3.3.</span> <span class="nav-text">3、动词 + 名词组合示例</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4%E3%80%81%E8%A1%A5%E5%85%85%EF%BC%9AHTTP-%E7%8A%B6%E6%80%81%E7%A0%81%E4%B8%8E%E5%B9%82%E7%AD%89%E6%80%A7"><span class="nav-number">1.3.4.</span> <span class="nav-text">4、补充：HTTP 状态码与幂等性</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%AE%9E%E6%88%98%EF%BC%9A%E5%9B%9B%E4%B8%AA-CRUD-%E6%8E%A5%E5%8F%A3"><span class="nav-number">1.4.</span> <span class="nav-text">四、实战：四个 CRUD 接口</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E6%B7%BB%E5%8A%A0%E7%94%A8%E6%88%B7%EF%BC%88POST-users-%E2%86%92-201-Created%EF%BC%89"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 添加用户（POST &#x2F;users → 201 Created）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E8%8E%B7%E5%8F%96%E7%94%A8%E6%88%B7%E4%BF%A1%E6%81%AF%EF%BC%88GET-users-id-%E2%86%92-200-OK%EF%BC%89"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 获取用户信息（GET &#x2F;users&#x2F;{id} → 200 OK）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E6%9B%B4%E6%96%B0%E7%94%A8%E6%88%B7%E4%BF%A1%E6%81%AF%EF%BC%88PUT-users-id-%E2%86%92-200-204%EF%BC%89"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 更新用户信息（PUT &#x2F;users&#x2F;{id} → 200 &#x2F; 204）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-4-%E5%88%A0%E9%99%A4%E7%94%A8%E6%88%B7%E4%BF%A1%E6%81%AF%EF%BC%88DELETE-users-id-%E2%86%92-204-No-Content%EF%BC%89"><span class="nav-number">1.4.4.</span> <span class="nav-text">4.4 删除用户信息（DELETE &#x2F;users&#x2F;{id} → 204 No Content）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">五、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">六、小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%9B%B8%E5%85%B3%E8%B5%84%E6%BA%90"><span class="nav-number">1.7.</span> <span class="nav-text">相关资源</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/05/12/Restful%E9%A3%8E%E6%A0%BC%E8%AE%BE%E8%AE%A1/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="RESTful 接口设计的 5 条硬约束：别再把动词写进 URL | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          RESTful 接口设计的 5 条硬约束：别再把动词写进 URL
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-05-12 08:22:11" itemprop="dateCreated datePublished" datetime="2019-05-12T08:22:11+08:00">2019-05-12</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Java/" itemprop="url" rel="index"><span itemprop="name">Java</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="RESTful-接口设计的-5-条硬约束：别再把动词写进-URL"><a href="#RESTful-接口设计的-5-条硬约束：别再把动词写进-URL" class="headerlink" title="RESTful 接口设计的 5 条硬约束：别再把动词写进 URL"></a>RESTful 接口设计的 5 条硬约束：别再把动词写进 URL</h1><p><code>/getUser</code>、<code>/deleteUser?id=1</code>、<code>/updateUser</code>……当团队接口长成这样，每加一个功能就要口头对齐一次。问题不在命名品味，而在缺少统一契约。RESTful 给出的答案其实只有一句话：<strong>动词交给 HTTP，URL 只放名词</strong>。</p>
+<p>TL;DR 自查清单：① URI 用名词复数表示资源；② 方法语义用对（GET 读、POST 建、PUT 整体替换、PATCH 部分更新、DELETE 删）；③ 创建返回 201、删除返回 204；④ 避免过深层级，query 只做过滤&#x2F;分页；⑤ GET&#x2F;HEAD 安全且幂等，PUT&#x2F;DELETE 幂等，POST 非幂等。</p>
+<span id="more"></span>
+
+<h2 id="一、REST-不是新技术，而是一种架构风格"><a href="#一、REST-不是新技术，而是一种架构风格" class="headerlink" title="一、REST 不是新技术，而是一种架构风格"></a>一、REST 不是新技术，而是一种架构风格</h2><p>REST（Representational State Transfer，表述性状态转移）由 Roy Fielding 在 2000 年的博士论文中提出，是一种面向资源的 Web API <strong>架构风格</strong>，不是某个框架或协议。它包含 6 条约束：</p>
+<ol>
+<li><strong>客户端-服务器（client-server）</strong>：关注点分离，前端与后端独立演进；</li>
+<li><strong>无状态（stateless）</strong>：每个请求自带全部上下文，服务器不保存会话状态——这是水平扩展的基础；</li>
+<li><strong>可缓存（cacheable）</strong>：响应必须隐式或显式定义为可缓存，GET 天然受益；</li>
+<li><strong>统一接口（uniform interface）</strong>：用统一的 URI 定位资源、HTTP 方法表达操作、状态码表达结果——这正是本文规范的根源；</li>
+<li><strong>分层系统（layered system）</strong>：网关、代理、CDN 可透明插入；</li>
+<li><strong>按需代码（code on demand，可选）</strong>：如 Applet&#x2F;Script，Web API 中很少使用。</li>
+</ol>
+<p>截至 2026-11，HTTP 方法语义由 <strong>RFC 9110（2022，取代 RFC 7231）</strong>定义。HTTP&#x2F;2、HTTP&#x2F;3 不改变方法语义，演进主要在传输层与 API 描述规范（OpenAPI 3.1）；方法、状态码的语义是稳定的工程契约。</p>
+<h2 id="二、为什么使用-RESTful-风格"><a href="#二、为什么使用-RESTful-风格" class="headerlink" title="二、为什么使用 RESTful 风格"></a>二、为什么使用 RESTful 风格</h2><ol>
+<li>普通 HTTP 请求没有统一规范去约束。开发不是一个人的事，无规律的 URL 时间一久连自己都会忘记，何况交给别人维护。</li>
+<li>RESTful 请求具有<strong>自描述性</strong>，在形式上给人直觉上的关联，一目了然，降低沟通成本，提高协作效率。</li>
+<li>更重要的是：统一的契约让 HTTP 语义（缓存、幂等、状态码）对中间件和客户端友好——GET 天然可缓存，PUT&#x2F;DELETE 天然幂等，这是”好看、一目了然”之外的工程价值。</li>
+</ol>
+<h2 id="三、RESTful-的规范"><a href="#三、RESTful-的规范" class="headerlink" title="三、RESTful 的规范"></a>三、RESTful 的规范</h2><blockquote>
+<p>RESTful 很简单，就像数学公式一样，掌握要点就能灵活运用，切忌死记硬背。</p>
+</blockquote>
+<h3 id="1、核心公式：HTTP-方法（动词）-URI（名词）"><a href="#1、核心公式：HTTP-方法（动词）-URI（名词）" class="headerlink" title="1、核心公式：HTTP 方法（动词）+ URI（名词）"></a>1、核心公式：HTTP 方法（动词）+ URI（名词）</h3><p><strong>浏览器&#x2F;HTTP 动词代表操作方式，URL 里只放名词（资源），不要把动词写进 URL。</strong></p>
+<ul>
+<li>GET：获取（读取资源）</li>
+<li>POST：新增（创建资源）</li>
+<li>PUT：整体更新（替换资源）</li>
+<li>PATCH：部分更新（补充）</li>
+<li>DELETE：删除资源</li>
+</ul>
+<p>语义上要更精确：</p>
+<ul>
+<li><strong>POST</strong> 是”提交实体”——创建子资源、触发处理，目标 URI 通常是集合（如 <code>POST /users</code>）；</li>
+<li><strong>PUT</strong> 是”以 URI 为目标整体替换”，资源不存在时也可用于创建，前提是客户端已知目标 URI；</li>
+<li><strong>PATCH</strong> 才是部分更新，可用 <code>Content-Type: application/merge-patch+json</code> 表达合并语义；</li>
+<li><strong>DELETE</strong> 删除资源，重复删除一般也返回成功或 404，但副作用相同。</li>
+</ul>
+<p>下图把资源操作映射到方法与 URI，注意”动词由 HTTP 承担，URI 只表资源”：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    subgraph OPS[&quot;资源操作&quot;]
+        A1[&quot;获取列表&quot;]
+        A2[&quot;获取单个&quot;]
+        A3[&quot;新建&quot;]
+        A4[&quot;整体替换&quot;]
+        A5[&quot;部分更新&quot;]
+        A6[&quot;删除&quot;]
+    end
+    subgraph MAP[&quot;HTTP 方法 + URI（动词交给 HTTP，URI 只表资源）&quot;]
+        B1[&quot;GET /users&quot;]
+        B2[&quot;GET /users/&#123;id&#125;&quot;]
+        B3[&quot;POST /users&quot;]
+        B4[&quot;PUT /users/&#123;id&#125;&quot;]
+        B5[&quot;PATCH /users/&#123;id&#125;&quot;]
+        B6[&quot;DELETE /users/&#123;id&#125;&quot;]
+    end
+    A1 --&gt; B1
+    A2 --&gt; B2
+    A3 --&gt; B3
+    A4 --&gt; B4
+    A5 --&gt; B5
+    A6 --&gt; B6
+    classDef op fill:#e8f4fd,stroke:#2196f3,color:#0d47a1;
+    classDef api fill:#e8f5e9,stroke:#43a047,color:#1b5e20;
+    class A1,A2,A3,A4,A5,A6 op;
+    class B1,B2,B3,B4,B5,B6 api;</code></pre>
+
+<h3 id="2、URI-用名词表示资源"><a href="#2、URI-用名词表示资源" class="headerlink" title="2、URI 用名词表示资源"></a>2、URI 用名词表示资源</h3><ul>
+<li><code>http://localhost:8080/user</code>：user 是名词。想用复数表示，跟英语一样加 s，即 <code>http://localhost:8080/users</code>。</li>
+<li>避免过深的多级路径。 <code>/management/1/user/1</code> 不宜简单改成 <code>/management/1?user=1</code>——把资源标识塞进 query 会削弱资源的可寻址性与可缓存性。更合理的做法是按资源从属关系拆成独立资源（如 <code>/users/&#123;id&#125;</code>），query 仅用于过滤&#x2F;排序&#x2F;分页。具体取舍随业务契约而定（待核实）。</li>
+</ul>
+<h3 id="3、动词-名词组合示例"><a href="#3、动词-名词组合示例" class="headerlink" title="3、动词 + 名词组合示例"></a>3、动词 + 名词组合示例</h3><ul>
+<li><code>GET /user/1</code>：获取 id&#x3D;1 的用户信息</li>
+<li><code>POST /user</code>：新增用户（参数放在<strong>请求体</strong>里，不是 URL 里）</li>
+<li><code>PUT /user/1</code>：整体更新 id&#x3D;1 的用户</li>
+<li><code>PATCH /user/1</code>：部分更新 id&#x3D;1 的用户</li>
+<li><code>DELETE /user/1</code>：删除 id&#x3D;1 的用户</li>
+</ul>
+<p>POST 参数在请求体中，只是不暴露在 URL 上，可通过浏览器 DevTools 的 Network 面板或抓包工具（Fiddler&#x2F;Charles）查看；正因不暴露在 URL，才更适合传敏感数据。</p>
+<h3 id="4、补充：HTTP-状态码与幂等性"><a href="#4、补充：HTTP-状态码与幂等性" class="headerlink" title="4、补充：HTTP 状态码与幂等性"></a>4、补充：HTTP 状态码与幂等性</h3><p><strong>状态码按语义分组使用：</strong></p>
+<ul>
+<li><strong>成功 2xx</strong>：200 OK（读取&#x2F;更新成功）、201 Created（创建成功，响应带 <code>Location</code>）、202 Accepted（异步受理）、204 No Content（删除成功，无响应体）、304 Not Modified（缓存命中）；</li>
+<li><strong>客户端错误 4xx</strong>：400 Bad Request、401 Unauthorized、403 Forbidden、404 Not Found、409 Conflict（资源冲突）、422 Unprocessable Entity（语义校验失败）、429 Too Many Requests（限流）；</li>
+<li><strong>服务端错误 5xx</strong>：500 Internal Server Error。</li>
+</ul>
+<p><strong>幂等性（idempotency）的严格定义</strong>：多次执行对服务器资源的<strong>副作用相同</strong>（RFC 9110 §9.2.2），响应码&#x2F;响应体可以不同——首次 <code>DELETE</code> 返回 204、再次返回 404，仍是幂等。</p>
+<ul>
+<li>GET&#x2F;HEAD 是<strong>安全且幂等</strong>的（安全 &#x3D; 不修改资源）；</li>
+<li>PUT&#x2F;DELETE 幂等（多次执行对资源的副作用相同）；</li>
+<li>POST、PATCH 通常非幂等——这是重试与缓存策略的基础。</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart TB
+    ROOT[&quot;HTTP 方法语义&quot;] --&gt; SAFE[&quot;安全 safe：不修改服务器资源&quot;]
+    ROOT --&gt; UNSAFE[&quot;非安全：会修改服务器资源&quot;]
+    SAFE --&gt; GET[&quot;GET / HEAD：安全且幂等&quot;]
+    UNSAFE --&gt; IDEM[&quot;幂等：多次执行副作用相同&quot;]
+    UNSAFE --&gt; NONIDEM[&quot;非幂等：不可随意重试&quot;]
+    IDEM --&gt; PU[&quot;PUT / DELETE&quot;]
+    NONIDEM --&gt; PO[&quot;POST / PATCH&quot;]
+    classDef safe fill:#e8f5e9,stroke:#43a047,color:#1b5e20;
+    classDef idem fill:#e8f4fd,stroke:#2196f3,color:#0d47a1;
+    classDef nonidem fill:#fff3e0,stroke:#fb8c00,color:#e65100;
+    class ROOT,SAFE,UNSAFE,GET safe;
+    class IDEM,PU idem;
+    class NONIDEM,PO nonidem;</code></pre>
+
+<p>把全文规范压成一张速查矩阵：</p>
+<table>
+<thead>
+<tr>
+<th>操作</th>
+<th>HTTP 方法</th>
+<th>URI</th>
+<th>成功状态码</th>
+<th>幂等</th>
+<th>安全</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>获取列表</td>
+<td>GET</td>
+<td><code>/users</code></td>
+<td>200</td>
+<td>是</td>
+<td>是</td>
+</tr>
+<tr>
+<td>获取单个</td>
+<td>GET</td>
+<td><code>/users/&#123;id&#125;</code></td>
+<td>200 &#x2F; 404</td>
+<td>是</td>
+<td>是</td>
+</tr>
+<tr>
+<td>新建</td>
+<td>POST</td>
+<td><code>/users</code></td>
+<td>201</td>
+<td>否</td>
+<td>否</td>
+</tr>
+<tr>
+<td>整体替换</td>
+<td>PUT</td>
+<td><code>/users/&#123;id&#125;</code></td>
+<td>200 &#x2F; 204</td>
+<td>是</td>
+<td>否</td>
+</tr>
+<tr>
+<td>部分更新</td>
+<td>PATCH</td>
+<td><code>/users/&#123;id&#125;</code></td>
+<td>200</td>
+<td>通常否*</td>
+<td>否</td>
+</tr>
+<tr>
+<td>删除</td>
+<td>DELETE</td>
+<td><code>/users/&#123;id&#125;</code></td>
+<td>204</td>
+<td>是</td>
+<td>否</td>
+</tr>
+</tbody></table>
+<p>* PATCH 的幂等性取决于具体补丁语义与实现，通用 <code>merge-patch</code> 不保证幂等。</p>
+<h2 id="四、实战：四个-CRUD-接口"><a href="#四、实战：四个-CRUD-接口" class="headerlink" title="四、实战：四个 CRUD 接口"></a>四、实战：四个 CRUD 接口</h2><blockquote>
+<p>接下来显示跟本次主题相关的代码，详细代码请见：<a target="_blank" rel="noopener" href="https://github.com/ChaASuc/restful-demo.git">https://github.com/ChaASuc/restful-demo.git</a> 。该项目使用 SpringBoot + tkMapper + H2 数据库模式，直接运行即可使用，里面封装了后台开发通用代码。</p>
+</blockquote>
+<p><img src="https://img-blog.csdnimg.cn/20190812220550723.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"></p>
+<h3 id="4-1-添加用户（POST-users-→-201-Created）"><a href="#4-1-添加用户（POST-users-→-201-Created）" class="headerlink" title="4.1 添加用户（POST &#x2F;users → 201 Created）"></a>4.1 添加用户（POST &#x2F;users → 201 Created）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 请求方式：POST</span></span><br><span class="line"><span class="comment">// 请求路径：http://localhost:8080/user</span></span><br><span class="line"><span class="comment">// 请求参数：User 对象（放在请求体）</span></span><br><span class="line"><span class="comment">// 含义：把 user 对象添加到数据库；成功返回 201 Created</span></span><br><span class="line"><span class="meta">@PostMapping(&quot;/user&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">ResultVO</span> <span class="title function_">insertUser</span><span class="params">(<span class="meta">@RequestBody</span> User user)</span> &#123;</span><br><span class="line">    userService.insertUser(user);</span><br><span class="line">    <span class="keyword">return</span> ResultVO.success();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><img src="https://img-blog.csdnimg.cn/20190812215824743.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"></p>
+<h3 id="4-2-获取用户信息（GET-users-id-→-200-OK）"><a href="#4-2-获取用户信息（GET-users-id-→-200-OK）" class="headerlink" title="4.2 获取用户信息（GET &#x2F;users&#x2F;{id} → 200 OK）"></a>4.2 获取用户信息（GET &#x2F;users&#x2F;{id} → 200 OK）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 请求方式：GET</span></span><br><span class="line"><span class="comment">// 请求路径：http://localhost:8080/user/&#123;id&#125;</span></span><br><span class="line"><span class="comment">// 含义：根据 id 获取用户信息</span></span><br><span class="line"><span class="comment">// @PathVariable 获取链接 &#123;&#125; 里面的值：例如 http://localhost:8080/user/1 即 id = 1</span></span><br><span class="line"><span class="meta">@GetMapping(&quot;/user/&#123;id&#125;&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">ResultVO</span> <span class="title function_">selectUser</span><span class="params">(<span class="meta">@PathVariable</span> Long id)</span> &#123;</span><br><span class="line">    <span class="type">User</span> <span class="variable">user</span> <span class="operator">=</span> userService.selectUser(id);</span><br><span class="line">    <span class="keyword">return</span> ResultVO.success(user);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><img src="https://img-blog.csdnimg.cn/20190812223401709.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"></p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 请求方式：GET</span></span><br><span class="line"><span class="comment">// 请求路径：http://localhost:8080/users   users 是复数形式</span></span><br><span class="line"><span class="comment">// 含义：获取所有用户信息</span></span><br><span class="line"><span class="meta">@GetMapping(&quot;/users&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">ResultVO</span> <span class="title function_">selectUsers</span><span class="params">()</span> &#123;</span><br><span class="line">    <span class="type">List</span>&lt;User&gt; <span class="variable">users</span> <span class="operator">=</span> userService.selectUsers();</span><br><span class="line">    <span class="keyword">return</span> ResultVO.success(users);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><img src="https://img-blog.csdnimg.cn/20190812223617463.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"></p>
+<h3 id="4-3-更新用户信息（PUT-users-id-→-200-204）"><a href="#4-3-更新用户信息（PUT-users-id-→-200-204）" class="headerlink" title="4.3 更新用户信息（PUT &#x2F;users&#x2F;{id} → 200 &#x2F; 204）"></a>4.3 更新用户信息（PUT &#x2F;users&#x2F;{id} → 200 &#x2F; 204）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 请求方式：PUT</span></span><br><span class="line"><span class="comment">// 请求路径：http://localhost:8080/user/&#123;id&#125;</span></span><br><span class="line"><span class="comment">// 请求参数：User 对象（放在请求体）</span></span><br><span class="line"><span class="comment">// 含义：根据用户对象整体更新数据库；只需改部分字段时改用 @PatchMapping</span></span><br><span class="line"><span class="meta">@PutMapping(&quot;/user/&#123;id&#125;&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">ResultVO</span> <span class="title function_">updateUser</span><span class="params">(<span class="meta">@PathVariable</span> Long id, <span class="meta">@RequestBody</span> User user)</span> &#123;</span><br><span class="line">    user.setId(id);</span><br><span class="line">    userService.updateUser(user);</span><br><span class="line">    <span class="keyword">return</span> ResultVO.success();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><img src="https://img-blog.csdnimg.cn/20190812224405307.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"><br><img src="https://img-blog.csdnimg.cn/20190812224442895.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"></p>
+<h3 id="4-4-删除用户信息（DELETE-users-id-→-204-No-Content）"><a href="#4-4-删除用户信息（DELETE-users-id-→-204-No-Content）" class="headerlink" title="4.4 删除用户信息（DELETE &#x2F;users&#x2F;{id} → 204 No Content）"></a>4.4 删除用户信息（DELETE &#x2F;users&#x2F;{id} → 204 No Content）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 请求方式：DELETE</span></span><br><span class="line"><span class="comment">// 请求路径：http://localhost:8080/user/&#123;id&#125;</span></span><br><span class="line"><span class="comment">// 含义：根据 id 删除用户信息</span></span><br><span class="line"><span class="meta">@DeleteMapping(&quot;/user/&#123;id&#125;&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">ResultVO</span> <span class="title function_">deleteUser</span><span class="params">(<span class="meta">@PathVariable</span> Long id)</span> &#123;</span><br><span class="line">    userService.deleteUser(id);</span><br><span class="line">    <span class="keyword">return</span> ResultVO.success();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p><img src="https://img-blog.csdnimg.cn/20190812224924274.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"><br><img src="https://img-blog.csdnimg.cn/20190812225235496.png?x-oss-process=image/watermark,type_ZmFuZ3poZW5naGVpdGk,shadow_10,text_aHR0cHM6Ly9ibG9nLmNzZG4ubmV0L3dlaXhpbl8zOTE0Nzg4OQ==,size_16,color_FFFFFF,t_70" alt="在这里插入图片描述"></p>
+<h2 id="五、常见误区澄清"><a href="#五、常见误区澄清" class="headerlink" title="五、常见误区澄清"></a>五、常见误区澄清</h2><ol>
+<li>**”动词写进 URL 更直观”**：直观的是团队内部，代价是每加一个接口就多一句口头约定。动词应由 HTTP 方法承担，URI 只表资源。</li>
+<li>**”POST 参数无法查看”**：POST 参数在请求体中，只是不暴露在 URL 上，DevTools&#x2F;抓包工具都能查看；正因不暴露 URL，才适合传敏感数据。</li>
+<li>**”幂等 &#x3D; 多次执行结果相同”**：严格的幂等是”多次执行对服务器资源的副作用相同”，响应码&#x2F;响应体可以不同。首次 DELETE 返回 204、再次返回 404，依然幂等。</li>
+<li>**”多级路径改成 query 参数就好”**：query 适合过滤&#x2F;排序&#x2F;分页，不适合承载资源标识；按资源从属关系拆成独立资源更好。</li>
+<li>**”PUT 和 POST 都能新建，随便用”**：客户端已知目标 URI、语义是整体替换时用 PUT；向集合提交子资源、由服务端生成 ID 时用 POST。</li>
+</ol>
+<h2 id="六、小结"><a href="#六、小结" class="headerlink" title="六、小结"></a>六、小结</h2><ol>
+<li>RESTful 是面向资源的<strong>架构风格</strong>，统一接口约束是 HTTP 方法&#x2F;URI&#x2F;状态码规范化的根源。</li>
+<li>核心公式是”HTTP 方法（动词）+ URI（名词复数）”，方法语义以 RFC 9110（2022）为准。</li>
+<li>状态码按语义分组使用：创建 201、删除 204、缓存 304、校验失败 422、限流 429。</li>
+<li>GET&#x2F;HEAD 安全且幂等，PUT&#x2F;DELETE 幂等，POST&#x2F;PATCH 通常非幂等——这是重试与缓存策略的基础。</li>
+<li>避坑要点：动词不进 URL、query 不做资源标识、PUT 与 POST 按”是否已知 URI&#x2F;是否整体替换”取舍。</li>
+</ol>
+<h2 id="相关资源"><a href="#相关资源" class="headerlink" title="相关资源"></a>相关资源</h2><ul>
+<li>本文配套示例：<a target="_blank" rel="noopener" href="https://github.com/ChaASuc/restful-demo.git">https://github.com/ChaASuc/restful-demo.git</a></li>
+<li>个人博客系统（更全的技术点）：<a target="_blank" rel="noopener" href="https://github.com/ChaASuc/myblog.git">https://github.com/ChaASuc/myblog.git</a></li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E6%8E%A5%E5%8F%A3%E8%AE%BE%E8%AE%A1/" rel="tag"># 接口设计</a>
+              <a href="/tags/Spring-MVC/" rel="tag"># Spring MVC</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/03/28/Maven%E7%94%9F%E5%91%BD%E5%91%A8%E6%9C%9F/" rel="prev" title="mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透">
+                  <i class="fa fa-angle-left"></i> mvn clean package 到底做了什么？Maven 生命周期与插件绑定讲透
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/05/13/MySQL%E4%BA%8B%E5%8A%A1/" rel="next" title="事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透">
+                  事务隔离级别到底隔的是什么？从 ACID 到 MVCC 一次讲透 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

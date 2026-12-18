@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从一条差评到评测用例：闭环里最容易踩的六个坑点踩按钮每天都在产生”用户反馈”，但差评池天然高估错误率：直接把它们倒进评测集，得到的往往是一份带噪声、有偏差、会过时的脏数据。本文只讨论一件事：一条差评要经历哪些关卡，才能变成一条可信、可复用、不过拟合的评测用例。prompt 改动如何回归、如何灰度不在本文范围，这里把差评当作”评测集的原料”来处理。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从一条差评到评测用例：闭环里最容易踩的六个坑">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%B7%AE%E8%AF%84%E5%88%B0%E8%AF%84%E6%B5%8B%E9%97%AD%E7%8E%AF/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从一条差评到评测用例：闭环里最容易踩的六个坑点踩按钮每天都在产生”用户反馈”，但差评池天然高估错误率：直接把它们倒进评测集，得到的往往是一份带噪声、有偏差、会过时的脏数据。本文只讨论一件事：一条差评要经历哪些关卡，才能变成一条可信、可复用、不过拟合的评测用例。prompt 改动如何回归、如何灰度不在本文范围，这里把差评当作”评测集的原料”来处理。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="RAG">
+<meta property="article:tag" content="评测体系">
+<meta property="article:tag" content="数据标注">
+<meta property="article:tag" content="过拟合">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%B7%AE%E8%AF%84%E5%88%B0%E8%AF%84%E6%B5%8B%E9%97%AD%E7%8E%AF/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%B7%AE%E8%AF%84%E5%88%B0%E8%AF%84%E6%B5%8B%E9%97%AD%E7%8E%AF/","path":"2026/11/24/AI工程-差评到评测闭环/","title":"从一条差评到评测用例：闭环里最容易踩的六个坑"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从一条差评到评测用例：闭环里最容易踩的六个坑 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E%E4%B8%80%E6%9D%A1%E5%B7%AE%E8%AF%84%E5%88%B0%E8%AF%84%E6%B5%8B%E7%94%A8%E4%BE%8B%EF%BC%9A%E9%97%AD%E7%8E%AF%E9%87%8C%E6%9C%80%E5%AE%B9%E6%98%93%E8%B8%A9%E7%9A%84%E5%85%AD%E4%B8%AA%E5%9D%91"><span class="nav-number">1.</span> <span class="nav-text">从一条差评到评测用例：闭环里最容易踩的六个坑</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E5%B7%AE%E8%AF%84%E4%B8%8D%E7%AD%89%E4%BA%8E%E8%AF%84%E6%B5%8B%E7%94%A8%E4%BE%8B"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：差评不等于评测用例</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E9%97%AD%E7%8E%AF%E5%85%AB%E6%AD%A5%EF%BC%9A%E4%BB%8E%E9%87%87%E9%9B%86%E5%88%B0%E5%9B%9E%E5%BD%92"><span class="nav-number">1.2.</span> <span class="nav-text">二、闭环八步：从采集到回归</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%9D%91-1%EF%BC%9A%E5%B7%AE%E8%AF%84%E6%9C%89%E5%99%AA%E5%A3%B0%EF%BC%8C%E5%A4%8D%E6%A0%B8%E6%98%AF%E5%BF%85%E7%BB%8F%E5%85%B3%E5%8D%A1"><span class="nav-number">1.3.</span> <span class="nav-text">三、坑 1：差评有噪声，复核是必经关卡</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%9D%91-2%EF%BC%9A%E6%A0%B7%E6%9C%AC%E5%81%8F%E5%B7%AE%E2%80%94%E2%80%94%E5%8F%AA%E6%9C%89%E4%B8%8D%E6%BB%A1%E6%84%8F%E7%9A%84%E4%BA%BA%E7%82%B9%E8%B8%A9"><span class="nav-number">1.4.</span> <span class="nav-text">四、坑 2：样本偏差——只有不满意的人点踩</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%9D%91-3%EF%BC%9A%E6%A0%87%E6%B3%A8%E5%8F%AA%E5%88%B0%E2%80%9D%E6%96%87%E6%A1%A3-%E7%AB%A0%E8%8A%82%E2%80%9D%EF%BC%8C%E4%B8%8D%E8%A6%81%E6%A0%87%E7%89%87%E6%AE%B5-ID"><span class="nav-number">1.5.</span> <span class="nav-text">五、坑 3：标注只到”文档 + 章节”，不要标片段 ID</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%9D%91-4%EF%BC%9A%E4%BF%9D%E7%95%99%E9%9B%86%E2%80%94%E2%80%94%E5%88%AB%E5%AF%B9%E7%9D%80%E5%90%8C%E4%B8%80%E6%89%B9%E5%B7%AE%E8%AF%84%E8%B0%83%E5%88%B0%E8%BF%87%E6%8B%9F%E5%90%88"><span class="nav-number">1.6.</span> <span class="nav-text">六、坑 4：保留集——别对着同一批差评调到过拟合</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%9D%91-5%EF%BC%9A%E8%AF%84%E6%B5%8B%E9%9B%86%E7%89%88%E6%9C%AC%E5%8C%96%E2%80%94%E2%80%94%E5%88%86%E6%95%B0%E5%BF%85%E9%A1%BB%E7%BB%91%E5%AE%9A%E7%89%88%E6%9C%AC"><span class="nav-number">1.7.</span> <span class="nav-text">七、坑 5：评测集版本化——分数必须绑定版本</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%9D%91-6%EF%BC%9A%E5%8E%BB%E9%87%8D%E5%BD%92%E7%B1%BB%E2%80%94%E2%80%94%E5%88%AB%E8%AE%A9%E4%B8%80%E7%B1%BB%E5%B7%AE%E8%AF%84%E6%B7%B9%E6%B2%A1%E8%AF%84%E6%B5%8B%E9%9B%86"><span class="nav-number">1.8.</span> <span class="nav-text">八、坑 6：去重归类——别让一类差评淹没评测集</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E5%85%AD%E4%B8%AA%E5%9D%91%E9%80%9F%E6%9F%A5"><span class="nav-number">1.9.</span> <span class="nav-text">九、六个坑速查</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.10.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.11.</span> <span class="nav-text">小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%BE%85%E6%A0%B8%E5%AE%9E"><span class="nav-number">1.12.</span> <span class="nav-text">待核实</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%B7%AE%E8%AF%84%E5%88%B0%E8%AF%84%E6%B5%8B%E9%97%AD%E7%8E%AF/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从一条差评到评测用例：闭环里最容易踩的六个坑 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从一条差评到评测用例：闭环里最容易踩的六个坑
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从一条差评到评测用例：闭环里最容易踩的六个坑"><a href="#从一条差评到评测用例：闭环里最容易踩的六个坑" class="headerlink" title="从一条差评到评测用例：闭环里最容易踩的六个坑"></a>从一条差评到评测用例：闭环里最容易踩的六个坑</h1><p>点踩按钮每天都在产生”用户反馈”，但差评池天然高估错误率：直接把它们倒进评测集，得到的往往是一份带噪声、有偏差、会过时的脏数据。本文只讨论一件事：<strong>一条差评要经历哪些关卡，才能变成一条可信、可复用、不过拟合的评测用例</strong>。prompt 改动如何回归、如何灰度不在本文范围，这里把差评当作”评测集的原料”来处理。</p>
+<span id="more"></span>
+
+<h2 id="一、问题现象：差评不等于评测用例"><a href="#一、问题现象：差评不等于评测用例" class="headerlink" title="一、问题现象：差评不等于评测用例"></a>一、问题现象：差评不等于评测用例</h2><p>一条点踩里通常混着六种完全不同的东西：</p>
+<ul>
+<li>用户误触、点错了；</li>
+<li>答案其实正确，但用户不满意措辞或态度；</li>
+<li>检索召回错了；</li>
+<li>生成阶段不忠实或答非所问；</li>
+<li>知识库里本来就没有答案；</li>
+<li>用户问题本身表述不清。</li>
+</ul>
+<p>把上述六类一视同仁地”转成评测用例”，等于把噪声写进基准。更隐蔽的问题是：<strong>只有不满意的人才会点踩</strong>——那些”看着还行、其实有问题”的回答，永远不会出现在你的差评池里。</p>
+<h2 id="二、闭环八步：从采集到回归"><a href="#二、闭环八步：从采集到回归" class="headerlink" title="二、闭环八步：从采集到回归"></a>二、闭环八步：从采集到回归</h2><p>素材给出的闭环是八步。第 8 步”全程防坑”贯穿其余七步，每一步都要带着它做。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;1 采集：点踩 + 原因 + 完整链路&quot;] --&gt; B[&quot;2 复核：人工判根因&quot;]
+    B --&gt; C[&quot;3 脱敏：去隐私后才入库&quot;]
+    C --&gt; D[&quot;4 标注：标准答案 + 依据出处（文档+章节）&quot;]
+    D --&gt; E[&quot;5 去重归类：避免同类占比过高&quot;]
+    E --&gt; F[&quot;6 划分：开发集 / 保留集&quot;]
+    F --&gt; G[&quot;7 修复后进回归集：每次改动必过&quot;]
+    G --&gt; H[&quot;8 全程防坑：噪声 / 偏差 / 粒度 / 过拟合 / 版本&quot;]</code></pre>
+
+<p>第 1 步的”完整链路”尤其关键：点踩时必须能关联<strong>改写后的问题、召回片段、最终上下文、答案、版本</strong>。只存”问题 + 答案”两列，事后连是检索错还是生成错都判不出来。</p>
+<h2 id="三、坑-1：差评有噪声，复核是必经关卡"><a href="#三、坑-1：差评有噪声，复核是必经关卡" class="headerlink" title="三、坑 1：差评有噪声，复核是必经关卡"></a>三、坑 1：差评有噪声，复核是必经关卡</h2><p>差评里至少两类噪声：<strong>误点</strong>，以及<strong>答案正确但用户不满意</strong>。后者尤其容易被误当成”模型错了”，导致团队对着一个正确答案反复调 prompt。</p>
+<p>素材给出的复核动作是人工判断根因，分成五类：</p>
+<table>
+<thead>
+<tr>
+<th>根因</th>
+<th>典型表现</th>
+<th>该改哪里</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>检索错</td>
+<td>召回片段不含答案</td>
+<td>检索层：切分、召回、重排</td>
+</tr>
+<tr>
+<td>生成错</td>
+<td>有正确片段但答错或不忠实</td>
+<td>生成层：prompt、约束</td>
+</tr>
+<tr>
+<td>知识库缺失</td>
+<td>全库都没有答案</td>
+<td>补文档或明确拒答</td>
+</tr>
+<tr>
+<td>用户问题不清</td>
+<td>指代不明、缺少上下文</td>
+<td>追问或改写策略</td>
+</tr>
+<tr>
+<td>答案没错只是不满意</td>
+<td>内容对，措辞&#x2F;态度不合预期</td>
+<td>风格调整，不算错误用例</td>
+</tr>
+</tbody></table>
+<p><strong>只有前四类适合转成”正确率类”评测用例</strong>；第五类若要入库，应标成”满意度&#x2F;风格”样本，与正确性样本分开统计，否则会把主观偏好混进客观门禁。</p>
+<h2 id="四、坑-2：样本偏差——只有不满意的人点踩"><a href="#四、坑-2：样本偏差——只有不满意的人点踩" class="headerlink" title="四、坑 2：样本偏差——只有不满意的人点踩"></a>四、坑 2：样本偏差——只有不满意的人点踩</h2><p>点踩是”自我选择样本”：满意的用户沉默，不满的用户才表达。于是差评池天然高估了错误率，也<strong>系统性地漏掉了”用户没点踩但其实答错了”的那批</strong>。</p>
+<p>补法有两条：</p>
+<ol>
+<li><strong>主动抽样</strong>：从全量请求里按问题类型、频率、难度分层抽样，并混入人工构造的边界样本与”应拒答”样本（素材要求应拒答样本占一定比例，具体比例按业务定，不编造数字）。</li>
+<li><strong>隐式信号补充</strong>：转人工率、用户重复提问或改写再问、对话轮数异常增加——这些信号能捞出”没点踩但有问题”的样本。</li>
+</ol>
+<p>差评是评测集的重要来源，但要补齐没点踩那批样本，不能只靠它。</p>
+<h2 id="五、坑-3：标注只到”文档-章节”，不要标片段-ID"><a href="#五、坑-3：标注只到”文档-章节”，不要标片段-ID" class="headerlink" title="五、坑 3：标注只到”文档 + 章节”，不要标片段 ID"></a>五、坑 3：标注只到”文档 + 章节”，不要标片段 ID</h2><p>这是最容易被工程习惯带偏的一条。素材的原话很直接：标准答案要加依据出处，<strong>出处标到”文档 + 章节”，不要标片段 ID</strong>，因为”切分一变评测集就作废”。</p>
+<p>原因在于切分（chunking）是会变的：调一次 <code>chunk_size</code>、改一次重叠窗口、换一次分割器，片段边界就会重排。昨天标在 <code>chunk_017</code> 上的正确答案，今天可能落在 <code>chunk_021</code>，评测集里的”依据”字段瞬间全部失效。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;同一篇文档&quot;] --&gt; B[&quot;切分参数 v1：chunk_017 命中&quot;]
+    A --&gt; C[&quot;切分参数 v2：chunk_021 命中&quot;]
+    B --&gt; D[&quot;标片段 ID：v1 的标注在 v2 全部失配&quot;]
+    C --&gt; D
+    A --&gt; E[&quot;标文档 + 章节：切分变化后仍可定位&quot;]
+    D --&gt; F[&quot;评测集作废，需重新标注&quot;]
+    E --&gt; G[&quot;评测集继续可用&quot;]</code></pre>
+
+<blockquote>
+<p><strong>联网核查事实</strong>：LangChain 官方 RAG 评测教程用 <code>RecursiveCharacterTextSplitter</code> 并设置 <code>chunk_size</code> &#x2F; <code>chunk_overlap</code> 来切分文档，说明片段边界确实是切分参数的函数。据此可推出”标注锚定片段 ID 会随切分变更失效”是<strong>【机制推论】</strong>，并非某厂商的硬性规定；但素材也把它列为明确实践，落地时应把”文档 + 章节”作为稳定锚点，片段 ID 只作辅助信息。</p>
+</blockquote>
+<p>标注质量还要加一道保险：<strong>多人标注 + 抽检一致性</strong>，避免一个人的判断标准悄悄漂移。</p>
+<h2 id="六、坑-4：保留集——别对着同一批差评调到过拟合"><a href="#六、坑-4：保留集——别对着同一批差评调到过拟合" class="headerlink" title="六、坑 4：保留集——别对着同一批差评调到过拟合"></a>六、坑 4：保留集——别对着同一批差评调到过拟合</h2><p>如果把所有差评都拿来调优，团队会不自觉地”针对这几十条题写规则”，评测集分数一路上涨，线上却没变好——这是典型的过拟合。</p>
+<p>素材的划分要求：<strong>一部分用于调优，一部分作为保留集，不参与调优，只用于上线前最终检验</strong>。保留集的意义是提供一次”没见过的考试”。</p>
+<blockquote>
+<p><strong>联网核查事实</strong>：promptfoo 的 prompt optimization 文档提供 <code>--validation-split</code> 参数，默认在全量评测集上搜索，可用该参数划出一部分数据作保留集（示例值 <code>0.2</code>，允许范围大于 0 且不超过 0.5），用保留集判断候选版本是否真的更好；文档同时提醒”优化结果不会好过它所依据的评测集”。<code>0.2</code> 是该工具的当前实现示例值，不是通用标准，标待核实。</p>
+</blockquote>
+<p>保留集有两条使用纪律：<strong>不参与调优</strong>，以及<strong>不反复查看结果后反复调参</strong>——一旦根据保留集反馈回头改 prompt，它就变成了第二个开发集。</p>
+<h2 id="七、坑-5：评测集版本化——分数必须绑定版本"><a href="#七、坑-5：评测集版本化——分数必须绑定版本" class="headerlink" title="七、坑 5：评测集版本化——分数必须绑定版本"></a>七、坑 5：评测集版本化——分数必须绑定版本</h2><p>素材列出的第 8 个坑里有一条容易被忽略：<strong>评测集更新后，历史分数不再可比，要记录评测集版本</strong>。</p>
+<p>今天 87 分、下周 83 分，到底是模型退步了，还是评测集里新加了一批难题？没有版本号就无法回答。每次增、删、改用例都应产生新版本，并在实验结果里记录”用哪一版评测集跑的”。</p>
+<blockquote>
+<p><strong>联网核查事实</strong>：LangSmith 官方文档说明数据集是版本化的——每次添加、更新或删除样本都会创建新版本（默认用时间戳标识），可以给版本打标签（如 <code>prod</code>）以便人类可读地引用，并支持按版本或标签（<code>as_of</code>）跑评测。这与素材”记录评测集版本”的要求一致；自家系统即使不采购工具，也应至少实现”版本号 + 不可变快照 + 结果绑定版本”三件事。</p>
+</blockquote>
+<h2 id="八、坑-6：去重归类——别让一类差评淹没评测集"><a href="#八、坑-6：去重归类——别让一类差评淹没评测集" class="headerlink" title="八、坑 6：去重归类——别让一类差评淹没评测集"></a>八、坑 6：去重归类——别让一类差评淹没评测集</h2><p>同一个高频问题可能被上百个用户点踩。如果原样入库，评测集里某一类会占压倒性比例：总体分数好看，长尾场景却从未被测到。素材在闭环第 5 步明确要求<strong>去重归类，避免同一类占比过高</strong>。</p>
+<p>操作上建议：</p>
+<ul>
+<li>按根因 + 问题意图聚类，每类保留代表性样本与若干边界样本；</li>
+<li>高频类设占比上限，长尾类强制保留最低数量；</li>
+<li>记录”这一条来自哪个差错集合”,便于回溯原始反馈。</li>
+</ul>
+<p>注意它和坑 2 的区别：<strong>坑 2 是采集端的覆盖偏差，坑 6 是入库端的结构失衡</strong>，两者都靠”分层”解决，但发生在不同阶段。</p>
+<h2 id="九、六个坑速查"><a href="#九、六个坑速查" class="headerlink" title="九、六个坑速查"></a>九、六个坑速查</h2><table>
+<thead>
+<tr>
+<th>坑</th>
+<th>症状</th>
+<th>防线</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>噪声</td>
+<td>对着正确答案反复改 prompt</td>
+<td>人工复核根因，区分正确性与满意度</td>
+</tr>
+<tr>
+<td>样本偏差</td>
+<td>线上出错但差评池里没有</td>
+<td>主动分层抽样 + 隐式信号补充</td>
+</tr>
+<tr>
+<td>标注粒度</td>
+<td>改一次切分，评测集整批作废</td>
+<td>依据标到文档+章节，多人标注抽检</td>
+</tr>
+<tr>
+<td>过拟合</td>
+<td>分数涨、线上没变</td>
+<td>开发集&#x2F;保留集划分，保留集只用一次最终检验</td>
+</tr>
+<tr>
+<td>版本缺失</td>
+<td>分数涨跌说不清是模型还是数据</td>
+<td>评测集版本化，结果绑定版本</td>
+</tr>
+<tr>
+<td>未去重归类</td>
+<td>一类题占满评测集</td>
+<td>聚类去重，设占比上限与长尾保底</td>
+</tr>
+</tbody></table>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”点踩就是标注好的负例”**：点踩只表达”不满意”，不含根因，必须经人工复核才能转成用例。</li>
+<li>**”评测集越大越好”**：几十条高度重复的差评，信息量不如一百条分层抽样；规模不是重点，分布才是。</li>
+<li>**”标到片段 ID 更精确”**：精确但脆弱，切分参数一变就全废；稳定锚点应是文档与章节。</li>
+<li>**”保留集看一眼没关系”**：看过之后据其调参，它就成了训练集；保留集的价值在于”没被使用过”。</li>
+<li>**”评测集是静态资产，建好就不用管”**：用户问题和知识库都会漂移，评测集要随线上问题持续更新，同时保持版本可追溯。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>差评到评测用例要经过采集、复核、脱敏、标注、去重、划分、回归、版本化八步，每一步都可能引入新的失真。</li>
+<li>差评有噪声且有自我选择偏差，必须人工复核根因，并用主动抽样和隐式信号补齐覆盖。</li>
+<li>依据出处标到”文档 + 章节”而非片段 ID，才能在切分策略变化时保持评测集可用。</li>
+<li>评测集要划分开发集与保留集，保留集不参与调优、不反复使用，防止过拟合。</li>
+<li>每次变更都要产生新版本，实验结果绑定版本；去重归类保证分布不失衡，历史分数才有可比性。</li>
+</ol>
+<h2 id="待核实"><a href="#待核实" class="headerlink" title="待核实"></a>待核实</h2><ul>
+<li>“标到文档+章节而非片段 ID”来自素材 Q139&#x2F;Q218，并由 LangChain 切分机制佐证为【机制推论】；不同评测平台的实现细节可能不同，标待核实。</li>
+<li><code>validation-split = 0.2</code> 是 promptfoo 当前实现示例值，LangSmith 版本化能力来自其官方文档（截至 2026-11）；工具版本演进较快，落地前需重新核对。</li>
+<li>各类样本占比上限、保留集比例、应拒答样本比例均需按业务基线确定，文中未给出实测数字。</li>
+<li>本文未搭建真实评测流水线做实测，不给出”差评转用例”的转化率、标注一致性等运行指标。</li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/RAG/" rel="tag"># RAG</a>
+              <a href="/tags/%E8%AF%84%E6%B5%8B%E4%BD%93%E7%B3%BB/" rel="tag"># 评测体系</a>
+              <a href="/tags/%E6%95%B0%E6%8D%AE%E6%A0%87%E6%B3%A8/" rel="tag"># 数据标注</a>
+              <a href="/tags/%E8%BF%87%E6%8B%9F%E5%90%88/" rel="tag"># 过拟合</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%8D%95%E5%A4%9AAgent%E6%8B%86%E5%88%86/" rel="prev" title="单 Agent 还是多 Agent：一个采购审批流的拆分决策">
+                  <i class="fa fa-angle-left"></i> 单 Agent 还是多 Agent：一个采购审批流的拆分决策
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E5%BA%93%E9%80%89%E5%9E%8B%E5%AE%9E%E6%B5%8B/" rel="next" title="同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账">
+                  同参数下 Qdrant 召回 0.995、pgvector 只有 0.792：向量库选型的实测账 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

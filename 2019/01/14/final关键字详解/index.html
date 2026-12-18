@@ -1,0 +1,622 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="final 不只是”不能改”：引用不可变 ≠ 对象不可变，再到 JMM 安全发布很多人以为 final List&lt;String&gt; list 里的元素就不能改了——list.add(&quot;x&quot;) 照样成功。final 锁住的只是引用地址，不是对象内容。要真正做到”不可变”，还得满足几个额外条件；而满足之后，你还能免费拿到 JMM 的线程安全保证。 TL;DR：① fina">
+<meta property="og:type" content="article">
+<meta property="og:title" content="final 不只是&quot;不能改&quot;：引用不可变 ≠ 对象不可变，再到 JMM 安全发布">
+<meta property="og:url" content="https://chaasuc.github.io/2019/01/14/final%E5%85%B3%E9%94%AE%E5%AD%97%E8%AF%A6%E8%A7%A3/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="final 不只是”不能改”：引用不可变 ≠ 对象不可变，再到 JMM 安全发布很多人以为 final List&lt;String&gt; list 里的元素就不能改了——list.add(&quot;x&quot;) 照样成功。final 锁住的只是引用地址，不是对象内容。要真正做到”不可变”，还得满足几个额外条件；而满足之后，你还能免费拿到 JMM 的线程安全保证。 TL;DR：① fina">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2019-01-14T05:55:18.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="final">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/01/14/final%E5%85%B3%E9%94%AE%E5%AD%97%E8%AF%A6%E8%A7%A3/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/01/14/final%E5%85%B3%E9%94%AE%E5%AD%97%E8%AF%A6%E8%A7%A3/","path":"2019/01/14/final关键字详解/","title":"final 不只是\"不能改\"：引用不可变 ≠ 对象不可变，再到 JMM 安全发布"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>final 不只是"不能改"：引用不可变 ≠ 对象不可变，再到 JMM 安全发布 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#final-%E4%B8%8D%E5%8F%AA%E6%98%AF%E2%80%9D%E4%B8%8D%E8%83%BD%E6%94%B9%E2%80%9D%EF%BC%9A%E5%BC%95%E7%94%A8%E4%B8%8D%E5%8F%AF%E5%8F%98-%E2%89%A0-%E5%AF%B9%E8%B1%A1%E4%B8%8D%E5%8F%AF%E5%8F%98%EF%BC%8C%E5%86%8D%E5%88%B0-JMM-%E5%AE%89%E5%85%A8%E5%8F%91%E5%B8%83"><span class="nav-number">1.</span> <span class="nav-text">final 不只是”不能改”：引用不可变 ≠ 对象不可变，再到 JMM 安全发布</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81final-%E5%9F%BA%E6%9C%AC%E6%A6%82%E5%BF%B5"><span class="nav-number">1.1.</span> <span class="nav-text">一、final 基本概念</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81final-%E7%9A%84%E4%BD%9C%E7%94%A8"><span class="nav-number">1.2.</span> <span class="nav-text">二、final 的作用</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%94%A8-final-%E6%9E%84%E9%80%A0%E4%B8%8D%E5%8F%AF%E5%8F%98%E5%AF%B9%E8%B1%A1"><span class="nav-number">1.3.</span> <span class="nav-text">三、用 final 构造不可变对象</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-final-%E7%9A%84%E8%B5%8B%E5%80%BC%E6%97%B6%E6%9C%BA"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 final 的赋值时机</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E5%BC%95%E7%94%A8%E4%B8%8D%E5%8F%AF%E5%8F%98-%E2%89%A0-%E5%AF%B9%E8%B1%A1%E4%B8%8D%E5%8F%AF%E5%8F%98"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 引用不可变 ≠ 对象不可变</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E4%B8%8D%E5%8F%AF%E5%8F%98%E7%B1%BB%E6%A8%A1%E6%9D%BF"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 不可变类模板</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-4-%E9%98%B2%E5%BE%A1%E6%80%A7%E6%8B%B7%E8%B4%9D%EF%BC%9AunmodifiableXXX-%E5%8F%AA%E6%98%AF%E8%A7%86%E5%9B%BE"><span class="nav-number">1.3.4.</span> <span class="nav-text">3.4 防御性拷贝：unmodifiableXXX 只是视图</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E9%AB%98%E7%89%88%E6%9C%AC%E4%B8%8E%E7%8E%B0%E4%BB%A3%E5%AE%9E%E8%B7%B5%E8%A1%A5%E5%85%85"><span class="nav-number">1.4.</span> <span class="nav-text">四、高版本与现代实践补充</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/01/14/final%E5%85%B3%E9%94%AE%E5%AD%97%E8%AF%A6%E8%A7%A3/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="final 不只是&quot;不能改&quot;：引用不可变 ≠ 对象不可变，再到 JMM 安全发布 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          final 不只是"不能改"：引用不可变 ≠ 对象不可变，再到 JMM 安全发布
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-01-14 13:55:18" itemprop="dateCreated datePublished" datetime="2019-01-14T13:55:18+08:00">2019-01-14</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Java/" itemprop="url" rel="index"><span itemprop="name">Java</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="final-不只是”不能改”：引用不可变-≠-对象不可变，再到-JMM-安全发布"><a href="#final-不只是”不能改”：引用不可变-≠-对象不可变，再到-JMM-安全发布" class="headerlink" title="final 不只是”不能改”：引用不可变 ≠ 对象不可变，再到 JMM 安全发布"></a>final 不只是”不能改”：引用不可变 ≠ 对象不可变，再到 JMM 安全发布</h1><p>很多人以为 <code>final List&lt;String&gt; list</code> 里的元素就不能改了——<code>list.add(&quot;x&quot;)</code> 照样成功。final 锁住的只是引用地址，不是对象内容。要真正做到”不可变”，还得满足几个额外条件；而满足之后，你还能免费拿到 JMM 的线程安全保证。</p>
+<p><strong>TL;DR</strong>：① final 类不可继承、方法不可重写、变量引用不可重定向；② 基本类型值不可变，引用类型内容仍可变；③ 真正的不可变对象需要 final 类 + private final 字段 + 无 setter + 防御性拷贝；④ 现代 Java 优先考虑 <code>record</code> 与 <code>List.of</code>（截至 2026-11）。</p>
+<span id="more"></span>
+
+<h2 id="一、final-基本概念"><a href="#一、final-基本概念" class="headerlink" title="一、final 基本概念"></a>一、final 基本概念</h2><ul>
+<li>被 final 修饰的<strong>类不可以被继承</strong>（因此 final 不能修饰抽象类或接口）。</li>
+<li>被 final 修饰的<strong>方法不可以被重写</strong>（但可以被重载）。</li>
+<li>被 final 修饰的变量不可以被”重新赋值”，分两种情况：<ul>
+<li>如果被修饰的变量是<strong>基本类型</strong>，则<strong>值不能更改</strong>；</li>
+<li>如果被修饰变量是<strong>引用类型</strong>，则不能更改<strong>引用地址</strong>，但<strong>可以更改被引用的对象内部内容</strong>。</li>
+</ul>
+</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>修饰目标</th>
+<th>语义</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>类</td>
+<td>不可被继承</td>
+<td>不能修饰抽象类 &#x2F; 接口</td>
+</tr>
+<tr>
+<td>方法</td>
+<td>不可被重写</td>
+<td>可重载；private 方法隐式 final</td>
+</tr>
+<tr>
+<td>变量（基本类型）</td>
+<td>值不可变</td>
+<td>编译期常量会内联</td>
+</tr>
+<tr>
+<td>变量（引用类型）</td>
+<td>引用地址不可变，对象内容可变</td>
+<td>最常见的误区来源</td>
+</tr>
+<tr>
+<td>方法参数</td>
+<td>方法内不能重新赋值</td>
+<td>不限制实参对象内容变化</td>
+</tr>
+</tbody></table>
+<h2 id="二、final-的作用"><a href="#二、final-的作用" class="headerlink" title="二、final 的作用"></a>二、final 的作用</h2><ul>
+<li>使用 final 修饰的类或变量，可以清楚地避免因为<strong>意外赋值</strong>导致的编程错误——编译器会替你守住这条约束。</li>
+<li>使用 final 修饰的<strong>只读数据</strong>，在并发场景下可以减少额外的<strong>同步开销</strong>与防御性拷贝的必要：JMM 对 final 字段有特殊语义，构造完成后 final 字段对其他线程可见，只要对象被<strong>正确发布</strong>（不让 <code>this</code> 在构造完成前逸出），读取方无需加锁即可安全读取。</li>
+</ul>
+<p>注意：这里的”减少同步开销”成立的前提是对象<strong>真正不可变</strong>；如果 <code>final</code> 字段指向的对象内部仍可变，该部分依然需要同步。</p>
+<h2 id="三、用-final-构造不可变对象"><a href="#三、用-final-构造不可变对象" class="headerlink" title="三、用 final 构造不可变对象"></a>三、用 final 构造不可变对象</h2><p>final 修饰的对象只是引用地址不可变，引用内容并不固定。那么如何让对象真正不可变？</p>
+<ol>
+<li>将 class 自身声明为 <code>final</code>，这样别人就不能通过继承来绕过限制；</li>
+<li>将所有成员变量定义为 <code>private final</code>，并且不实现 setter 方法；</li>
+<li>通常构造对象时，成员变量使用<strong>深度拷贝</strong>来初始化，而不是直接赋值——你无法确定输入对象不会被其他人修改；</li>
+<li>如果确实需要 getter 或其他可能返回内部状态的方法，采用<strong>防御性拷贝</strong>（defensive copy）：返回内部可变对象的副本，避免调用方修改对象内部状态。</li>
+</ol>
+<pre><code class="highlight mermaid">flowchart TD
+    A[final 修饰目标] --&gt; B[类: 不可被继承]
+    A --&gt; C[方法: 不可被重写]
+    A --&gt; D[变量]
+    D --&gt; E[基本类型: 值不可变]
+    D --&gt; F[引用类型: 地址不可变 内容可变]
+    F --&gt; G&#123;想要真正不可变对象?&#125;
+    G -- 是 --&gt; H[类声明 final]
+    H --&gt; I[字段 private final 无 setter]
+    I --&gt; J[构造深拷贝 + getter 防御性拷贝]
+    J --&gt; K[JMM 安全发布: 正确发布即可无锁读取]
+    G -- 否 --&gt; L[仅引用不可变 内容仍需同步]</code></pre>
+
+<h3 id="3-1-final-的赋值时机"><a href="#3-1-final-的赋值时机" class="headerlink" title="3.1 final 的赋值时机"></a>3.1 final 的赋值时机</h3><p>上面这些做法成立的前提，是 JVM 对 final 字段赋值的特殊保证。赋值时机要分情况看，不能一概而论：</p>
+<ol>
+<li><strong>编译期常量</strong>（<code>static final</code> + 常量表达式，带 <code>ConstantValue</code> 属性）：在类加载的<strong>准备阶段</strong>就赋真值，而不是零值，例如 <code>public static final int MAX = 1024;</code>。依据 JLS 12.3.2（具体条款编号<strong>待核实</strong>）。</li>
+<li><strong>非编译期常量的 <code>static final</code> 字段</strong>：例如 <code>public static final String TODAY = LocalDate.now().toString();</code>，其值只能在运行期计算，在类<strong>初始化阶段</strong>由 <code>&lt;clinit&gt;</code> 赋值；准备阶段仍为零值。</li>
+<li><strong>普通 <code>static</code> 变量</strong>：准备阶段赋零值（基本类型为 0、引用类型为 null），初始化阶段才赋程序写的值。</li>
+<li><strong>final 实例字段（明确赋值，definite assignment）</strong>：JLS 要求 final 实例字段必须在<strong>声明处、实例初始化块、或每个构造器</strong>中明确赋值一次，否则编译不通过。这种”空白 final”（blank final）允许在构造器中赋值，但<strong>每个构造器都必须赋值</strong>——这是”final 变量不可改”的语法基础。</li>
+</ol>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.time.LocalDate;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">FinalTiming</span> &#123;</span><br><span class="line">    <span class="comment">// ① 编译期常量：准备阶段即赋真值</span></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">int</span> <span class="variable">MAX</span> <span class="operator">=</span> <span class="number">1024</span>;</span><br><span class="line"></span><br><span class="line">    <span class="comment">// ② 非编译期常量：初始化阶段 &lt;clinit&gt; 赋值</span></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">String</span> <span class="variable">TODAY</span> <span class="operator">=</span> LocalDate.now().toString();</span><br><span class="line"></span><br><span class="line">    <span class="comment">// ③ 普通静态变量：准备阶段赋零值 null，初始化阶段赋真值</span></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">String</span> <span class="variable">name</span> <span class="operator">=</span> <span class="string">&quot;init&quot;</span>;</span><br><span class="line"></span><br><span class="line">    <span class="comment">// ④ 空白 final：必须在每个构造器中赋值一次</span></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">int</span> id;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">FinalTiming</span><span class="params">(<span class="type">int</span> id)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.id = id;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="3-2-引用不可变-≠-对象不可变"><a href="#3-2-引用不可变-≠-对象不可变" class="headerlink" title="3.2 引用不可变 ≠ 对象不可变"></a>3.2 引用不可变 ≠ 对象不可变</h3><p>final 只保证引用地址不变，对象内部照样能改：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.util.ArrayList;</span><br><span class="line"><span class="keyword">import</span> java.util.List;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">FinalReferenceDemo</span> &#123;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">void</span> <span class="title function_">main</span><span class="params">(String[] args)</span> &#123;</span><br><span class="line">        <span class="keyword">final</span> <span class="type">List</span>&lt;String&gt; <span class="variable">list</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">ArrayList</span>&lt;&gt;();</span><br><span class="line">        list.add(<span class="string">&quot;hello&quot;</span>);   <span class="comment">// 合法：改变的是对象内容</span></span><br><span class="line">        list.add(<span class="string">&quot;world&quot;</span>);</span><br><span class="line">        <span class="comment">// list = new ArrayList&lt;&gt;(); // 编译错误：不能改变引用地址</span></span><br><span class="line">        System.out.println(list); <span class="comment">// [hello, world]</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="3-3-不可变类模板"><a href="#3-3-不可变类模板" class="headerlink" title="3.3 不可变类模板"></a>3.3 不可变类模板</h3><p>把第三节的四条做法落到代码上：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.util.ArrayList;</span><br><span class="line"><span class="keyword">import</span> java.util.Collections;</span><br><span class="line"><span class="keyword">import</span> java.util.List;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">final</span> <span class="keyword">class</span> <span class="title class_">Person</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> String name;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> List&lt;String&gt; hobbies;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">Person</span><span class="params">(String name, List&lt;String&gt; hobbies)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.name = name;</span><br><span class="line">        <span class="comment">// 防御性拷贝：不让外部引用进入对象内部</span></span><br><span class="line">        <span class="built_in">this</span>.hobbies = Collections.unmodifiableList(<span class="keyword">new</span> <span class="title class_">ArrayList</span>&lt;&gt;(hobbies));</span><br><span class="line">        <span class="comment">// JDK 10+ 可简化为：this.hobbies = List.copyOf(hobbies);</span></span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">String</span> <span class="title function_">getName</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> name;    <span class="comment">// String 本身不可变，直接返回安全</span></span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">List</span>&lt;String&gt; <span class="title function_">getHobbies</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> hobbies; <span class="comment">// 已是不可变视图，可直接返回</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="3-4-防御性拷贝：unmodifiableXXX-只是视图"><a href="#3-4-防御性拷贝：unmodifiableXXX-只是视图" class="headerlink" title="3.4 防御性拷贝：unmodifiableXXX 只是视图"></a>3.4 防御性拷贝：unmodifiableXXX 只是视图</h3><p><code>Collections.unmodifiableList()</code> 返回的是<strong>视图</strong>，原集合变化仍会反映出来；JDK 9+ 的 <code>List.of()</code> 才是真正独立的不可变集合。差别一眼可见：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.util.ArrayList;</span><br><span class="line"><span class="keyword">import</span> java.util.Collections;</span><br><span class="line"><span class="keyword">import</span> java.util.List;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">ImmutableListDemo</span> &#123;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">void</span> <span class="title function_">main</span><span class="params">(String[] args)</span> &#123;</span><br><span class="line">        <span class="type">List</span>&lt;String&gt; <span class="variable">source</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">ArrayList</span>&lt;&gt;();</span><br><span class="line">        source.add(<span class="string">&quot;A&quot;</span>);</span><br><span class="line"></span><br><span class="line">        <span class="type">List</span>&lt;String&gt; <span class="variable">view</span> <span class="operator">=</span> Collections.unmodifiableList(source); <span class="comment">// 只是视图</span></span><br><span class="line">        <span class="type">List</span>&lt;String&gt; <span class="variable">snapshot</span> <span class="operator">=</span> List.of(<span class="string">&quot;A&quot;</span>);                     <span class="comment">// JDK 9+，真正不可变</span></span><br><span class="line"></span><br><span class="line">        source.add(<span class="string">&quot;B&quot;</span>);</span><br><span class="line">        System.out.println(view);      <span class="comment">// [A, B] —— 原集合变化会反映到视图</span></span><br><span class="line">        System.out.println(snapshot);  <span class="comment">// [A]    —— 独立且不可变</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h2 id="四、高版本与现代实践补充"><a href="#四、高版本与现代实践补充" class="headerlink" title="四、高版本与现代实践补充"></a>四、高版本与现代实践补充</h2><ul>
+<li><p><strong><code>record</code>（JDK 16 转正，JEP 395）</strong>：天然的不可变数据载体，编译器自动生成 <code>private final</code> 字段、构造器、访问器与 <code>equals</code> &#x2F; <code>hashCode</code> &#x2F; <code>toString</code>。定义不可变数据类时优先用 <code>record</code>：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">record</span> <span class="title class_">User</span><span class="params">(String name, <span class="type">int</span> age)</span> &#123;&#125;</span><br></pre></td></tr></table></figure>
+
+<p>注意：<code>record</code> 是<strong>浅不可变</strong>——字段引用到的对象若可变，仍需自行保证。</p>
+</li>
+<li><p><strong>集合不可变</strong>：JDK 9+ 提供 <code>List.of()</code> &#x2F; <code>Map.of()</code> &#x2F; <code>Set.of()</code> 创建真正的不可变集合，比 <code>Collections.unmodifiableList()</code> 更安全（后者只是视图）。</p>
+</li>
+<li><p><strong>final 与线程安全</strong>：JMM 保证构造完成后 final 字段对其他线程可见；正确发布（<code>this</code> 不逸出）的对象无需额外同步即可读取。但这不等于对象内部引用的对象也不可变。</p>
+</li>
+<li><p><strong>JDK 25 下 final 语义保持稳定</strong>：截至 2026-11，上述 final 语义与 JMM 保证在最新 LTS 中依然成立。</p>
+</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart LR
+    A[手写不可变类 Java 1+] --&gt; B[unmodifiableXXX 仅视图 Java 1.2]
+    B --&gt; C[List.of 等不可变集合 Java 9]
+    C --&gt; D[record 不可变数据载体 Java 16]</code></pre>
+
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>版本</th>
+<th>是否真正不可变</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>手写不可变类</td>
+<td>Java 1+</td>
+<td>是（按四条做法实现）</td>
+<td>需要自定义逻辑 &#x2F; 校验</td>
+</tr>
+<tr>
+<td><code>Collections.unmodifiableXXX</code></td>
+<td>Java 1.2</td>
+<td>否，仅是视图</td>
+<td>临时封装已有集合</td>
+</tr>
+<tr>
+<td><code>List.of</code> &#x2F; <code>Map.of</code> &#x2F; <code>Set.of</code></td>
+<td>JDK 9</td>
+<td>是</td>
+<td>创建小型不可变集合</td>
+</tr>
+<tr>
+<td><code>record</code></td>
+<td>JDK 16（JEP 395）</td>
+<td>是（浅不可变）</td>
+<td>纯数据载体</td>
+</tr>
+</tbody></table>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”<code>final List&lt;String&gt; list</code> 里的元素不能改”**——错。final 锁的是引用地址，<code>list.add(&quot;x&quot;)</code> 完全合法。</li>
+<li>**”final 等于深不可变”**——错。final 字段指向的对象内部若可变，仍需防御性拷贝与同步。</li>
+<li>**”所有 <code>static final</code> 字段都在准备阶段赋真值”**——错。只有带 <code>ConstantValue</code> 的编译期常量如此；其余在运行期由 <code>&lt;clinit&gt;</code> 赋值，普通 <code>static</code> 变量在准备阶段只是零值。</li>
+<li>**”final 修饰的方法不能被重载”**——错。不能重写，但可以重载；private 方法本身隐式 final。</li>
+<li>**”final 对象天然线程安全”**——不准确。只有满足不可变条件且正确发布（<code>this</code> 不逸出）时才成立。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>final 修饰类不可被继承、方法不可被重写、变量引用不可再指向其他对象；基本类型值不可变，引用类型内容仍可变。</li>
+<li><code>static final</code> 分两种：编译期常量在准备阶段赋真值，其余在类初始化阶段 <code>&lt;clinit&gt;</code> 赋值；final 实例字段必须在声明处、初始化块或每个构造器中明确赋值一次。</li>
+<li>构造不可变对象：类声明 final、字段 private final、无 setter、构造深拷贝、getter 返回副本。</li>
+<li>JMM 对 final 有特殊语义：正确发布（不逸出 <code>this</code>）的不可变对象无需额外同步即可安全读取。</li>
+<li>现代 Java 中不可变数据类优先考虑 <code>record</code>（JDK 16+），不可变集合用 <code>List.of</code> &#x2F; <code>Map.of</code>（JDK 9+），截至 2026-11 语义保持稳定。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/final/" rel="tag"># final</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/01/13/%E5%A6%82%E4%BD%95%E4%BD%BF%E7%94%A8hexo%E5%86%99%E6%96%87%E7%AB%A0/" rel="prev" title="别再把半成品发布出去：Hexo 写文章的命令闭环与草稿防误发布技巧">
+                  <i class="fa fa-angle-left"></i> 别再把半成品发布出去：Hexo 写文章的命令闭环与草稿防误发布技巧
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/01/14/Exception%E4%B8%8EError%E7%9A%84%E5%8C%BA%E5%88%AB/" rel="next" title="为什么 Error 不该被 catch？从 Throwable 体系到两个&quot;ClassNotFound&quot;辨析">
+                  为什么 Error 不该被 catch？从 Throwable 体系到两个"ClassNotFound"辨析 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

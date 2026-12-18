@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录 按文档装完 ELK，curl 127.0.0.1:9200 正常、浏览器却打不开 5601，日志里还反复出现 vm.max_map_count is too low？问题往往不在安装，而在内核参数没有即时生效、组件用错了启动用户、防火墙没放端口。本文把 6.2.3 的完整部署、三类 bootstrap che">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录">
+<meta property="og:url" content="https://chaasuc.github.io/2021/02/03/ELK%E9%83%A8%E7%BD%B2%E2%80%94%E2%80%94CentOS7.X/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录 按文档装完 ELK，curl 127.0.0.1:9200 正常、浏览器却打不开 5601，日志里还反复出现 vm.max_map_count is too low？问题往往不在安装，而在内核参数没有即时生效、组件用错了启动用户、防火墙没放端口。本文把 6.2.3 的完整部署、三类 bootstrap che">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210220152128686.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210301143942570.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210301144616286.png">
+<meta property="article:published_time" content="2021-02-03T10:42:58.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Linux">
+<meta property="article:tag" content="ELK">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210220152128686.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2021/02/03/ELK%E9%83%A8%E7%BD%B2%E2%80%94%E2%80%94CentOS7.X/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2021/02/03/ELK%E9%83%A8%E7%BD%B2%E2%80%94%E2%80%94CentOS7.X/","path":"2021/02/03/ELK部署——CentOS7.X/","title":"从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E-6-2-3-%E5%88%B0-9-x%EF%BC%9ACentOS-%E4%B8%8A-ELK-%E9%83%A8%E7%BD%B2%E3%80%81%E5%86%85%E6%A0%B8%E8%B0%83%E4%BC%98%E4%B8%8E%E7%89%88%E6%9C%AC%E8%BF%81%E7%A7%BB%E9%81%BF%E5%9D%91%E5%85%A8%E8%AE%B0%E5%BD%95"><span class="nav-number">1.</span> <span class="nav-text">从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%89%88%E6%9C%AC%E7%8E%B0%E7%8A%B6%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.1.</span> <span class="nav-text">版本现状（截至 2026-11）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%89%8D%E6%8F%90%EF%BC%9AJDK-%E4%B8%8E%E8%BF%90%E8%A1%8C%E7%8E%AF%E5%A2%83"><span class="nav-number">1.2.</span> <span class="nav-text">一、前提：JDK 与运行环境</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%88%9B%E5%BB%BA%E7%94%A8%E6%88%B7%E8%A7%92%E8%89%B2"><span class="nav-number">1.3.</span> <span class="nav-text">二、创建用户角色</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E4%B8%8B%E8%BD%BD%E5%92%8C%E5%AE%89%E8%A3%85"><span class="nav-number">1.4.</span> <span class="nav-text">三、下载和安装</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E9%85%8D%E7%BD%AE"><span class="nav-number">1.5.</span> <span class="nav-text">四、配置</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E5%85%88%E7%9C%8B%E6%B8%85%E6%95%B0%E6%8D%AE%E6%B5%81"><span class="nav-number">1.5.1.</span> <span class="nav-text">4.1 先看清数据流</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E5%90%AF%E5%8A%A8%E5%89%8D%E7%BD%AE%E6%A3%80%E6%9F%A5%EF%BC%88%E9%A1%BA%E5%BA%8F%E4%B8%8D%E8%83%BD%E9%94%99%EF%BC%89"><span class="nav-number">1.5.2.</span> <span class="nav-text">4.2 启动前置检查（顺序不能错）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-Elasticsearch-%E9%85%8D%E7%BD%AE"><span class="nav-number">1.5.3.</span> <span class="nav-text">4.3 Elasticsearch 配置</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-4-Logstash-%E9%85%8D%E7%BD%AE"><span class="nav-number">1.5.4.</span> <span class="nav-text">4.4 Logstash 配置</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-5-Kibana-%E9%85%8D%E7%BD%AE"><span class="nav-number">1.5.5.</span> <span class="nav-text">4.5 Kibana 配置</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%90%AF%E5%8A%A8"><span class="nav-number">1.6.</span> <span class="nav-text">五、启动</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E7%81%AB%E5%A2%99%E6%94%BE%E8%A1%8C"><span class="nav-number">1.7.</span> <span class="nav-text">六、防火墙放行</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E8%87%AA%E5%90%AF%E5%8A%A8%EF%BC%88init-%E8%84%9A%E6%9C%AC%EF%BC%89"><span class="nav-number">1.8.</span> <span class="nav-text">七、自启动（init 脚本）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%88%87%E6%8D%A2-ELK-7-x-%E5%BC%82%E5%B8%B8%E5%A4%84%E7%90%86"><span class="nav-number">1.9.</span> <span class="nav-text">八、切换 ELK 7.x 异常处理</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%818-x-9-x-%E8%BF%81%E7%A7%BB%E6%8F%90%E7%A4%BA"><span class="nav-number">1.10.</span> <span class="nav-text">九、8.x &#x2F; 9.x 迁移提示</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.11.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.12.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2021/02/03/ELK%E9%83%A8%E7%BD%B2%E2%80%94%E2%80%94CentOS7.X/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2021-02-03 18:42:58" itemprop="dateCreated datePublished" datetime="2021-02-03T18:42:58+08:00">2021-02-03</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/ELK/" itemprop="url" rel="index"><span itemprop="name">ELK</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>9 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从-6-2-3-到-9-x：CentOS-上-ELK-部署、内核调优与版本迁移避坑全记录"><a href="#从-6-2-3-到-9-x：CentOS-上-ELK-部署、内核调优与版本迁移避坑全记录" class="headerlink" title="从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录"></a>从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录</h1><blockquote>
+<p>按文档装完 ELK，<code>curl 127.0.0.1:9200</code> 正常、浏览器却打不开 5601，日志里还反复出现 <code>vm.max_map_count is too low</code>？问题往往不在安装，而在<strong>内核参数没有即时生效、组件用错了启动用户、防火墙没放端口</strong>。本文把 6.2.3 的完整部署、三类 bootstrap check 排障、init 自启脚本和 7.x&#x2F;8.x&#x2F;9.x 迁移一次讲透。</p>
+<p><strong>生产环境请直接看「版本现状」与「8.x &#x2F; 9.x 迁移提示」章节</strong>——文中的 6.2.3 仅作历史部署记录。</p>
+</blockquote>
+<p><strong>读完你会得到：</strong></p>
+<ol>
+<li>一条「照做能跑」的 6.2.3 部署链：JDK → 用户 → 目录授权 → 配置 → <code>sysctl -p</code> → 非 root 启动 → 防火墙放行；</li>
+<li>三类 bootstrap check 异常的「报错 → 根因 → 修法」速查表；</li>
+<li>6.x &#x2F; 7.x &#x2F; 8.x &#x2F; 9.x 关键差异与升级路径对照；</li>
+<li>一份 ES 开机自启 init 脚本（含优雅停止改进）；</li>
+<li>5 条高频误区澄清，避开「本机通、远程不通」的经典陷阱。</li>
+</ol>
+<span id="more"></span>
+
+<h2 id="版本现状（截至-2026-11）"><a href="#版本现状（截至-2026-11）" class="headerlink" title="版本现状（截至 2026-11）"></a>版本现状（截至 2026-11）</h2><table>
+<thead>
+<tr>
+<th>分支</th>
+<th>关键版本</th>
+<th>状态</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>6.x</td>
+<td>6.2.3（本文）&#x2F; 末版 6.8.23</td>
+<td><strong>2022-01 已 EOL</strong>，无安全补丁，不要再用于生产</td>
+</tr>
+<tr>
+<td>7.x</td>
+<td>末版 7.17.29</td>
+<td>2025-06 结束维护，仅作升级跳板</td>
+</tr>
+<tr>
+<td>8.x</td>
+<td>当前主线 8.15+，8.19.x 支持至 2027-07（待核实）</td>
+<td>推荐生产版本，默认开启 TLS 与认证</td>
+</tr>
+<tr>
+<td>9.x</td>
+<td>最新 9.5.7（2026-11-19，待核实）</td>
+<td>新项目可选，注意插件生态兼容性</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p><strong>操作系统注意</strong>：CentOS 7 已于 <strong>2024-06-30 EOL</strong>，官方 yum 源归档，无免费安全更新。新部署建议直接选 <strong>Rocky Linux &#x2F; AlmaLinux 8&#x2F;9</strong> 或 <strong>CentOS Stream 9</strong>，并改用官方 RPM&#x2F;DEB 包 + systemd 托管（见「8.x &#x2F; 9.x 迁移提示」）。若仍需在存量 CentOS 7 上复现本文，YUM 换源时不要陷入「先靠旧源装 wget」的死循环——用系统自带的 <code>curl</code> 下载 repo 文件即可。</p>
+</blockquote>
+<h2 id="一、前提：JDK-与运行环境"><a href="#一、前提：JDK-与运行环境" class="headerlink" title="一、前提：JDK 与运行环境"></a>一、前提：JDK 与运行环境</h2><p><strong>ES 6.2.3 不自带 JDK</strong>（bundled JDK 从 7.x 起才内置），需要系统预先安装 <strong>JDK 8</strong> 并设置 <code>JAVA_HOME</code>。最小化安装的 CentOS 7 若没有 Java，直接执行 <code>bin/elasticsearch</code> 会因找不到 <code>JAVA_HOME</code> 而失败（<strong>6.2.3 的具体报错文本待核实</strong>）。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"># 安装 JDK 8（OpenJDK 即可）</span><br><span class="line">yum install -y java-1.8.0-openjdk-devel</span><br><span class="line">java -version          # 验证输出 1.8.x</span><br><span class="line">echo $JAVA_HOME        # 若为空，在 /etc/profile 中补 export JAVA_HOME=/usr/lib/jvm/java-1.8.0-openjdk</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>ES 与 Kibana 都<strong>拒绝以 root 身份运行</strong>，因此下一步先创建专用用户 <code>es</code>，后续 ES、Kibana 均以该用户启动。</p>
+</blockquote>
+<h2 id="二、创建用户角色"><a href="#二、创建用户角色" class="headerlink" title="二、创建用户角色"></a>二、创建用户角色</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">groupadd es                 # 创建用户组</span><br><span class="line">useradd es -g es            # 创建用户并加入用户组</span><br></pre></td></tr></table></figure>
+
+<h2 id="三、下载和安装"><a href="#三、下载和安装" class="headerlink" title="三、下载和安装"></a>三、下载和安装</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"># 下载</span><br><span class="line">wget https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-6.2.3.tar.gz</span><br><span class="line">wget https://artifacts.elastic.co/downloads/logstash/logstash-6.2.3.tar.gz</span><br><span class="line">wget https://artifacts.elastic.co/downloads/kibana/kibana-6.2.3-linux-x86_64.tar.gz</span><br><span class="line"></span><br><span class="line"># 解压</span><br><span class="line">tar -zxvf elasticsearch-6.2.3.tar.gz -C /usr/local</span><br><span class="line">tar -zxvf logstash-6.2.3.tar.gz -C /usr/local</span><br><span class="line">tar -zxvf kibana-6.2.3-linux-x86_64.tar.gz -C /usr/local</span><br><span class="line"></span><br><span class="line"># 授权给 es 用户（ES/Kibana 不能以 root 运行）</span><br><span class="line">chown -R es.es /usr/local/elasticsearch-6.2.3</span><br><span class="line">chown -R es.es /usr/local/logstash-6.2.3</span><br><span class="line">chown -R es.es /usr/local/kibana-6.2.3</span><br></pre></td></tr></table></figure>
+
+<h2 id="四、配置"><a href="#四、配置" class="headerlink" title="四、配置"></a>四、配置</h2><h3 id="4-1-先看清数据流"><a href="#4-1-先看清数据流" class="headerlink" title="4.1 先看清数据流"></a>4.1 先看清数据流</h3><p>配置前先建立组件关系：Filebeat 采集日志 → Logstash 在 5044 接收并做 grok&#x2F;geoip 富化 → 写入 ES 的 9200 → Kibana 从 9200 读数据并在 5601 展示。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    F[&quot;Filebeat&lt;br/&gt;应用服务器&quot;] --&gt;|&quot;5044&quot;| L[&quot;Logstash&lt;br/&gt;grok/geoip 过滤&quot;]
+    L --&gt;|&quot;9200&quot;| E[(&quot;Elasticsearch&lt;br/&gt;索引与检索&quot;)]
+    E --&gt; K[&quot;Kibana&lt;br/&gt;5601 可视化&quot;]</code></pre>
+
+<h3 id="4-2-启动前置检查（顺序不能错）"><a href="#4-2-启动前置检查（顺序不能错）" class="headerlink" title="4.2 启动前置检查（顺序不能错）"></a>4.2 启动前置检查（顺序不能错）</h3><p><code>vm.max_map_count</code> 写入配置文件后**必须立即 <code>sysctl -p</code>**，否则内核参数不生效，首次启动 ES 必然报 <code>max virtual memory areas vm.max_map_count [65530] is too low</code>。正确顺序如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;改 limits.conf&lt;br/&gt;文件描述符与线程数&quot;] --&gt; B[&quot;改 sysctl.conf&lt;br/&gt;vm.max_map_count=655360&quot;]
+    B --&gt; C[&quot;执行 sysctl -p&lt;br/&gt;让内核参数立即生效&quot;]
+    C --&gt; D[&quot;sysctl vm.max_map_count&lt;br/&gt;验证输出 655360&quot;]
+    D --&gt; E[&quot;su es&lt;br/&gt;切换非 root 用户&quot;]
+    E --&gt; F[&quot;bin/elasticsearch -d&lt;br/&gt;后台启动&quot;]
+    F --&gt; G[&quot;curl 127.0.0.1:9200&lt;br/&gt;验证集群信息&quot;]</code></pre>
+
+<blockquote>
+<p><strong>为什么是 655360？</strong> ES 底层用 Lucene，通过 <code>mmap</code> 把索引段映射到内存，单个进程可创建的内存映射区数量受 <code>vm.max_map_count</code> 限制。<code>network.host</code> 设为 <code>0.0.0.0</code> 会触发 bootstrap checks，要求该值 ≥ 262144；655360 是留足余量的常用值。</p>
+</blockquote>
+<h3 id="4-3-Elasticsearch-配置"><a href="#4-3-Elasticsearch-配置" class="headerlink" title="4.3 Elasticsearch 配置"></a>4.3 Elasticsearch 配置</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">cd /usr/local/elasticsearch-6.2.3</span><br><span class="line"></span><br><span class="line"># IK 分词器版本必须与 ES 完全一致（这里是 6.2.3），URL 路径与文件名都要对应</span><br><span class="line">elasticsearch-plugin install https://github.com/medcl/elasticsearch-analysis-ik/releases/download/v6.2.3/elasticsearch-analysis-ik-6.2.3.zip</span><br></pre></td></tr></table></figure>
+
+<p><code>vi config/elasticsearch.yml</code>：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">network.host:</span> <span class="number">0.0</span><span class="number">.0</span><span class="number">.0</span>   <span class="comment"># 改为 0.0.0.0 开放远程访问；限定来源可改为指定 IP</span></span><br><span class="line"><span class="attr">http.port:</span> <span class="number">9200</span>         <span class="comment"># 可按需要调整</span></span><br></pre></td></tr></table></figure>
+
+<p>调整系统限制，<code>vi /etc/security/limits.conf</code> 在文末添加（ES 需要大量文件句柄与线程，默认 4096 不够）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">* soft nofile 65536</span><br><span class="line">* hard nofile 131072</span><br><span class="line">* soft nproc 2048</span><br><span class="line">* hard nproc 4096</span><br></pre></td></tr></table></figure>
+
+<p>调整内核参数，<code>vi /etc/sysctl.conf</code>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">vm.max_map_count=655360</span><br></pre></td></tr></table></figure>
+
+<p><strong>写入后立刻执行，并验证：</strong></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">sysctl -p</span><br><span class="line">sysctl vm.max_map_count    # 期望输出：vm.max_map_count = 655360</span><br></pre></td></tr></table></figure>
+
+<h3 id="4-4-Logstash-配置"><a href="#4-4-Logstash-配置" class="headerlink" title="4.4 Logstash 配置"></a>4.4 Logstash 配置</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">cd /usr/local/logstash-6.2.3</span><br><span class="line">logstash-plugin install logstash-codec-json_lines</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><code>logstash-codec-json_lines</code> 仅在需要接收 <code>json_lines</code> 格式日志时才用到；本文配置走 <code>beats</code> input，该插件属于可选安装，不装也不影响主流程。</p>
+</blockquote>
+<p><code>vi default.conf</code>：</p>
+<figure class="highlight ruby"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line">input &#123;</span><br><span class="line">  beats &#123;</span><br><span class="line">    port =&gt; <span class="string">&quot;5044&quot;</span>              <span class="comment"># 监听 5044，接收 Filebeat 推送</span></span><br><span class="line">  &#125;</span><br><span class="line">&#125;</span><br><span class="line">filter &#123;</span><br><span class="line">  grok &#123;                        <span class="comment"># 把非结构化日志解析为结构化字段</span></span><br><span class="line">    match =&gt; &#123; <span class="string">&quot;message&quot;</span> =&gt; <span class="string">&quot;%&#123;COMBINEDAPACHELOG&#125;&quot;</span> &#125;</span><br><span class="line">  &#125;</span><br><span class="line">  geoip &#123;                       <span class="comment"># 根据 clientip 富化出地理位置信息</span></span><br><span class="line">    source =&gt; <span class="string">&quot;clientip&quot;</span></span><br><span class="line">  &#125;</span><br><span class="line">&#125;</span><br><span class="line">output &#123;</span><br><span class="line">  elasticsearch &#123;</span><br><span class="line">    hosts =&gt; [<span class="string">&quot;http://127.0.0.1:9200&quot;</span>]   <span class="comment"># 带 scheme，兼容 8.x 的写法</span></span><br><span class="line">  &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><code>grok</code> 负责结构化解析（从Apache 组合日志里抽出 <code>clientip</code>、<code>response</code> 等字段），<code>geoip</code> 再把 IP 映射为地理位置，二者配合才能在 Kibana 上做访问来源分析。</p>
+</blockquote>
+<h3 id="4-5-Kibana-配置"><a href="#4-5-Kibana-配置" class="headerlink" title="4.5 Kibana 配置"></a>4.5 Kibana 配置</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">cd /usr/local/kibana-6.2.3-linux-x86_64</span><br><span class="line">vi config/kibana.yml</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">server.host:</span> <span class="string">&quot;0.0.0.0&quot;</span>              <span class="comment"># 配置允许远程访问</span></span><br><span class="line"><span class="attr">elasticsearch.requestTimeout:</span> <span class="number">90000</span>  <span class="comment"># 默认 3000 易导致 ES 连接超时失败</span></span><br></pre></td></tr></table></figure>
+
+<h2 id="五、启动"><a href="#五、启动" class="headerlink" title="五、启动"></a>五、启动</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"># Elasticsearch：必须切到 es 用户，不能用 root</span><br><span class="line">su es</span><br><span class="line">cd /usr/local/elasticsearch-6.2.3</span><br><span class="line">bin/elasticsearch -d          # -d 后台启动</span><br><span class="line">tail -f logs/elasticsearch.log</span><br><span class="line">curl 127.0.0.1:9200           # 成功返回集群信息 JSON</span><br></pre></td></tr></table></figure>
+
+<p>成功响应示例：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;name&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;mNuYQ8h&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;cluster_name&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;elasticsearch&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;cluster_uuid&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;1JsAZO0sTnuBYCREW97RDw&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;version&quot;</span> <span class="punctuation">:</span> <span class="punctuation">&#123;</span></span><br><span class="line">    <span class="attr">&quot;number&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;6.2.3&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;build_hash&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;c59ff00&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;build_date&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;2018-03-13T10:06:29.741383Z&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;build_snapshot&quot;</span> <span class="punctuation">:</span> <span class="literal"><span class="keyword">false</span></span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;lucene_version&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;7.2.1&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;minimum_wire_compatibility_version&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;5.6.0&quot;</span><span class="punctuation">,</span></span><br><span class="line">    <span class="attr">&quot;minimum_index_compatibility_version&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;5.0.0&quot;</span></span><br><span class="line">  <span class="punctuation">&#125;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;tagline&quot;</span> <span class="punctuation">:</span> <span class="string">&quot;You Know, for Search&quot;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"># Logstash</span><br><span class="line">cd /usr/local/logstash-6.2.3</span><br><span class="line">bin/logstash -f default.conf &amp;</span><br><span class="line">tail -f logs/logstash-plain.log</span><br><span class="line"></span><br><span class="line"># Kibana：全程用 es 用户启动（目录已 chown 给 es），不要再 su 回 root</span><br><span class="line">su es</span><br><span class="line">cd /usr/local/kibana-6.2.3-linux-x86_64</span><br><span class="line">nohup bin/kibana &amp;</span><br><span class="line">tail -f nohup.out</span><br></pre></td></tr></table></figure>
+
+<h2 id="六、防火墙放行"><a href="#六、防火墙放行" class="headerlink" title="六、防火墙放行"></a>六、防火墙放行</h2><p><code>network.host: 0.0.0.0</code> 只解决「监听地址」，CentOS 7 默认启用的 firewalld 仍会拦截外部请求。按下面放行 9200（ES）、5601（Kibana）、5044（Logstash beats 输入）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">firewall-cmd --permanent --add-port=9200/tcp --add-port=5601/tcp --add-port=5044/tcp</span><br><span class="line">firewall-cmd --reload</span><br><span class="line">firewall-cmd --list-ports      # 验证放行结果</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>生产环境建议用 <code>--add-source=&lt;IP&gt;</code> 限制来源，且<strong>不要把 9200 直接暴露公网</strong>；更稳妥的做法是 ES 只监听内网，Kibana 前置 Nginx 做认证与 TLS。</p>
+</blockquote>
+<h2 id="七、自启动（init-脚本）"><a href="#七、自启动（init-脚本）" class="headerlink" title="七、自启动（init 脚本）"></a>七、自启动（init 脚本）</h2><blockquote>
+<p>本节是 CentOS 7 + sysvinit 的历史写法；8.x&#x2F;9.x 用官方 RPM&#x2F;DEB 包自带的 systemd 单元更可靠。</p>
+</blockquote>
+<p>以 ES 自启动为例，<code>cd /etc/init.d &amp;&amp; vim es-server</code>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#!/bin/bash</span></span><br><span class="line"><span class="comment">#chkconfig: 345 63 37</span></span><br><span class="line"><span class="comment">#description: elasticsearch</span></span><br><span class="line"><span class="comment">#processname: elasticsearch-6.2.3</span></span><br><span class="line"><span class="built_in">export</span> ES_HOME=/usr/local/elasticsearch-6.2.3</span><br><span class="line"><span class="keyword">case</span> <span class="variable">$1</span> <span class="keyword">in</span></span><br><span class="line">  start)</span><br><span class="line">    su es&lt;&lt;!</span><br><span class="line">    <span class="built_in">cd</span> <span class="variable">$ES_HOME</span></span><br><span class="line">    ./bin/elasticsearch -d -p pid</span><br><span class="line">    <span class="built_in">exit</span></span><br><span class="line">!</span><br><span class="line">    <span class="built_in">echo</span> <span class="string">&quot;elasticsearch is started&quot;</span></span><br><span class="line">    ;;</span><br><span class="line">  stop)</span><br><span class="line">    pid=`<span class="built_in">cat</span> <span class="variable">$ES_HOME</span>/pid`</span><br><span class="line">    <span class="built_in">kill</span> <span class="variable">$pid</span>          <span class="comment"># 优先用 TERM 优雅停止，让 ES 完成收尾；无响应时再考虑 kill -9</span></span><br><span class="line">    <span class="built_in">echo</span> <span class="string">&quot;elasticsearch is stopped&quot;</span></span><br><span class="line">    ;;</span><br><span class="line">  restart)</span><br><span class="line">    pid=`<span class="built_in">cat</span> <span class="variable">$ES_HOME</span>/pid`</span><br><span class="line">    <span class="built_in">kill</span> <span class="variable">$pid</span>          <span class="comment"># 同上，避免 kill -9 导致分片未正常落盘</span></span><br><span class="line">    <span class="comment"># 等待进程真正退出再拉起，避免 1 秒固定等待导致端口未释放</span></span><br><span class="line">    <span class="keyword">while</span> <span class="built_in">kill</span> -0 <span class="variable">$pid</span> 2&gt;/dev/null; <span class="keyword">do</span> <span class="built_in">sleep</span> 1; <span class="keyword">done</span></span><br><span class="line">    su es&lt;&lt;!           <span class="comment"># 用创建好的 es 账户启动</span></span><br><span class="line">    <span class="built_in">cd</span> <span class="variable">$ES_HOME</span></span><br><span class="line">    ./bin/elasticsearch -d -p pid</span><br><span class="line">    <span class="built_in">exit</span></span><br><span class="line">!</span><br><span class="line">    <span class="built_in">echo</span> <span class="string">&quot;elasticsearch is started&quot;</span></span><br><span class="line">    ;;</span><br><span class="line">  *)</span><br><span class="line">    <span class="built_in">echo</span> <span class="string">&quot;start|stop|restart&quot;</span></span><br><span class="line">    ;;</span><br><span class="line"><span class="keyword">esac</span></span><br><span class="line"><span class="built_in">exit</span> 0</span><br></pre></td></tr></table></figure>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">chmod +x es-server              # 服务脚本只需属主可执行，不必开放 777</span><br><span class="line">chkconfig --add es-server       # 添加系统服务，开机自启</span><br><span class="line">service es-server start</span><br><span class="line">service es-server stop</span><br><span class="line">service es-server restart</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><code>kill</code>（SIGTERM）后等待进程真正退出再重启：ES 收到 SIGTERM 需要完成分片落盘与 HTTP 端口释放，固定 <code>sleep 1</code> 在慢速场景可能失败；直接 <code>kill -9</code> 则有数据未落盘风险。</p>
+</blockquote>
+<h2 id="八、切换-ELK-7-x-异常处理"><a href="#八、切换-ELK-7-x-异常处理" class="headerlink" title="八、切换 ELK 7.x 异常处理"></a>八、切换 ELK 7.x 异常处理</h2><p>切换到 7.x 后常见的三类启动异常，可按下图快速定位：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    S[&quot;切换到 7.x 后启动异常&quot;] --&gt; A&#123;&quot;报错关键字&quot;&#125;
+    A --&gt;|&quot;master not discovered&quot;| B[&quot;配置 node.name 与 cluster.initial_master_nodes&quot;]
+    A --&gt;|&quot;xpack.ml / machine learning&quot;| C[&quot;配置 xpack.ml.enabled: false&quot;]
+    A --&gt;|&quot;vm.max_map_count too low&quot;| D[&quot;补执行 sysctl -p 使参数生效&quot;]</code></pre>
+
+<p><strong>问题 1：启动报 <code>master not discovered</code> &#x2F; 集群引导失败</strong></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210220152128686.png" alt="image-20210220152128686"></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">cd /usr/local/elasticsearch-7.6.2</span><br><span class="line">vi config/elasticsearch.yml</span><br><span class="line">    node.name: node-1</span><br><span class="line">    cluster.initial_master_nodes: [&quot;node-1&quot;]</span><br></pre></td></tr></table></figure>
+
+<p><strong>问题 2：机器学习相关报错</strong></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210301143942570.png" alt="image-20210301143942570"></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">cd /usr/local/elasticsearch-7.6.2</span><br><span class="line">vi config/elasticsearch.yml</span><br><span class="line">    xpack.ml.enabled: false</span><br></pre></td></tr></table></figure>
+
+<p><strong>问题 3：<code>vm.max_map_count</code> 过小（首次未执行 <code>sysctl -p</code> 的补救）</strong></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210301144616286.png" alt="image-20210301144616286"></p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"># 切回 root 修改配置并立即生效</span><br><span class="line">vi /etc/sysctl.conf</span><br><span class="line">    vm.max_map_count=655360</span><br><span class="line">sysctl -p</span><br><span class="line">sysctl vm.max_map_count</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>这一节是「补救流程」。正确做法是在第四节配置阶段就执行 <code>sysctl -p</code>，不要在首次启动时踩坑。</p>
+</blockquote>
+<p><strong>bootstrap check 速查表</strong></p>
+<table>
+<thead>
+<tr>
+<th>报错关键字</th>
+<th>根因</th>
+<th>修法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>max file descriptors [4096] ... too low</code></td>
+<td><code>limits.conf</code> 未调高 <code>nofile</code></td>
+<td>设置 <code>soft/hard nofile 65536+</code>，重新登录生效</td>
+</tr>
+<tr>
+<td><code>max virtual memory areas vm.max_map_count [65530] is too low</code></td>
+<td>写了 <code>sysctl.conf</code> 但未 <code>sysctl -p</code></td>
+<td>执行 <code>sysctl -p</code> 并验证</td>
+</tr>
+<tr>
+<td><code>can not run elasticsearch as root</code></td>
+<td>用 root 启动</td>
+<td><code>su es</code> 后启动，目录提前 <code>chown</code></td>
+</tr>
+<tr>
+<td><code>master not discovered</code></td>
+<td>7.x 未配置集群初始节点</td>
+<td>配置 <code>cluster.initial_master_nodes</code></td>
+</tr>
+</tbody></table>
+<h2 id="九、8-x-9-x-迁移提示"><a href="#九、8-x-9-x-迁移提示" class="headerlink" title="九、8.x &#x2F; 9.x 迁移提示"></a>九、8.x &#x2F; 9.x 迁移提示</h2><p>版本演进脉络如下：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    V62[&quot;6.2.3&lt;br/&gt;2018&quot;] --&gt; V68[&quot;6.8.23&lt;br/&gt;2022-01 EOL&quot;]
+    V68 --&gt; V717[&quot;7.17.29&lt;br/&gt;2025-06&quot;]
+    V717 --&gt; V819[&quot;8.19.x&lt;br/&gt;8.x 主线 8.15+&quot;]
+    V819 --&gt; V95[&quot;9.5.7&lt;br/&gt;2026-11 待核实&quot;]</code></pre>
+
+<p>从 6.x&#x2F;7.x 升级到 8.x&#x2F;9.x，注意以下变化：</p>
+<ul>
+<li><strong>安全默认开启</strong>：8.x 默认启用 TLS 和用户认证，首次启动会生成 <code>elastic</code> 用户密码和 CA 证书；Kibana 需把 <code>elasticsearch.hosts</code> 配为 <code>https://</code>，并用 <code>kibana-system</code> 用户或 API Key 连接；</li>
+<li><strong>JDK 要求</strong>：8.x&#x2F;9.x 内置 bundled JDK，无需单独安装；7.x 建议 JDK 11，6.x 用 JDK 8；</li>
+<li><strong>IK 插件</strong>：务必下载与 ES 完全相同版本的 IK（如 8.x 对应 <code>elasticsearch-analysis-ik-8.x.x.zip</code>），版本错配是启动失败最常见原因；</li>
+<li><strong>配置简化</strong>：<code>cluster.initial_master_nodes</code> 等引导配置在 8.x 中更智能，很多场景无需手工指定；</li>
+<li><strong>开机自启</strong>：官方提供 RPM&#x2F;DEB 包与 systemd 服务文件，比手写 init 脚本更可靠，生产推荐用包安装；</li>
+<li><strong>升级路径</strong>：6.2.3 → 6.8.23 → 7.17.29 → 8.19.x → 9.5.7，跨大版本需逐级升级，不要跳跃；每步先备份数据与快照，确认插件（尤其 IK）有对应版本。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>6.x（本文）</th>
+<th>7.x</th>
+<th>8.x &#x2F; 9.x</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>引导配置</td>
+<td>无特殊要求</td>
+<td>需 <code>cluster.initial_master_nodes</code></td>
+<td>自动引导，多数场景免配置</td>
+</tr>
+<tr>
+<td>安全</td>
+<td>默认关闭</td>
+<td>基础安全可选</td>
+<td><strong>TLS + 认证默认开启</strong></td>
+</tr>
+<tr>
+<td>JDK</td>
+<td>外置 JDK 8</td>
+<td>内置 JDK</td>
+<td>内置 JDK，无需单独装</td>
+</tr>
+<tr>
+<td>IK 版本</td>
+<td>与 ES 严格一致</td>
+<td>与 ES 严格一致</td>
+<td>与 ES 严格一致，注意生态兼容</td>
+</tr>
+<tr>
+<td>安装方式</td>
+<td>tar + init 脚本</td>
+<td>tar &#x2F; 包</td>
+<td><strong>官方 RPM&#x2F;DEB + systemd（推荐）</strong></td>
+</tr>
+</tbody></table>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「改了 <code>sysctl.conf</code> 就等于参数生效」</strong>：错。必须执行 <code>sysctl -p</code>，并用 <code>sysctl vm.max_map_count</code> 验证；第六节的报错 3 就是补救流程。</li>
+<li><strong>「<code>su es</code> 之后又 <code>su</code> 回 root 启动 Kibana 没问题」</strong>：错。Kibana 同样拒绝 root 启动，且与目录已授权给 <code>es</code> 的逻辑冲突；本文已统一为全程 <code>su es</code> 启动。</li>
+<li><strong>「<code>network.host: 0.0.0.0</code> 就能远程访问」</strong>：不完整。还要放行 firewalld 的 9200&#x2F;5601&#x2F;5044 端口，否则本机 <code>curl</code> 通、浏览器与 Filebeat 连不上。</li>
+<li><strong>「IK 插件随便下个版本装上就行」</strong>：错。IK 的插件 API 与 ES 内部接口强绑定，版本必须完全一致，否则启动失败。</li>
+<li><strong>「用 <code>kill -9</code> 停 ES 更快」</strong>：错。SIGKILL 会导致分片未正常落盘；应先 TERM 并等待进程退出。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>三组件版本需一致，IK 分词器版本必须与 ES 完全对应；ES 6.2.3 需外置 JDK 8，7.x 起可用内置 JDK。</li>
+<li>启动前调好 <code>limits.conf</code> 与 <code>vm.max_map_count</code>，<strong>写入后立刻 <code>sysctl -p</code> 并验证</strong>，否则 ES 启动即报 bootstrap check 错误。</li>
+<li>ES 与 Kibana 都不能用 root 启动，需创建专用用户（本文为 <code>es</code>）并提前 <code>chown</code> 目录；远程访问记得放行 9200&#x2F;5601&#x2F;5044。</li>
+<li>自启脚本用 <code>kill</code>（TERM）优雅停止并等待进程退出，避免 <code>kill -9</code> 导致数据未落盘。</li>
+<li>6.2.3 已于 2022-01 EOL、CentOS 7 已于 2024-06-30 EOL；生产请迁到 Rocky&#x2F;AlmaLinux 8&#x2F;9 + ELK 8.19.x 或 9.5.x，用官方包 + systemd 部署。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Linux/" rel="tag"># Linux</a>
+              <a href="/tags/ELK/" rel="tag"># ELK</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2021/01/28/VMware%E2%80%94%E2%80%94CentOS7-X%E9%83%A8%E7%BD%B2/" rel="prev" title="部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7">
+                  <i class="fa fa-angle-left"></i> 部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2021/02/28/Yapi%E7%9A%84%E9%83%A8%E7%BD%B2%E5%92%8C%E4%BD%BF%E7%94%A8/" rel="next" title="YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传">
+                  YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

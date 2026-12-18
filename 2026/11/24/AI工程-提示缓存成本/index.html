@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关“业务量只涨了 20%，账单却涨了近 3 倍”——第一反应是查 token 量，但把数字代进去会发现：次数 ×1.2、单次输入 ×2.2，输入 token 总量也只到 ×2.64。即使上月成本全是输入，光靠 token 量最多解释 2.64 倍，解释不了 3 倍。缺口来自一个平时藏在账单明细里的变量：输入的有效单价。本文把”先算量、再算价、最后">
+<meta property="og:type" content="article">
+<meta property="og:title" content="账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E6%8F%90%E7%A4%BA%E7%BC%93%E5%AD%98%E6%88%90%E6%9C%AC/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关“业务量只涨了 20%，账单却涨了近 3 倍”——第一反应是查 token 量，但把数字代进去会发现：次数 ×1.2、单次输入 ×2.2，输入 token 总量也只到 ×2.64。即使上月成本全是输入，光靠 token 量最多解释 2.64 倍，解释不了 3 倍。缺口来自一个平时藏在账单明细里的变量：输入的有效单价。本文把”先算量、再算价、最后">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="可观测性">
+<meta property="article:tag" content="成本控制">
+<meta property="article:tag" content="提示缓存">
+<meta property="article:tag" content="Token经济学">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E6%8F%90%E7%A4%BA%E7%BC%93%E5%AD%98%E6%88%90%E6%9C%AC/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E6%8F%90%E7%A4%BA%E7%BC%93%E5%AD%98%E6%88%90%E6%9C%AC/","path":"2026/11/24/AI工程-提示缓存成本/","title":"账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E8%B4%A6%E5%8D%95%E6%B6%A8-3-%E5%80%8D%E8%80%8C%E8%B0%83%E7%94%A8%E5%8F%AA%E6%B6%A8-20-%EF%BC%9A%E6%8F%90%E7%A4%BA%E7%BC%93%E5%AD%98%E8%BF%99%E4%B8%AA%E9%9A%90%E5%BD%A2%E5%BC%80%E5%85%B3"><span class="nav-number">1.</span> <span class="nav-text">账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9Atoken-%E9%87%8F%E8%A7%A3%E9%87%8A%E4%B8%8D%E4%BA%86%E7%9A%84%E9%82%A3%E9%83%A8%E5%88%86"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：token 量解释不了的那部分</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%A4%8D%E7%8E%B0%EF%BC%9A%E5%85%88%E5%BB%BA%E7%94%A8%E9%87%8F%E8%A1%A8%EF%BC%8C%E5%86%8D%E5%81%9A%E5%9B%A0%E5%AD%90%E5%88%86%E8%A7%A3"><span class="nav-number">1.2.</span> <span class="nav-text">二、复现：先建用量表，再做因子分解</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E6%9C%BA%E5%88%B6%EF%BC%9A%E7%BC%93%E5%AD%98%E5%91%BD%E4%B8%AD%E7%8E%87%E6%8E%89-0%EF%BC%8C%E8%BE%93%E5%85%A5%E6%9C%89%E6%95%88%E5%8D%95%E4%BB%B7%E5%B0%B1%E4%B8%8A%E5%8E%BB"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因机制：缓存命中率掉 0，输入有效单价就上去</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%96%B9%E6%A1%88%E4%B8%8E%E5%8F%82%E6%95%B0%EF%BC%9A%E6%8A%8A%E5%89%8D%E7%BC%80%E7%A8%B3%E4%BD%8F%EF%BC%8C%E5%B9%B6%E6%8A%8A%E5%91%BD%E4%B8%AD%E7%8E%87%E5%BD%93%E6%8C%87%E6%A0%87%E7%9C%8B"><span class="nav-number">1.4.</span> <span class="nav-text">四、方案与参数：把前缀稳住，并把命中率当指标看</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E6%8F%90%E7%A4%BA%E7%BC%93%E5%AD%98%E6%88%90%E6%9C%AC/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="账单涨-3-倍而调用只涨-20-：提示缓存这个隐形开关"><a href="#账单涨-3-倍而调用只涨-20-：提示缓存这个隐形开关" class="headerlink" title="账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关"></a>账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关</h1><p>“业务量只涨了 20%，账单却涨了近 3 倍”——第一反应是查 token 量，但把数字代进去会发现：<strong>次数 ×1.2、单次输入 ×2.2，输入 token 总量也只到 ×2.64</strong>。即使上月成本全是输入，光靠 token 量最多解释 2.64 倍，解释不了 3 倍。缺口来自一个平时藏在账单明细里的变量：<strong>输入的有效单价</strong>。本文把”先算量、再算价、最后查缓存命中率”的排障路径串起来，并交代提示缓存定价的官方乘数与边界。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字性质声明</strong>：题干里的近 3 倍、×1.2、×2.2、×2.64 是访谈素材的<strong>示例数字（题干自述为编造）</strong>，其中 ×2.64 是<strong>【推算】</strong>（1.2 × 2.2）；本文用它做方法论演示，<strong>不是任何线上系统的实测</strong>。缓存定价乘数已联网核查官方价目（截至 2026-11），但<strong>具体型号、额度、价格会变，以你所用供应商当时的价目表为准</strong>。文中”14% 走缓存读取价”是<strong>【假设】反推</strong>，不是真实命中率。</p>
+</blockquote>
+<h2 id="一、问题现象：token-量解释不了的那部分"><a href="#一、问题现象：token-量解释不了的那部分" class="headerlink" title="一、问题现象：token 量解释不了的那部分"></a>一、问题现象：token 量解释不了的那部分</h2><p>先把成本公式写下来：</p>
+<blockquote>
+<p>成本 &#x3D; 调用次数 ×（输入 token × 输入单价 + 输出 token × 输出单价）</p>
+</blockquote>
+<p>按素材给的数字拆：</p>
+<table>
+<thead>
+<tr>
+<th>因子</th>
+<th>上月</th>
+<th>本月</th>
+<th>倍率</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>调用次数</td>
+<td>N</td>
+<td>1.2 N</td>
+<td>×1.2</td>
+</tr>
+<tr>
+<td>每次输入 token</td>
+<td>T</td>
+<td>2.2 T</td>
+<td>×2.2</td>
+</tr>
+<tr>
+<td><strong>输入 token 总量</strong></td>
+<td>N·T</td>
+<td>2.64 N·T</td>
+<td><strong>×2.64</strong></td>
+</tr>
+<tr>
+<td>输出 token 总量</td>
+<td>N·O</td>
+<td>1.2 N·O</td>
+<td>×1.2</td>
+</tr>
+<tr>
+<td>账单</td>
+<td>C</td>
+<td>≈ 3 C</td>
+<td><strong>×3</strong></td>
+</tr>
+</tbody></table>
+<p>结论很硬：<strong>即使假定上月成本 100% 来自输入，token 量也只能把账单推到 2.64 倍</strong>。剩下那部分（约 1.14 倍）不在”量”里，在”价”里。缺口是有效单价上升：单价没改，但有效单价变了。</p>
+<p>顺带说一句 09 号素材给的容量直觉：日活 10 万的 ChatBot，每天输入 token 约 24 亿、输出约 3.2 亿，<strong>输入比输出大一个数量级</strong>。所以降输入通常比降输出更有效，而提示缓存恰好作用在输入端。</p>
+<h2 id="二、复现：先建用量表，再做因子分解"><a href="#二、复现：先建用量表，再做因子分解" class="headerlink" title="二、复现：先建用量表，再做因子分解"></a>二、复现：先建用量表，再做因子分解</h2><p>没有用量表，所有分析都是猜。21 号 Q15 给的最小表结构：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> llm_usage (</span><br><span class="line">  ts DATETIME <span class="keyword">NOT NULL</span>, trace_id <span class="type">VARCHAR</span>(<span class="number">40</span>), tenant <span class="type">VARCHAR</span>(<span class="number">32</span>), feature <span class="type">VARCHAR</span>(<span class="number">32</span>),</span><br><span class="line">  model <span class="type">VARCHAR</span>(<span class="number">48</span>), provider <span class="type">VARCHAR</span>(<span class="number">16</span>),  <span class="comment">-- openai / anthropic：决定命中率分母口径</span></span><br><span class="line">  in_tokens <span class="type">INT</span>,          <span class="comment">-- OpenAI=input_tokens（已含 cached 子集）；Anthropic=input_tokens（不含缓存部分）</span></span><br><span class="line">  out_tokens <span class="type">INT</span>, cached_tokens <span class="type">INT</span>,        <span class="comment">-- 缓存读取 token：OpenAI 取 cached_tokens，Anthropic 取 cache_read_input_tokens</span></span><br><span class="line">  cache_creation_tokens <span class="type">INT</span>,                <span class="comment">-- 仅 Anthropic 有（cache_creation_input_tokens），OpenAI 填 0</span></span><br><span class="line">  retry_count <span class="type">INT</span>, status <span class="type">VARCHAR</span>(<span class="number">8</span>), cost <span class="type">DECIMAL</span>(<span class="number">12</span>,<span class="number">6</span>)</span><br><span class="line">);</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 1) 按天 × 功能看谁涨得最快</span></span><br><span class="line"><span class="keyword">SELECT</span> <span class="type">DATE</span>(ts) d, feature, <span class="built_in">COUNT</span>(<span class="operator">*</span>) calls,</span><br><span class="line">       <span class="built_in">SUM</span>(in_tokens)<span class="operator">/</span><span class="built_in">COUNT</span>(<span class="operator">*</span>) avg_in, <span class="built_in">SUM</span>(out_tokens)<span class="operator">/</span><span class="built_in">COUNT</span>(<span class="operator">*</span>) avg_out, <span class="built_in">SUM</span>(cost) cost</span><br><span class="line"><span class="keyword">FROM</span> llm_usage <span class="keyword">WHERE</span> ts <span class="operator">&gt;=</span> NOW() <span class="operator">-</span> <span class="type">INTERVAL</span> <span class="number">60</span> <span class="keyword">DAY</span></span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> d, feature <span class="keyword">ORDER</span> <span class="keyword">BY</span> d, cost <span class="keyword">DESC</span>;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 2) 缓存命中率按天：两家 usage 口径不同，分母必须分开算</span></span><br><span class="line"><span class="keyword">SELECT</span> <span class="type">DATE</span>(ts) d,</span><br><span class="line">       <span class="built_in">SUM</span>(cached_tokens) <span class="operator">/</span></span><br><span class="line">       <span class="built_in">SUM</span>(<span class="keyword">CASE</span> <span class="keyword">WHEN</span> provider <span class="operator">=</span> <span class="string">&#x27;anthropic&#x27;</span></span><br><span class="line">                <span class="keyword">THEN</span> in_tokens <span class="operator">+</span> cache_creation_tokens <span class="operator">+</span> cached_tokens</span><br><span class="line">                <span class="keyword">ELSE</span> in_tokens <span class="keyword">END</span>) cache_ratio</span><br><span class="line"><span class="keyword">FROM</span> llm_usage <span class="keyword">GROUP</span> <span class="keyword">BY</span> d <span class="keyword">ORDER</span> <span class="keyword">BY</span> d;</span><br></pre></td></tr></table></figure>
+
+<p>注意三条口径：① 已产生输出之后才失败的调用会计费，被 429 拒绝或生成前就出错的通常不计费——重试放大要单独量；② <code>cached_tokens</code> 统一存<strong>缓存读取 token 数</strong>，除以各家对应的输入总量才是占比，不是请求级命中次数；③ <strong>两家 usage 口径不同，分母不可混用</strong>：OpenAI 的 <code>cached_tokens</code>（全路径 <code>usage.input_tokens_details.cached_tokens</code>）是 <code>input_tokens</code> 的<strong>子集</strong>，分母就是 <code>in_tokens</code>；Anthropic 的 <code>cache_read_input_tokens</code> 与 <code>input_tokens</code> 是<strong>并列</strong>字段，总输入 &#x3D; <code>input_tokens + cache_creation_input_tokens + cache_read_input_tokens</code>，分母必须用三项之和，否则比值会失真甚至 &gt; 1（见上方 SQL）。</p>
+<p>21 号 Q15 的对数分解（【实测】脚本，示例数字）保证三项贡献相加恰好等于总变化：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> math</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">decompose</span>(<span class="params">before, after</span>):</span><br><span class="line">    cb = before[<span class="string">&quot;calls&quot;</span>] * before[<span class="string">&quot;tok&quot;</span>] * before[<span class="string">&quot;price&quot;</span>]</span><br><span class="line">    ca = after[<span class="string">&quot;calls&quot;</span>] * after[<span class="string">&quot;tok&quot;</span>] * after[<span class="string">&quot;price&quot;</span>]</span><br><span class="line">    L = (ca - cb) / (math.log(ca) - math.log(cb))</span><br><span class="line">    <span class="keyword">return</span> &#123;k: L * math.log(after[k] / before[k])</span><br><span class="line">            <span class="keyword">for</span> k <span class="keyword">in</span> (<span class="string">&quot;calls&quot;</span>, <span class="string">&quot;tok&quot;</span>, <span class="string">&quot;price&quot;</span>)&#125;, ca / cb</span><br></pre></td></tr></table></figure>
+
+<p>【示例数字】调用量 +20%、每次 token 2000 → 4400、单价 ×1.25（换了更贵的模型）：总倍数 <strong>3.30</strong>，贡献占比 <strong>调用量 15% &#x2F; 每次 token 66% &#x2F; 单价 19%<strong>。这个例子说明：</strong>“单价效应”有两种常见来源——换模型，或缓存失效</strong>，必须分开查，不能一概归咎于缓存。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;账单上涨&quot;] --&gt; B[&quot;按功能/租户/模型拆用量表&quot;]
+    B --&gt; C&#123;&quot;token 量能解释吗？&quot;&#125;
+    C -- &quot;能&quot; --&gt; D[&quot;查调用量 / 单次 token / 模型分布&lt;br/&gt;历史累积 / 检索片段 / 重试放大&quot;]
+    C -- &quot;不能&quot; --&gt; E[&quot;单价效应&quot;]
+    E --&gt; F&#123;&quot;换了模型或价格调整？&quot;&#125;
+    F -- 是 --&gt; G[&quot;换模型：计入单价贡献&quot;]
+    F -- 否 --&gt; H&#123;&quot;触发超长上下文加价档？&quot;&#125;
+    H -- 是 --&gt; I[&quot;长上下文加价&quot;]
+    H -- 否 --&gt; J[&quot;第一嫌疑：提示缓存命中率掉到 0&quot;]
+    J --&gt; K[&quot;查稳定前缀是否被时间/随机内容破坏&quot;]</code></pre>
+
+<h2 id="三、根因机制：缓存命中率掉-0，输入有效单价就上去"><a href="#三、根因机制：缓存命中率掉-0，输入有效单价就上去" class="headerlink" title="三、根因机制：缓存命中率掉 0，输入有效单价就上去"></a>三、根因机制：缓存命中率掉 0，输入有效单价就上去</h2><p>提示缓存（Prompt Caching）复用的是<strong>提示词前缀的计算状态（KV 张量）</strong>，不是 token 本身。第二次请求带着相同前缀来，就不用重算这段，按<strong>缓存读取价</strong>计费。联网核查的官方乘数（截至 2026-11，以供应商价目表为准）：</p>
+<table>
+<thead>
+<tr>
+<th>供应商</th>
+<th>缓存写入</th>
+<th>缓存读取（命中）</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Anthropic Claude</td>
+<td>5 分钟 1.25× 基础输入价；1 小时 2×</td>
+<td>0.1×（官方与主流计费说明给出的统一乘数）</td>
+<td>写入首次存储时收费，命中后续请求收费</td>
+</tr>
+<tr>
+<td>OpenAI</td>
+<td>GPT-5.6 及以后默认 30 分钟 1.25×；12h 写入另计费率，以所用供应商价目表为准</td>
+<td>多数模型 0.1×；部分型号 0.05×</td>
+<td>更早模型多为隐式缓存，折扣因模型而异（如 GPT-4.1：输入 $2.00 &#x2F; 缓存输入 $0.50，即 0.25×）；官方指南只给出写 1.25× &#x2F; 读 0.1× &#x2F; TTL 仅支持 <code>30m</code>，12h 仅部分 Responses&#x2F;Decisions 部署支持</td>
+</tr>
+</tbody></table>
+<p>机制就清楚了：<strong>命中率高时，一部分输入 token 按 0.1× 计价；命中率掉到 0，这部分 token 全部回到 1× 全价</strong>。输入的有效单价 &#x3D; （非缓存占比 × 1）+（缓存读取占比 × 0.1）。</p>
+<p>用【假设】反推缺口：若上月约 14% 的输入 token 走缓存读取价，则有效单价系数 &#x3D; 0.86 × 1 + 0.14 × 0.1 &#x3D; <strong>0.874</strong>；本月命中率掉 0，系数回到 <strong>1.0</strong>，单价上升 <strong>1 ÷ 0.874 ≈ 1.144 倍</strong>。乘上 token 量倍数：2.64 × 1.144 ≈ <strong>3.02</strong>——正好解释”近 3 倍”。<strong>再次强调：14% 是为了演示反推而设的假设，真实比例必须按第二节的分家口径从用量表读出来。</strong></p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant C as 调用方
+    participant P as 模型网关/SDK
+    participant S as 供应商服务端
+    C-&gt;&gt;P: 请求1（长稳定前缀 + 变化问题）
+    P-&gt;&gt;S: 发送已渲染的完整提示
+    S-&gt;&gt;S: 对已渲染前缀做哈希匹配，未命中 → 写入 KV&lt;br/&gt;（记 cache_creation_input_tokens，1.25× 价）
+    S--&gt;&gt;P: 回答 + usage（不含 cache_id 字段）
+    P--&gt;&gt;C: 回答（记录 cache_creation_input_tokens）
+    C-&gt;&gt;P: 请求2（前缀逐字节相同 + 新问题）
+    P-&gt;&gt;S: 发送已渲染的完整提示
+    S-&gt;&gt;S: 对已渲染前缀做哈希匹配 → 命中最长相同前缀&lt;br/&gt;（记 cache_read_input_tokens，0.1× 价）
+    S--&gt;&gt;P: 回答 + usage（不含 cache_id 字段）
+    P--&gt;&gt;C: 回答（记录 cache_read_input_tokens）
+    Note over C,S: 提示缓存没有缓存句柄：Anthropic 用 cache_control&lt;br/&gt;断点标记、OpenAI 隐式自动匹配，均不返回 cache_id；&lt;br/&gt;若把当前时间写在提示词开头 → 前缀每次都变，命中为 0</code></pre>
+
+<h2 id="四、方案与参数：把前缀稳住，并把命中率当指标看"><a href="#四、方案与参数：把前缀稳住，并把命中率当指标看" class="headerlink" title="四、方案与参数：把前缀稳住，并把命中率当指标看"></a>四、方案与参数：把前缀稳住，并把命中率当指标看</h2><p><strong>第一步：稳定前缀前置，变化内容后置。</strong> 角色、规则、工具定义、少样本示例放最前；用户问题、检索结果、当前时间放后面。09 号 Q134 点得很直接：<strong>缓存前缀必须完全一致，把时间写在开头就会让缓存失效</strong>。01 号 Q15 也把”提示缓存命中率是否被时间戳等变化内容破坏”列为核心检查项。</p>
+<p><strong>第二步：读回缓存字段，确认优化真的生效。</strong> Anthropic 的响应 <code>usage</code> 里有 <code>cache_creation_input_tokens</code>（写入）和 <code>cache_read_input_tokens</code>（命中读取）；OpenAI 侧上报 <code>cached_tokens</code>（<strong>联网核查：官方 prompt caching 指南</strong>）。09 号 Q134 的提醒很值钱：<strong>不监控缓存命中，就不知道优化有没有真正生效</strong>。</p>
+<p><strong>第三步：注意”写入却不命中”反而更贵。</strong> 写入通常比普通输入贵（5 分钟 1.25×），如果前缀每次都变、缓存从不被读取，等于每多花 25% 买了个寂寞。这就是素材里那句”是否开了缓存写入却从不命中”的排查项。</p>
+<p><strong>第四步：输入侧其他降本手段</strong>（配合缓存，不是替代）：</p>
+<table>
+<thead>
+<tr>
+<th>手段</th>
+<th>适用情形</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>历史摘要 + 截断</td>
+<td>多轮对话把越来越长的历史全拼入</td>
+</tr>
+<tr>
+<td>控制检索片段数 &#x2F; 长度</td>
+<td>片段数或长度增加</td>
+</tr>
+<tr>
+<td>工具结果裁剪</td>
+<td>工具返回的大结果原样进上下文</td>
+</tr>
+<tr>
+<td>简单问题路由小模型</td>
+<td>模型分布里简单问题也用大模型</td>
+</tr>
+<tr>
+<td>高频相同问题缓存</td>
+<td>语义 &#x2F; 精确缓存，注意租户隔离</td>
+</tr>
+<tr>
+<td>单次 token 上限 + 用户日额度</td>
+<td>异常用户或脚本刷接口</td>
+</tr>
+<tr>
+<td>按小时的成本告警</td>
+<td>月度粒度发现太晚</td>
+</tr>
+</tbody></table>
+<p>11 号 Q188 的复盘给了时间维度的佐证：某次缓存键变更导致命中率 22:25 就掉了，但没有告警，直到 22:40 数据库告警才发现——<strong>15 分钟盲区</strong>。改进项里明确写着”缓存命中率告警 + 发布后自动对比关键指标”。提示缓存同理：命中率掉 0 不会触发错误率告警，必须单独盯。</p>
+<h2 id="五、前后对比"><a href="#五、前后对比" class="headerlink" title="五、前后对比"></a>五、前后对比</h2><table>
+<thead>
+<tr>
+<th>观测项</th>
+<th>命中率健康时</th>
+<th>命中率掉 0 后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>缓存读取占比（分母口径见第二节）</td>
+<td>有稳定正数</td>
+<td>归零</td>
+</tr>
+<tr>
+<td>输入有效单价系数</td>
+<td>&lt; 1（示例假设 0.874）</td>
+<td>1.0</td>
+</tr>
+<tr>
+<td>账单倍率（token 量 ×2.64 下）</td>
+<td>约 2.64 倍</td>
+<td>约 3 倍（示例推算）</td>
+</tr>
+<tr>
+<td>首 token 延迟</td>
+<td>复用 KV，较低</td>
+<td>重算前缀，升高</td>
+</tr>
+<tr>
+<td>错误率 &#x2F; 调用量告警</td>
+<td>正常</td>
+<td>正常（<strong>不会发现异常</strong>）</td>
+</tr>
+</tbody></table>
+<p>改完如何验证：用评测集确认<strong>质量没下降</strong>（09 号 Q134 要求重点看拒答类、工具调用类、边界类），成本<strong>按小时</strong>监控，命中率按天看趋势。</p>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li>**”账单涨了就先查 token 量”**：量解释不了的部分叫单价效应；本例 token 量最多 ×2.64，缺口必须去价里找。</li>
+<li>**”单价效应就是换模型”**：还有缓存失效、超长上下文加价档位；换模型只是其中一种。</li>
+<li>**”开了提示缓存就一定省钱”**：命中率掉 0 时，写入价（1.25×）比普通输入还贵；必须看 <code>cache_read_input_tokens</code> 才知道有没有生效。</li>
+<li>**”缓存键随便放，反正前缀会匹配”**：时间、随机内容、工具顺序、模型别名写在前缀里都会让匹配失败；固定带日期的版本 ID，不用 <code>latest</code>。</li>
+<li>**”输入 token 大不了多少，先优化输出”**：素材示例里输入比输出大一个数量级，降输入通常更有效。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li>成本 &#x3D; 调用次数 ×（输入 token × 输入单价 + 输出 token × 输出单价）；本例 token 量只解释 ×2.64，缺口是<strong>输入有效单价</strong>上升。</li>
+<li>单价效应先分两类：换模型 &#x2F; 价格调整，还是<strong>提示缓存命中率掉 0</strong>；后者让缓存读取价（多数模型 0.1×）回到全价。</li>
+<li>排障顺序：建 <code>llm_usage</code> 用量表 → 对数分解三项贡献 → 按第二节的分家口径查按天缓存读取占比 → 定位被时间 &#x2F; 随机内容破坏的稳定前缀。</li>
+<li>稳定内容前置、变化内容后置；监控 <code>cache_creation_input_tokens</code> &#x2F; <code>cache_read_input_tokens</code> &#x2F; <code>cached_tokens</code>，确认优化真的生效。</li>
+<li>命中率掉 0 不会触发错误率告警；要单独设命中率告警和发布后指标对比，并配历史摘要、片段裁剪、小模型路由、按小时成本告警。</li>
+</ol>
+<p><strong>待核实</strong>：你们所用供应商与型号在 2026-11 的实际缓存写入 &#x2F; 读取乘数与最小可缓存 token 数；”14% 走缓存读取价”是反推假设，真实比例请从用量表读取；模型别名 &#x2F; 工具定义变更对缓存前缀的影响需用你们自己的请求样本验证。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/%E5%8F%AF%E8%A7%82%E6%B5%8B%E6%80%A7/" rel="tag"># 可观测性</a>
+              <a href="/tags/%E6%88%90%E6%9C%AC%E6%8E%A7%E5%88%B6/" rel="tag"># 成本控制</a>
+              <a href="/tags/%E6%8F%90%E7%A4%BA%E7%BC%93%E5%AD%98/" rel="tag"># 提示缓存</a>
+              <a href="/tags/Token%E7%BB%8F%E6%B5%8E%E5%AD%A6/" rel="tag"># Token经济学</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E9%94%99%E8%AF%AFEmbedding%E5%90%91%E9%87%8F%E5%AE%9A%E4%BD%8D/" rel="prev" title="8% 向量来自错误模型、召回直接归零：一次&quot;检索时好时坏&quot;的定位">
+                  <i class="fa fa-angle-left"></i> 8% 向量来自错误模型、召回直接归零：一次"检索时好时坏"的定位
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E8%AF%84%E6%B5%8B%E9%9B%86%E7%BB%9F%E8%AE%A1%E9%97%A8%E7%A6%81/" rel="next" title="80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁">
+                  80 条评测集即使真有 +3 个点，也只有 6% 概率检出：prompt 上线的统计门禁 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

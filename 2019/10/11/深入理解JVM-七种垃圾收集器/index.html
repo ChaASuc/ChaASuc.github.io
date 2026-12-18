@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）[toc]  你在 JDK 17 的启动脚本里写了 -XX:+UseConcMarkSweepGC，JVM 直接拒绝启动——不是配置写错了，是 CMS 在 JDK 14 就被移除了。从 JDK 8 的七款经典收集器，到今天的 ZGC &#x2F; Shenandoah，20 年演进主线其实只有一条：在吞">
+<meta property="og:type" content="article">
+<meta property="og:title" content="JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）">
+<meta property="og:url" content="https://chaasuc.github.io/2019/10/11/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%83%E7%A7%8D%E5%9E%83%E5%9C%BE%E6%94%B6%E9%9B%86%E5%99%A8/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）[toc]  你在 JDK 17 的启动脚本里写了 -XX:+UseConcMarkSweepGC，JVM 直接拒绝启动——不是配置写错了，是 CMS 在 JDK 14 就被移除了。从 JDK 8 的七款经典收集器，到今天的 ZGC &#x2F; Shenandoah，20 年演进主线其实只有一条：在吞">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2019-10-11T08:18:05.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="GC">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/10/11/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%83%E7%A7%8D%E5%9E%83%E5%9C%BE%E6%94%B6%E9%9B%86%E5%99%A8/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/10/11/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%83%E7%A7%8D%E5%9E%83%E5%9C%BE%E6%94%B6%E9%9B%86%E5%99%A8/","path":"2019/10/11/深入理解JVM-七种垃圾收集器/","title":"JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版） | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#JVM-%E5%8D%81%E6%AC%BE-GC-%E5%85%A8%E6%99%AF%EF%BC%9ASerial-%E2%86%92-ZGC%EF%BC%8C20-%E5%B9%B4%E5%8F%96%E8%88%8D%E9%80%BB%E8%BE%91%E4%B8%80%E6%AC%A1%E8%AE%B2%E9%80%8F%EF%BC%88JDK-25-%E7%89%88%EF%BC%89"><span class="nav-number">1.</span> <span class="nav-text">JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9E%83%E5%9C%BE%E6%94%B6%E9%9B%86%E5%99%A8%E6%80%BB%E8%A7%88"><span class="nav-number">1.1.</span> <span class="nav-text">一、垃圾收集器总览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%B9%B6%E8%A1%8C%E4%B8%8E%E5%B9%B6%E5%8F%91%EF%BC%9A%E4%B8%A4%E4%B8%AA%E9%AB%98%E9%A2%91%E6%B7%B7%E6%B7%86%E7%9A%84%E6%A6%82%E5%BF%B5"><span class="nav-number">1.2.</span> <span class="nav-text">二、并行与并发：两个高频混淆的概念</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%BB%8F%E5%85%B8%E4%B8%83%E7%A7%8D%E6%94%B6%E9%9B%86%E5%99%A8%E8%AF%A6%E8%A7%A3%EF%BC%88JDK-8-%E6%A0%BC%E5%B1%80%EF%BC%89"><span class="nav-number">1.3.</span> <span class="nav-text">三、经典七种收集器详解（JDK 8 格局）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81Serial-%E6%94%B6%E9%9B%86%E5%99%A8"><span class="nav-number">1.3.1.</span> <span class="nav-text">1、Serial 收集器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81ParNew-%E6%94%B6%E9%9B%86%E5%99%A8"><span class="nav-number">1.3.2.</span> <span class="nav-text">2、ParNew 收集器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81Parallel-Scavenge-%E6%94%B6%E9%9B%86%E5%99%A8"><span class="nav-number">1.3.3.</span> <span class="nav-text">3、Parallel Scavenge 收集器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4%E3%80%81Serial-Old-%E6%94%B6%E9%9B%86%E5%99%A8"><span class="nav-number">1.3.4.</span> <span class="nav-text">4、Serial Old 收集器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5%E3%80%81Parallel-Old-%E6%94%B6%E9%9B%86%E5%99%A8"><span class="nav-number">1.3.5.</span> <span class="nav-text">5、Parallel Old 收集器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6%E3%80%81CMS-%E6%94%B6%E9%9B%86%E5%99%A8"><span class="nav-number">1.3.6.</span> <span class="nav-text">6、CMS 收集器</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#7%E3%80%81G1-%E6%94%B6%E9%9B%86%E5%99%A8%EF%BC%88-XX-UseG1GC%EF%BC%89"><span class="nav-number">1.3.7.</span> <span class="nav-text">7、G1 收集器（-XX:+UseG1GC）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%BB%8E-JDK-8-%E5%88%B0-JDK-27%EF%BC%9A%E6%BC%94%E8%BF%9B%E4%B8%8E%E7%8E%B0%E7%8A%B6"><span class="nav-number">1.4.</span> <span class="nav-text">四、从 JDK 8 到 JDK 27：演进与现状</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%85%B3%E9%94%AE%E7%89%88%E6%9C%AC%E5%8F%98%E5%8C%96%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.4.1.</span> <span class="nav-text">关键版本变化（截至 2026-11）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%8E%B0%E4%BB%A3%E4%BD%8E%E5%BB%B6%E8%BF%9F%E6%94%B6%E9%9B%86%E5%99%A8%EF%BC%9AZGC-%E4%B8%8E-Shenandoah"><span class="nav-number">1.4.2.</span> <span class="nav-text">现代低延迟收集器：ZGC 与 Shenandoah</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%80%89%E5%9E%8B%E9%80%9F%E6%9F%A5"><span class="nav-number">1.4.3.</span> <span class="nav-text">选型速查</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E8%B0%83%E5%8F%82%E8%B8%A9%E5%9D%91%E4%B8%8E%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA"><span class="nav-number">1.5.</span> <span class="nav-text">五、调参踩坑与常见误区</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/10/11/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%83%E7%A7%8D%E5%9E%83%E5%9C%BE%E6%94%B6%E9%9B%86%E5%99%A8/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版） | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-10-11 16:18:05" itemprop="dateCreated datePublished" datetime="2019-10-11T16:18:05+08:00">2019-10-11</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/JVM/" itemprop="url" rel="index"><span itemprop="name">JVM</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="JVM-十款-GC-全景：Serial-→-ZGC，20-年取舍逻辑一次讲透（JDK-25-版）"><a href="#JVM-十款-GC-全景：Serial-→-ZGC，20-年取舍逻辑一次讲透（JDK-25-版）" class="headerlink" title="JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）"></a>JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）</h1><p>[toc]</p>
+<blockquote>
+<p>你在 JDK 17 的启动脚本里写了 <code>-XX:+UseConcMarkSweepGC</code>，JVM 直接拒绝启动——不是配置写错了，是 CMS 在 JDK 14 就被移除了。从 JDK 8 的七款经典收集器，到今天的 ZGC &#x2F; Shenandoah，20 年演进主线其实只有一条：在<strong>吞吐、停顿、CPU 开销</strong>之间反复权衡。本文一次讲清十款收集器的取舍、版本现状与选型，读到最后你能自己回答”我的服务该用哪个”。</p>
+</blockquote>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>一句话先给结论</strong>：默认 G1；吞吐优先用 Parallel；大堆低延迟上 ZGC &#x2F; Shenandoah；CMS 已是历史，别再写进新配置。</p>
+</blockquote>
+<h2 id="一、垃圾收集器总览"><a href="#一、垃圾收集器总览" class="headerlink" title="一、垃圾收集器总览"></a>一、垃圾收集器总览</h2><p>十款收集器按”管理哪一代”可分为三类：</p>
+<ul>
+<li><strong>新生代收集器</strong>：Serial、ParNew、Parallel Scavenge</li>
+<li><strong>老年代收集器</strong>：Serial Old、Parallel Old、CMS</li>
+<li><strong>整堆收集器</strong>：G1、ZGC、Shenandoah、Epsilon</li>
+</ul>
+<p>所谓”XX + YY”的经典搭配，正是<strong>每款只管一代</strong>的体现——它们必须组合起来才能覆盖整个堆：Serial + Serial Old、ParNew + CMS、Parallel Scavenge + Parallel Old；而 G1、ZGC 等整堆收集器则独立管理整个堆，无需搭配。</p>
+<pre><code class="highlight mermaid">flowchart TB
+    subgraph YOUNG[&quot;新生代&quot;]
+        S[&quot;Serial&quot;]
+        PN[&quot;ParNew&quot;]
+        PS[&quot;Parallel Scavenge&quot;]
+    end
+    subgraph OLD[&quot;老年代&quot;]
+        SO[&quot;Serial Old&quot;]
+        PO[&quot;Parallel Old&quot;]
+        CMS[&quot;CMS&quot;]
+    end
+    subgraph WHOLE[&quot;整堆&quot;]
+        G1[&quot;G1&quot;]
+        ZGC[&quot;ZGC&quot;]
+        SH[&quot;Shenandoah&quot;]
+        EP[&quot;Epsilon&quot;]
+    end
+    S ---|经典搭配| SO
+    PN ---|经典搭配| CMS
+    PS ---|经典搭配| PO</code></pre>
+
+<h2 id="二、并行与并发：两个高频混淆的概念"><a href="#二、并行与并发：两个高频混淆的概念" class="headerlink" title="二、并行与并发：两个高频混淆的概念"></a>二、并行与并发：两个高频混淆的概念</h2><p>在逐一认识收集器之前，先分清两个概念，否则后面理解 CMS、G1 会很吃力：</p>
+<ul>
+<li><strong>并行（Parallel）</strong>：多条垃圾收集线程并行工作，但此时用户线程仍处于等待状态。代表：ParNew、Parallel Scavenge、Parallel Old。</li>
+<li><strong>并发（Concurrent）</strong>：用户线程与垃圾收集线程同时执行（不一定并行，可能交替执行），用户程序继续运行，GC 线程运行在另一颗 CPU 上。代表：CMS、G1（G1 也有并行阶段）。</li>
+</ul>
+<blockquote>
+<p>注意：<strong>并发 ≠ 零停顿</strong>。即使是 CMS、G1、ZGC，仍有短暂的 STW 阶段（初始标记、最终标记、转移根集等），只是把最耗时的部分搬到了并发阶段。</p>
+</blockquote>
+<h2 id="三、经典七种收集器详解（JDK-8-格局）"><a href="#三、经典七种收集器详解（JDK-8-格局）" class="headerlink" title="三、经典七种收集器详解（JDK 8 格局）"></a>三、经典七种收集器详解（JDK 8 格局）</h2><h3 id="1、Serial-收集器"><a href="#1、Serial-收集器" class="headerlink" title="1、Serial 收集器"></a>1、Serial 收集器</h3><p>Serial（串行）收集器是最基本、历史最悠久的收集器。它是单线程收集器——“单线程”不仅意味着只用一条 GC 线程，更重要的是收集时必须<strong>暂停其他所有工作线程</strong>（Stop The World），直到结束。</p>
+<p><strong>新生代收集器，采用复制算法；需搭配老年代收集器使用</strong>（Serial Old 为标记-整理，CMS 为标记-清除）。单核 &#x2F; 小内存场景下它反而简单高效，至今仍是客户端模式与微容器的备选。</p>
+<h3 id="2、ParNew-收集器"><a href="#2、ParNew-收集器" class="headerlink" title="2、ParNew 收集器"></a>2、ParNew 收集器</h3><p>ParNew 是 Serial 的多线程版本，除了用多线程收集外，其余行为（控制参数、收集算法、回收策略）与 Serial 完全一样。</p>
+<p><strong>新生代收集器，采用复制算法；经典搭配 CMS</strong>（标记-清除）负责老年代。</p>
+<h3 id="3、Parallel-Scavenge-收集器"><a href="#3、Parallel-Scavenge-收集器" class="headerlink" title="3、Parallel Scavenge 收集器"></a>3、Parallel Scavenge 收集器</h3><p>Parallel Scavenge 是一款新生代收集器，特别之处在于<strong>关注吞吐量</strong>——CPU 中用于运行用户代码的时间占总消耗时间的比值。高吞吐量意味着能更快完成批处理任务。</p>
+<p><strong>新生代收集器，采用复制算法；搭配 Parallel Old</strong>（标记-整理）构成 JDK 8 的默认组合。</p>
+<blockquote>
+<p>需要注意：早期资料常称它是”Server 模式（内存大于 2G、2 个 CPU）下的默认收集器”，这是 JDK 8 时代的历史描述——JDK 8 默认组合确为 Parallel Scavenge + Parallel Old；自 JDK 6 起 HotSpot 已淡化 client&#x2F;server 模式区分，JDK 9 起默认更变为 G1，旧说法不再适用。</p>
+</blockquote>
+<h3 id="4、Serial-Old-收集器"><a href="#4、Serial-Old-收集器" class="headerlink" title="4、Serial Old 收集器"></a>4、Serial Old 收集器</h3><p>Serial 的老年代版本，单线程，采用<strong>标记-整理</strong>算法。两大用途：一是 JDK 6 之前与 Parallel Scavenge 搭配；二是作为 CMS 的后备方案（CMS 出现 Concurrent Mode Failure 时启用）。</p>
+<h3 id="5、Parallel-Old-收集器"><a href="#5、Parallel-Old-收集器" class="headerlink" title="5、Parallel Old 收集器"></a>5、Parallel Old 收集器</h3><p>Parallel Scavenge 的老年代版本，多线程 + <strong>标记-整理</strong>。注重吞吐量及 CPU 资源的场合，可优先考虑 Parallel Scavenge + Parallel Old 组合。</p>
+<h3 id="6、CMS-收集器"><a href="#6、CMS-收集器" class="headerlink" title="6、CMS 收集器"></a>6、CMS 收集器</h3><p>CMS（Concurrent Mark Sweep）以<strong>获取最短回收停顿时间为目标</strong>，是 HotSpot 第一款真正意义上的并发收集器。基于<strong>标记-清除</strong>算法，运作分四步：</p>
+<ul>
+<li><strong>初始标记（STW）</strong>：暂停其他线程，记录直接与 GC Roots 相连的对象，很快。</li>
+<li><strong>并发标记</strong>：GC 与用户线程并发，从 GC Roots 做可达性分析。此阶段引用会变动，CMS 用<strong>三色标记 + 增量更新（Incremental Update）</strong>记录——<strong>它盯的是并发期间”新增”的引用</strong>。</li>
+<li><strong>重新标记（STW）</strong>：修正并发期间变动的部分，停顿比初始标记稍长，但远短于并发标记。</li>
+<li><strong>并发清除</strong>：用户线程与 GC 线程并发清扫未标记区域。</li>
+</ul>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant U as 用户线程
+    participant G as GC 线程
+    Note over U,G: 初始标记（STW，极短）
+    U-&gt;&gt;G: 暂停
+    G-&gt;&gt;G: 记录 GC Roots 直接关联对象
+    Note over U,G: 并发标记（可同时执行）
+    U-&gt;&gt;U: 继续运行，引用变动
+    G-&gt;&gt;G: 三色标记 + 增量更新（盯新增）
+    Note over U,G: 重新标记（STW，较短）
+    U-&gt;&gt;G: 暂停
+    G-&gt;&gt;G: 修正并发期间变动
+    Note over U,G: 并发清除（可同时执行）
+    U-&gt;&gt;U: 继续运行
+    G-&gt;&gt;G: 清扫未标记区域</code></pre>
+
+<p>优点：<strong>并发收集、低停顿</strong>。三个缺点：对 CPU 资源敏感（与服务抢资源）；无法处理<strong>浮动垃圾</strong>（并发清理期间新产生的垃圾，只能等下次 GC）；标记-清除产生空间碎片（可用 <code>-XX:+UseCMSCompactAtFullCollection</code> 缓解，<strong>仅 JDK 8 及更早适用；JDK 9 起废弃、JDK 14 随 CMS 一并移除，高版本请勿照抄</strong>）。</p>
+<blockquote>
+<p><strong>重要</strong>：CMS 已在 <strong>JDK 9 被标记废弃（JEP 291）、JDK 14 被正式移除（JEP 363）</strong>。它已是历史概念，生产环境不应再选它——这正是本文开头”JVM 拒绝启动”的原因。</p>
+</blockquote>
+<h3 id="7、G1-收集器（-XX-UseG1GC）"><a href="#7、G1-收集器（-XX-UseG1GC）" class="headerlink" title="7、G1 收集器（-XX:+UseG1GC）"></a>7、G1 收集器（<code>-XX:+UseG1GC</code>）</h3><p>G1（Garbage-First）面向服务器，针对多核 + 大容量内存机器，能以极高概率满足停顿时间要求，同时兼顾吞吐。</p>
+<p>G1 把堆划分为多个大小相等的独立区域（<strong>Region</strong>），虽保留新生代 &#x2F; 老年代概念，但不再物理隔离——它们都是（可不连续的）Region 集合。<strong>Humongous 区</strong>专门存放大小超过 Region 一半的大对象（典型如大数组，往往长期存活、复制代价高），直接分配可避免因找不到连续空间提前触发 GC。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant U as 用户线程
+    participant G as GC 线程
+    Note over U,G: 初始标记（STW，很短）
+    U-&gt;&gt;G: 暂停
+    G-&gt;&gt;G: 标记 GC Roots 直接关联
+    Note over U,G: 并发标记（可达性分析）
+    U-&gt;&gt;U: 继续运行
+    G-&gt;&gt;G: 全堆存活对象分析
+    Note over U,G: 最终标记（STW，修正）
+    U-&gt;&gt;G: 暂停
+    G-&gt;&gt;G: SATB（盯删除）修正变动
+    Note over U,G: 筛选回收（STW）
+    U-&gt;&gt;G: 暂停
+    G-&gt;&gt;G: 按回收价值/成本排序，按停顿目标制定计划</code></pre>
+
+<blockquote>
+<p><strong>CMS 与 G1 的关键差异</strong>：两者都用三色标记处理并发漏标，但思路相反——CMS 的<strong>增量更新盯”新增”的引用</strong>（写屏障记录新引用），G1 的 <strong>SATB（Snapshot-At-The-Beginning）盯”删除”的引用</strong>（快照式记录被删的旧引用）。一句话记忆：<strong>一个盯新增、一个盯删除</strong>。</p>
+</blockquote>
+<h2 id="四、从-JDK-8-到-JDK-27：演进与现状"><a href="#四、从-JDK-8-到-JDK-27：演进与现状" class="headerlink" title="四、从 JDK 8 到 JDK 27：演进与现状"></a>四、从 JDK 8 到 JDK 27：演进与现状</h2><p>前面七款是 JDK 8 时代的经典格局。<strong>如果你在用 JDK 17、21 甚至 25，情况已大不相同。</strong> 下面这条时间线把演进脉络一次理清：</p>
+<pre><code class="highlight mermaid">timeline
+    title HotSpot 垃圾收集器演进（截至 2026-11）
+    section 经典格局
+        JDK 8 : Parallel GC 默认 : CMS 可选
+    section 更替
+        JDK 9 : G1 成为 server-class 默认 (JEP 248)
+        JDK 11 : ZGC / Epsilon 引入 (JEP 333/318)
+        JDK 12 : Shenandoah 引入 (JEP 189)
+        JDK 14 : CMS 移除 (JEP 363)
+        JDK 15 : ZGC / Shenandoah 转正 (JEP 377/379)
+    section 分代化
+        JDK 21 : 分代 ZGC 引入，实验性需 -XX:+ZGenerational (JEP 439)
+        JDK 23 : 分代 ZGC 成为默认 (JEP 474)
+        JDK 24 : 移除非分代 ZGC (JEP 490)
+        JDK 25 : 分代 Shenandoah 转产品特性，默认仍单代 (JEP 521)
+    section 最新
+        JDK 26 : G1 减少同步开销 (JEP 522)
+        JDK 27 : G1 全环境默认 (JEP 523) : 紧凑对象头默认 (JEP 534)</code></pre>
+
+<h3 id="关键版本变化（截至-2026-11）"><a href="#关键版本变化（截至-2026-11）" class="headerlink" title="关键版本变化（截至 2026-11）"></a>关键版本变化（截至 2026-11）</h3><table>
+<thead>
+<tr>
+<th>版本</th>
+<th>关键变化</th>
+<th>依据</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>JDK 8</td>
+<td>默认 Parallel GC（Parallel Scavenge + Parallel Old）；CMS 可选</td>
+<td>—</td>
+</tr>
+<tr>
+<td>JDK 9</td>
+<td><strong>G1 成为 server-class 默认</strong>（≥2 CPU 且 ≥1792MB；小内存&#x2F;单核仍用 Serial）</td>
+<td>JEP 248</td>
+</tr>
+<tr>
+<td>JDK 11</td>
+<td>ZGC 引入（实验性）、Epsilon GC 引入</td>
+<td>JEP 333 &#x2F; JEP 318</td>
+</tr>
+<tr>
+<td>JDK 12</td>
+<td>Shenandoah 引入（实验性）</td>
+<td>JEP 189</td>
+</tr>
+<tr>
+<td>JDK 14</td>
+<td><strong>CMS 被移除</strong></td>
+<td>JEP 363</td>
+</tr>
+<tr>
+<td>JDK 15</td>
+<td>ZGC、Shenandoah 转为生产可用</td>
+<td>JEP 377 &#x2F; JEP 379</td>
+</tr>
+<tr>
+<td>JDK 21</td>
+<td>分代 ZGC 引入（**实验性，需 <code>-XX:+ZGenerational</code>**）</td>
+<td>JEP 439</td>
+</tr>
+<tr>
+<td>JDK 23</td>
+<td>分代 ZGC 成为 ZGC 默认模式（<code>-XX:+UseZGC</code> 即得分代）</td>
+<td>JEP 474</td>
+</tr>
+<tr>
+<td>JDK 24</td>
+<td>移除非分代 ZGC，<code>-XX:+ZGenerational</code> 废弃</td>
+<td>JEP 490</td>
+</tr>
+<tr>
+<td>JDK 25</td>
+<td>分代 Shenandoah 转为产品特性（<strong>默认仍单代</strong>，需显式指定 mode）</td>
+<td>JEP 521</td>
+</tr>
+<tr>
+<td>JDK 26</td>
+<td>G1 减少同步开销</td>
+<td>JEP 522</td>
+</tr>
+<tr>
+<td>JDK 27</td>
+<td><strong>G1 成为全环境默认</strong>（不再区分 server-class）；紧凑对象头默认</td>
+<td>JEP 523 &#x2F; JEP 534</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p><strong>版本事实校正</strong>：常见的两个误解——① “JDK 25 服务器环境统一默认 G1”：JDK 25 的默认仍是”server-class 用 G1、否则 Serial”，<strong>全环境默认 G1 是 JDK 27（JEP 523）</strong> 的事；② “JDK 21 的 <code>-XX:+UseZGC</code> 已是分代”：JDK 21 分代 ZGC 是实验性、需显式加 <code>-XX:+ZGenerational</code>，<strong>分代成为默认是 JDK 23</strong>。</p>
+</blockquote>
+<h3 id="现代低延迟收集器：ZGC-与-Shenandoah"><a href="#现代低延迟收集器：ZGC-与-Shenandoah" class="headerlink" title="现代低延迟收集器：ZGC 与 Shenandoah"></a>现代低延迟收集器：ZGC 与 Shenandoah</h3><p>与前面按代划分的收集器不同，<strong>ZGC 和 Shenandoah 都是整堆（全堆）并发收集器</strong>——分代只是一种可选模式，不改变它们管理整个堆的本质。</p>
+<ul>
+<li><strong>ZGC</strong>：目标是把停顿控制在<strong>毫秒级</strong>，且停顿不随堆增大而增长。关键技术是<strong>并发标记 + 并发转移（relocation）</strong>，通过染色指针（Colored Pointers）和读屏障（Load Barriers）把重活搬出 STW。代价是读屏障开销与需要足够的堆 headroom 跑赢分配速率。<strong>参数演进坑</strong>：JDK 21 用 <code>-XX:+UseZGC -XX:+ZGenerational</code> 才是分代；JDK 23 起 <code>-XX:+UseZGC</code> 即分代；JDK 25 上 <code>-XX:+ZGenerational</code> 已废弃忽略。适合<strong>大堆、低延迟</strong>服务。</li>
+<li><strong>Shenandoah</strong>：Red Hat 主导的低延迟收集器，通过<strong>并发整理</strong>缩短停顿。JDK 25 中分代模式转为产品特性（<code>-XX:+UseShenandoahGC -XX:ShenandoahGCMode=generational</code>），但**默认仍是单代 <code>satb</code>**；让分代成为默认是 JEP 535 的目标（截至 2026-11 尚未交付，待核实）。并非所有 JDK 发行版都内置。</li>
+<li><strong>Epsilon GC</strong>（<code>-XX:+UnlockExperimentalVMOptions -XX:+UseEpsilonGC</code>）：一款<strong>不回收对象</strong>的实验性收集器，适合性能测试、短生命周期任务，不宜作常规选择。</li>
+</ul>
+<h3 id="选型速查"><a href="#选型速查" class="headerlink" title="选型速查"></a>选型速查</h3><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>推荐收集器</th>
+<th>开启参数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>通用服务 &#x2F; 默认</td>
+<td>G1</td>
+<td>JDK 9+ server-class 默认；JDK 27+ 全环境默认；显式 <code>-XX:+UseG1GC</code></td>
+</tr>
+<tr>
+<td>吞吐优先（批处理）</td>
+<td>Parallel GC</td>
+<td><code>-XX:+UseParallelGC</code></td>
+</tr>
+<tr>
+<td>大堆、低延迟</td>
+<td>ZGC</td>
+<td><code>-XX:+UseZGC</code>（JDK 23+ 即分代）</td>
+</tr>
+<tr>
+<td>低延迟（支持的发行版）</td>
+<td>Shenandoah</td>
+<td><code>-XX:+UseShenandoahGC</code></td>
+</tr>
+<tr>
+<td>单核 &#x2F; 小内存 &#x2F; 调试</td>
+<td>Serial</td>
+<td><code>-XX:+UseSerialGC</code></td>
+</tr>
+<tr>
+<td>内存充足、无需回收的实验</td>
+<td>Epsilon</td>
+<td><code>-XX:+UseEpsilonGC</code>（实验性）</td>
+</tr>
+</tbody></table>
+<h2 id="五、调参踩坑与常见误区"><a href="#五、调参踩坑与常见误区" class="headerlink" title="五、调参踩坑与常见误区"></a>五、调参踩坑与常见误区</h2><p><strong>调参踩坑</strong>：</p>
+<ul>
+<li><code>-XX:MaxGCPauseMillis</code> 是<strong>目标不是保证</strong>。调得过低会让 G1 缩小 young、抬高 GC 频率与晋升压力，反而更差。</li>
+<li>ZGC &#x2F; Shenandoah 需要足够 headroom，否则会出现 allocation stall（分配跟不上回收）。</li>
+<li>容器环境 JDK 10+ 能自动感知 cgroup limits，别再套用老的”堆 &#x3D; 物理内存百分比”经验。</li>
+<li>避免线上手动 <code>System.gc()</code>（除非明确的维护窗口）。</li>
+<li>G1 的 Humongous 对象与 <code>G1HeapRegionSize</code> 设置相关，大对象多的服务要关注。</li>
+</ul>
+<p><strong>常见误区</strong>：</p>
+<ul>
+<li>**”并发 &#x3D; 无停顿”**：错。并发收集器仍有短 STW，只是把重活搬走了。</li>
+<li>**”新收集器一定更快”**：错。批处理场景 Parallel 的吞吐可能更高。</li>
+<li>**”ZGC 适合小堆”**：错。小堆收益有限，读屏障开销占比反而高。</li>
+<li>**”分代已过时”**：恰恰相反，JDK 21→28 的主线正是在给 ZGC &#x2F; Shenandoah <strong>补分代</strong>。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>误区一：”Serial &#x2F; ParNew &#x2F; Parallel Scavenge 同时管新生代和老年代”<strong>。错。它们都是</strong>新生代</strong>收集器，用复制算法；老年代由 Serial Old &#x2F; Parallel Old（标记-整理）或 CMS（标记-清除）负责，必须搭配使用。</li>
+<li><strong>误区二：”ZGC &#x2F; Shenandoah 是新生代收集器”<strong>。错。它们是</strong>整堆</strong>并发收集器，分代只是可选模式。</li>
+<li><strong>误区三：”JDK 9 起 G1 在所有机器都是默认”<strong>。错。JDK 9~26 只在 server-class（≥2 CPU 且 ≥1792MB）默认，小容器&#x2F;低配仍是 Serial；</strong>全环境默认是 JDK 27（JEP 523）</strong>。</li>
+<li>**误区四：”CMS 只是被弃用，配置还能跑”**。错。JDK 9 废弃、JDK 14 移除，JDK 17+ 上 <code>-XX:+UseConcMarkSweepGC</code> 直接拒绝启动。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>十款收集器按管理范围分三类：新生代（Serial &#x2F; ParNew &#x2F; Parallel Scavenge）、老年代（Serial Old &#x2F; Parallel Old &#x2F; CMS）、整堆（G1 &#x2F; ZGC &#x2F; Shenandoah &#x2F; Epsilon）；”XX+YY”搭配正说明经典收集器各管一代。</li>
+<li>演进主线是在吞吐、停顿、CPU 开销间权衡：JDK 8 默认 Parallel → JDK 9（server-class）默认 G1 → CMS 于 JDK 14 移除 → JDK 27（JEP 523）G1 全环境默认。</li>
+<li>CMS 用增量更新”盯新增”、G1 用 SATB”盯删除”，是并发标记漏标处理的两种相反思路；并发收集器仍有短 STW。</li>
+<li>分代 ZGC 在 JDK 21 实验性引入（需 <code>-XX:+ZGenerational</code>）、JDK 23 成为默认、JDK 24 移除非分代；分代 Shenandoah 在 JDK 25 转产品特性但默认仍单代——版本事实以 JEP 为准，截至 2026-11。</li>
+<li>选型口诀：默认 G1、吞吐用 Parallel、大堆低延迟上 ZGC&#x2F;Shenandoah、CMS 已入历史；调参时记住”暂停目标是期望而非保证”，并给低延迟 GC 留足 headroom。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/GC/" rel="tag"># GC</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/10/11/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E5%9B%9B%E7%A7%8D%E5%9E%83%E5%9C%BE%E6%94%B6%E9%9B%86%E7%AE%97%E6%B3%95/" rel="prev" title="JVM 四种 GC 算法：每一步都在补前一步的坑（附 JDK 8→27 演进图）">
+                  <i class="fa fa-angle-left"></i> JVM 四种 GC 算法：每一步都在补前一步的坑（附 JDK 8→27 演进图）
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/10/15/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%A4%E7%A7%8D%E5%9E%83%E5%9C%BE%E5%9B%9E%E6%94%B6%E7%AE%97%E6%B3%95/" rel="next" title="两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析">
+                  两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界16 个线程各调用 1000 次，DCL（双重检查锁，double-checked locking）、静态内部类、枚举三种写法去重后都只剩 1 个实例。可我把 DCL 的 volatile 去掉，构造 40 万轮「3 个线程同时首次创建」去抓半初始化对象，一次都没抓到——这台机器是 x86（os.arc">
+<meta property="og:type" content="article">
+<meta property="og:title" content="40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E5%8D%95%E4%BE%8B%E7%BA%BF%E7%A8%8B%E5%AE%89%E5%85%A8DCL%E4%B8%8Evolatile/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界16 个线程各调用 1000 次，DCL（双重检查锁，double-checked locking）、静态内部类、枚举三种写法去重后都只剩 1 个实例。可我把 DCL 的 volatile 去掉，构造 40 万轮「3 个线程同时首次创建」去抓半初始化对象，一次都没抓到——这台机器是 x86（os.arc">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="并发">
+<meta property="article:tag" content="单例模式">
+<meta property="article:tag" content="面试">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E5%8D%95%E4%BE%8B%E7%BA%BF%E7%A8%8B%E5%AE%89%E5%85%A8DCL%E4%B8%8Evolatile/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E5%8D%95%E4%BE%8B%E7%BA%BF%E7%A8%8B%E5%AE%89%E5%85%A8DCL%E4%B8%8Evolatile/","path":"2026/12/14/面试题-单例线程安全DCL与volatile/","title":"40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#40-%E4%B8%87%E8%BD%AE%E6%B2%A1%E6%8A%93%E5%88%B0%E5%8D%8A%E5%88%9D%E5%A7%8B%E5%8C%96%E5%AF%B9%E8%B1%A1%EF%BC%8CDCL-%E5%8D%B4%E4%BB%8D%E5%BF%85%E9%A1%BB%E5%8A%A0-volatile%EF%BC%9A%E4%B8%89%E7%A7%8D%E7%BA%BF%E7%A8%8B%E5%AE%89%E5%85%A8%E5%8D%95%E4%BE%8B%E7%9A%84%E5%AE%9E%E6%B5%8B%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.</span> <span class="nav-text">40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%A2%98%E7%9B%AE"><span class="nav-number">1.1.</span> <span class="nav-text">题目</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E7%A7%8D%E5%86%99%E6%B3%95%E4%B8%8E%E5%90%84%E8%87%AA%E7%9A%84%E8%AE%BE%E8%AE%A1%E6%84%8F%E5%9B%BE"><span class="nav-number">1.2.</span> <span class="nav-text">三种写法与各自的设计意图</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%99%E6%B3%95%E4%B8%80%EF%BC%9A%E5%8F%8C%E9%87%8D%E6%A3%80%E6%9F%A5%E9%94%81%EF%BC%88%E9%9C%80%E8%A6%81-volatile%EF%BC%89"><span class="nav-number">1.2.1.</span> <span class="nav-text">写法一：双重检查锁（需要 volatile）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%99%E6%B3%95%E4%BA%8C%EF%BC%9A%E9%9D%99%E6%80%81%E5%86%85%E9%83%A8%E7%B1%BB%EF%BC%88%E4%B8%8D%E9%9C%80%E8%A6%81-volatile%EF%BC%89"><span class="nav-number">1.2.2.</span> <span class="nav-text">写法二：静态内部类（不需要 volatile）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%99%E6%B3%95%E4%B8%89%EF%BC%9A%E6%9E%9A%E4%B8%BE%E5%8D%95%E4%BE%8B"><span class="nav-number">1.2.3.</span> <span class="nav-text">写法三：枚举单例</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%AA%8C%E8%AF%81%EF%BC%9A16-%E7%BA%BF%E7%A8%8B-%C3%97-1000-%E6%AC%A1%EF%BC%8C%E4%B8%89%E7%A7%8D%E5%86%99%E6%B3%95%E9%83%BD%E5%8F%AA%E6%9C%89-1-%E4%B8%AA%E5%AE%9E%E4%BE%8B"><span class="nav-number">1.3.</span> <span class="nav-text">验证：16 线程 × 1000 次，三种写法都只有 1 个实例</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#DCL-%E4%B8%BA%E4%BB%80%E4%B9%88%E5%BF%85%E9%A1%BB-volatile%EF%BC%9A%E4%B8%89%E6%AD%A5%E5%88%9B%E5%BB%BA%E4%B8%8E%E5%8F%8C%E5%B1%82%E6%A3%80%E6%9F%A5"><span class="nav-number">1.4.</span> <span class="nav-text">DCL 为什么必须 volatile：三步创建与双层检查</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#40-%E4%B8%87%E8%BD%AE%E5%AF%B9%E7%85%A7%E5%AE%9E%E9%AA%8C%E4%B8%8E%E8%AF%9A%E5%AE%9E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.5.</span> <span class="nav-text">40 万轮对照实验与诚实边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%9D%99%E6%80%81%E5%86%85%E9%83%A8%E7%B1%BB%E4%B8%8E%E6%9E%9A%E4%B8%BE%E5%87%AD%E4%BB%80%E4%B9%88%E5%AE%89%E5%85%A8"><span class="nav-number">1.6.</span> <span class="nav-text">静态内部类与枚举凭什么安全</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#Spring-%E5%8D%95%E4%BE%8B-Bean-%E5%92%8C-GOF-%E5%8D%95%E4%BE%8B%E4%B8%8D%E6%98%AF%E4%B8%80%E5%9B%9E%E4%BA%8B"><span class="nav-number">1.7.</span> <span class="nav-text">Spring 单例 Bean 和 GOF 单例不是一回事</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E5%8D%95%E4%BE%8B%E7%BA%BF%E7%A8%8B%E5%AE%89%E5%85%A8DCL%E4%B8%8Evolatile/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-14 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-14T00:00:00+08:00">2026-12-14</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E5%90%8E%E7%AB%AF%E9%9D%A2%E8%AF%95/" itemprop="url" rel="index"><span itemprop="name">后端面试</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="40-万轮没抓到半初始化对象，DCL-却仍必须加-volatile：三种线程安全单例的实测与边界"><a href="#40-万轮没抓到半初始化对象，DCL-却仍必须加-volatile：三种线程安全单例的实测与边界" class="headerlink" title="40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界"></a>40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界</h1><p>16 个线程各调用 1000 次，DCL（双重检查锁，double-checked locking）、静态内部类、枚举三种写法去重后都只剩 1 个实例。可我把 DCL 的 volatile 去掉，构造 40 万轮「3 个线程同时首次创建」去抓半初始化对象，一次都没抓到——这台机器是 x86（<code>os.arch=amd64</code>）。我没复现，但面试给的答案仍然是要加 volatile：前一句是我这台机器上的实测，后一句是 Java 内存模型允许的发生，两者不冲突。面试官追问的，正是这条边界。</p>
+<span id="more"></span>
+
+<h2 id="题目"><a href="#题目" class="headerlink" title="题目"></a>题目</h2><p>线程安全的懒加载单例怎么写？为什么双重检查锁里的实例字段必须加 volatile？静态内部类和枚举为什么不用自己同步？</p>
+<p>这三个追问几乎连着来。我在 findJ 的 12、38 号素材里把三种写法都编译跑过，先把能拿数字说话的部分摆出来，再讲清楚那个「没复现但还是要防」的原理。</p>
+<h2 id="三种写法与各自的设计意图"><a href="#三种写法与各自的设计意图" class="headerlink" title="三种写法与各自的设计意图"></a>三种写法与各自的设计意图</h2><h3 id="写法一：双重检查锁（需要-volatile）"><a href="#写法一：双重检查锁（需要-volatile）" class="headerlink" title="写法一：双重检查锁（需要 volatile）"></a>写法一：双重检查锁（需要 volatile）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">Singleton</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">volatile</span> Singleton instance;   <span class="comment">// volatile：禁止 2/3 步重排 + 保证可见性</span></span><br><span class="line"></span><br><span class="line">    <span class="type">private</span> <span class="title function_">Singleton</span><span class="params">()</span> &#123;&#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">Singleton</span> <span class="title function_">getInstance</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="type">Singleton</span> <span class="variable">local</span> <span class="operator">=</span> instance;               <span class="comment">// 读 volatile 只做一次，后面都用局部副本</span></span><br><span class="line">        <span class="keyword">if</span> (local == <span class="literal">null</span>) &#123;                      <span class="comment">// 第一次检查（锁外）：避免每次调用都加锁</span></span><br><span class="line">            <span class="keyword">synchronized</span> (Singleton.class) &#123;</span><br><span class="line">                local = instance;</span><br><span class="line">                <span class="keyword">if</span> (local == <span class="literal">null</span>) &#123;              <span class="comment">// 第二次检查（锁内）：防止多个线程依次进锁重复创建</span></span><br><span class="line">                    instance = local = <span class="keyword">new</span> <span class="title class_">Singleton</span>();</span><br><span class="line">                &#125;</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> local;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>用局部变量 <code>local</code> 接住唯一的那次 volatile 读，后续判断和返回都读它，减少 volatile 读的次数。两层检查各有分工：外层那次不加锁，命中时直接返回，把加锁成本压到只发生在初始化阶段；内层那次在锁内，专门挡住「多个线程都通过外层检查、排队进锁」时重复创建。</p>
+<h3 id="写法二：静态内部类（不需要-volatile）"><a href="#写法二：静态内部类（不需要-volatile）" class="headerlink" title="写法二：静态内部类（不需要 volatile）"></a>写法二：静态内部类（不需要 volatile）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">Holder</span> &#123;</span><br><span class="line">    <span class="type">private</span> <span class="title function_">Holder</span><span class="params">()</span> &#123;&#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">class</span> <span class="title class_">Lazy</span> &#123;                   <span class="comment">// 内部类第一次被使用时才加载初始化</span></span><br><span class="line">        <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">Holder</span> <span class="variable">INSTANCE</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Holder</span>();</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">Holder</span> <span class="title function_">getInstance</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> Lazy.INSTANCE;                     <span class="comment">// 类初始化由 JVM 保证线程安全，不用自己同步</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>意图是把「唯一实例」交给 JVM 的类初始化机制：<code>Lazy</code> 不在 <code>Holder</code> 加载时初始化，只在第一次访问 <code>Lazy.INSTANCE</code> 时触发，因此既是懒加载，又不用写锁。</p>
+<h3 id="写法三：枚举单例"><a href="#写法三：枚举单例" class="headerlink" title="写法三：枚举单例"></a>写法三：枚举单例</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">enum</span> <span class="title class_">EnumSingleton</span> &#123;</span><br><span class="line">    INSTANCE                                      <span class="comment">// JVM 保证唯一实例，写法最短</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>一行就是全部——枚举由 JVM 保证实例唯一，还能天然防反射和反序列化破坏（这部分不在本文展开，见后面互链）。代价是枚举不能继承其他类。</p>
+<p>饿汉式（字段上直接 <code>new</code>）也线程安全、不需要 volatile，但它不是按需创建：类一初始化实例就建好了，访问类里任何静态成员都会触发。题目要「懒加载」时，它不能当答案，只能作为不懒加载的替代方案提一句。</p>
+<h2 id="验证：16-线程-×-1000-次，三种写法都只有-1-个实例"><a href="#验证：16-线程-×-1000-次，三种写法都只有-1-个实例" class="headerlink" title="验证：16 线程 × 1000 次，三种写法都只有 1 个实例"></a>验证：16 线程 × 1000 次，三种写法都只有 1 个实例</h2><p>【原始实测】三种写法各跑 16 个线程、每线程调用 1000 次，把拿到的实例去重计数：</p>
+<table>
+<thead>
+<tr>
+<th>写法</th>
+<th>线程数 × 每人调用</th>
+<th>不同实例数【原始实测】</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>DCL（带 volatile）</td>
+<td>16 × 1000</td>
+<td>1</td>
+</tr>
+<tr>
+<td>静态内部类</td>
+<td>16 × 1000</td>
+<td>1</td>
+</tr>
+<tr>
+<td>枚举</td>
+<td>16 × 1000</td>
+<td>1</td>
+</tr>
+</tbody></table>
+<p>三种写法的唯一性在这次压力下都成立。但要说清证据等级：这是本机一次小规模实验，只能说明「在这组参数下没出现多实例」，不外推生产 SLA，也没覆盖类加载器、反射、反序列化这些破坏途径。</p>
+<h2 id="DCL-为什么必须-volatile：三步创建与双层检查"><a href="#DCL-为什么必须-volatile：三步创建与双层检查" class="headerlink" title="DCL 为什么必须 volatile：三步创建与双层检查"></a>DCL 为什么必须 volatile：三步创建与双层检查</h2><p>【文档&#x2F;分析】先看 <code>new</code> 一个对象到底做几件事。创建对象大致分三步：分配内存、初始化、把引用赋给变量。没有 volatile 时，第 2、3 步可能被重排——引用先被赋值、对象还没初始化完，另一个线程在锁外的第一次检查里看到非空，就拿到一个「半初始化对象」（partially constructed object）。</p>
+<p>双层检查在这里各管一头，而 volatile 是补上那道锁补不了的口子：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;线程调用 getInstance&quot;] --&gt; B&#123;&quot;第一次检查&lt;br/&gt;instance == null?（锁外，不加锁）&quot;&#125;
+    B --&gt;|&quot;否，已初始化&quot;| Z[&quot;直接返回 instance&quot;]
+    B --&gt;|&quot;是&quot;| C[&quot;进入 synchronized 加锁&quot;]
+    C --&gt; D&#123;&quot;第二次检查&lt;br/&gt;instance == null?（锁内，防重复创建）&quot;&#125;
+    D --&gt;|&quot;否&quot;| Z
+    D --&gt;|&quot;是&quot;| E[&quot;new Singleton：对象创建三步&quot;]
+    E --&gt; F[&quot;1. 分配内存&quot;]
+    F --&gt; G[&quot;2. 初始化字段&quot;]
+    G --&gt; H[&quot;3. 把引用赋给 instance&quot;]
+    H --&gt; Z
+    G -.-&gt;|&quot;无 volatile 时 2 与 3 可能重排&quot;| X[&quot;另一线程锁外第一次检查&lt;br/&gt;看到非 null 引用但对象未初始化&quot;]
+    X -.-&gt; Y[&quot;读到半初始化对象&lt;br/&gt;【分析/未测：x86 40 万轮未复现】&quot;]</code></pre>
+
+<p>volatile 的作用有两条，缺一不可：禁止第 2、3 步重排（有序性），并保证一个线程的写入对其他线程可见（可见性）。少了它，锁内只有「互斥创建」这一层保证，锁外那次无锁读就可能读到还没写完的对象。</p>
+<p>联网核实（核查于 2026-12-14）：Oracle《The Java Tutorials · Atomic Access》写明，「any write to a volatile variable establishes a happens-before relationship with subsequent reads of that same variable」，并且「when a thread reads a volatile variable, it sees not just the latest change to the volatile, but also the side effects of the code that led up the change」——这正是「写入对后续读可见」的官方表述：<a target="_blank" rel="noopener" href="https://docs.oracle.com/javase/tutorial/essential/concurrency/atomic.html">https://docs.oracle.com/javase/tutorial/essential/concurrency/atomic.html</a> 。JLS SE 17 的 §17.4.5 也规定「A write to a volatile field happens-before every subsequent read of that field」：<a target="_blank" rel="noopener" href="https://docs.oracle.com/javase/specs/jls/se17/html/jls-17.html">https://docs.oracle.com/javase/specs/jls/se17/html/jls-17.html</a> 。</p>
+<p>这里要诚实标一句：这两份官方文档给的是 volatile 的 happens-before 语义，并没有一个专门叫「双重检查锁」的章节去逐字演示那次重排；「无 volatile 的 DCL 会读到半初始化对象」是用上述语义推导出的分析，不是官方文档的原文复述。</p>
+<h2 id="40-万轮对照实验与诚实边界"><a href="#40-万轮对照实验与诚实边界" class="headerlink" title="40 万轮对照实验与诚实边界"></a>40 万轮对照实验与诚实边界</h2><p>【原始实测】为了验证「去掉 volatile 到底会不会出事」，我把 DCL 的 volatile 去掉，构造「3 个线程同时首次创建」的场景，检查读到的字段是不是未初始化值，跑了 <strong>40 万轮</strong>，结果是 <strong>0 次</strong>。在这台 x86（<code>os.arch=amd64</code>）上没有复现。</p>
+<p>这个 0 次不能反过来读成「volatile 没必要」。【分析&#x2F;未测】我照素材作者的边界照写：这<strong>不代表安全</strong>。Java 内存模型允许这种重排，x86 的硬件顺序和 JIT 编译器的具体选择让它很难出现；弱内存序架构（ARM）上更容易。所以这一条我只能引用原理，<strong>没有实测证据</strong>——我既没有在 ARM 上测过，也不能把 x86 的 0 次说成普遍结论。</p>
+<p>素材里还有一处自我纠错值得记下：一度有人把这类「温度 0.7 缓存固定答案」写成实验输出，实际是脚本里用 <code>Random</code> 凑的数，最后从结论里删掉，改成「没有实测」。实验数字和推断必须分开标，这次 DCL 的 0 次也按同样标准处理。</p>
+<h2 id="静态内部类与枚举凭什么安全"><a href="#静态内部类与枚举凭什么安全" class="headerlink" title="静态内部类与枚举凭什么安全"></a>静态内部类与枚举凭什么安全</h2><p>两条路都把「只建一次」交给 JVM，因此不需要 volatile：</p>
+<ul>
+<li>【分析】静态内部类利用类初始化：<code>&lt;clinit&gt;</code>（类初始化方法）由 JVM 加锁，保证只执行一次；<code>Lazy.INSTANCE</code> 第一次被访问时才触发这次初始化，懒加载和唯一性一起拿到。</li>
+<li>【分析】枚举由 JVM 保证实例唯一，写法最简洁；反射和反序列化那层免疫看 <a href="/2022/01/30/%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F-%E5%8F%8D%E5%B0%84%E7%A0%B4%E5%9D%8F/">《反射能打破你的单例吗？五种写法的攻防实测》</a> 那篇，本文只谈线程安全与 DCL 的 volatile 设计意图，不重复反射攻防主体。</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart LR
+    subgraph S1[&quot;DCL 双重检查锁&quot;]
+        A1[&quot;锁外检查 + 锁内检查&quot;] --&gt; A2[&quot;靠 volatile 禁止重排&lt;br/&gt;并保证可见性&quot;]
+    end
+    subgraph S2[&quot;静态内部类&quot;]
+        B1[&quot;首次访问 Lazy.INSTANCE&quot;] --&gt; B2[&quot;JVM 加锁执行 clinit&lt;br/&gt;只一次&quot;]
+    end
+    subgraph S3[&quot;枚举&quot;]
+        C1[&quot;JVM 保证实例唯一&quot;] --&gt; C2[&quot;写法最简洁&quot;]
+    end</code></pre>
+
+<p>三种写法的取舍：要懒加载又想自己掌控加锁细节，用 DCL 且字段必须 volatile；要懒加载又不想写同步代码，静态内部类最省事；没有继承需求、追求写法最短，枚举优先。</p>
+<h2 id="Spring-单例-Bean-和-GOF-单例不是一回事"><a href="#Spring-单例-Bean-和-GOF-单例不是一回事" class="headerlink" title="Spring 单例 Bean 和 GOF 单例不是一回事"></a>Spring 单例 Bean 和 GOF 单例不是一回事</h2><p>【文档，核查于 2026-12-14】Spring 官方文档《Bean Scopes》写得很清楚：singleton 作用域是「Scopes a single bean definition to a single object instance for each Spring IoC container」，并且专门有一段对比——「Spring’s concept of a singleton bean differs from the singleton pattern as defined in the Gang of Four (GoF) patterns book. The GoF singleton hard-codes the scope of an object such that one and only one instance of a particular class is created per ClassLoader. The scope of the Spring singleton is best described as being per-container and per-bean」。出处：<a target="_blank" rel="noopener" href="https://docs.spring.io/spring-framework/docs/current/reference/html/core.html#beans-factory-scopes">https://docs.spring.io/spring-framework/docs/current/reference/html/core.html#beans-factory-scopes</a> 。</p>
+<p>【分析】落到平时说的话：本文这三种写法是 JVM 级、每个 ClassLoader（类加载器）一个实例；Spring 的「单例 Bean」是每个 IoC（控制反转，Inversion of Control）容器一个实例，作用域由容器管，不是类本身钉死的。同一个类在两个 Spring 容器里各有一个 Bean，或者被两个 ClassLoader 各加载一份，都不是「全局唯一」。别把两套语义混着答。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「40 万轮没复现，说明 volatile 可以省」</strong> —— 错。这是 x86 本机一次实验的 0 次，Java 内存模型允许重排，ARM 上更容易出现；这一条没有实测证据支撑「安全」，只能引用原理，答案仍是要加。</li>
+<li><strong>「双重检查里两次判断重复，去掉外层也行」</strong> —— 外层那次不加锁，命中就直接返回，把加锁压到只在初始化时发生；去掉它等于每次调用都进锁。内层那次才负责挡重复创建，两次作用不同。</li>
+<li><strong>「volatile 是多余的，synchronized 已经互斥了」</strong> —— 锁只保证临界区内互斥；半初始化对象是锁外那次无锁读读到的，锁管不到，要靠 volatile 的禁止重排 + 可见性补上。</li>
+<li><strong>「饿汉式也算懒加载单例答法」</strong> —— 它在类初始化时就创建实例，访问别的静态成员也会触发，不满足「按需创建」；题目要求懒加载时只能当替代方案提。</li>
+<li><strong>「Spring 单例 Bean 就是 GOF 单例」</strong> —— 前者是每个 IoC 容器一个、作用域由容器管理；后者是每个 ClassLoader 一个、写死在类里。不是同一套语义。</li>
+<li><strong>边界与未测项【待核实】</strong> —— 16 × 1000 与 40 万轮都是本机单次小规模实验，不外推生产 SLA；40 万轮只在 x86 上跑，未在 ARM 上测；volatile 重排原理来自官方 volatile 语义的推导，官方文档没有专门的 DCL 重排演示章节；反射与反序列化破坏见互链那篇，本文未测。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>三种懒加载写法在 16 线程 × 1000 次下都只有 1 个实例【原始实测】；这是本机小规模实验，不外推生产 SLA。</li>
+<li>DCL 创建对象分三步：分配内存、初始化、赋值引用；无 volatile 时 2&#x2F;3 可能重排，锁外的第一次检查可能读到非 null 但半初始化的对象【文档&#x2F;分析】。</li>
+<li>双重检查里外层不加锁省成本、内层加锁防重复；volatile 负责禁止重排和保证可见性，两者缺一不可。</li>
+<li>去掉 volatile 跑 40 万轮「3 线程同时首次创建」检查未初始化值，结果 0 次、x86（<code>os.arch=amd64</code>）未复现；这不代表安全，只能引用原理、没有实测证据，弱内存序架构（ARM）更容易出现【分析&#x2F;未测】。</li>
+<li>静态内部类靠 <code>&lt;clinit&gt;</code> 由 JVM 加锁只执行一次，枚举由 JVM 保证唯一且写法最简洁；Spring 单例 Bean 是每个 IoC 容器一个，和 JVM 级每个 ClassLoader 一个的 GOF 单例不是一回事【文档，核查于 2026-12-14】。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E5%B9%B6%E5%8F%91/" rel="tag"># 并发</a>
+              <a href="/tags/%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F/" rel="tag"># 单例模式</a>
+              <a href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag"># 面试</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E4%B8%80%E8%87%B4%E6%80%A7%E5%93%88%E5%B8%8C%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9/" rel="prev" title="200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正">
+                  <i class="fa fa-angle-left"></i> 200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-computeIfAbsent%E9%80%92%E5%BD%92%E9%99%B7%E9%98%B1/" rel="next" title="computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏">
+                  computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

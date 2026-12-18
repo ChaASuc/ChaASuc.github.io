@@ -1,0 +1,141 @@
+<mxfile host="app.diagrams.net" version="21.0.0">
+  <diagram name="Page-1" id="gc-roots-reachability">
+    <mxGraphModel dx="960" dy="480" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="960" pageHeight="480" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="可达性分析：从 GC Roots 出发，摸得到的存活，摸不到的回收" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=21;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="0" y="20" width="960" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="roots" value="" style="rounded=1;fillColor=#dbeafe;strokeColor=#2563eb;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="40" y="80" width="200" height="200" as="geometry" />
+        </mxCell>
+        <mxCell id="rt0" value="GC Roots" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=16;fontStyle=1;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="50" y="92" width="180" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="rt1" value="· 虚拟机栈中的引用" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#1e40af;" vertex="1" parent="1">
+          <mxGeometry x="50" y="121" width="180" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="rt2" value="· 方法区静态属性引用" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#1e40af;" vertex="1" parent="1">
+          <mxGeometry x="50" y="143" width="180" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="rt3" value="· 方法区常量引用" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#1e40af;" vertex="1" parent="1">
+          <mxGeometry x="50" y="165" width="180" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="rt4" value="· 本地方法栈 JNI 引用" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#1e40af;" vertex="1" parent="1">
+          <mxGeometry x="50" y="187" width="180" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="rt5" value="· 被 synchronized 持有" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#1e40af;" vertex="1" parent="1">
+          <mxGeometry x="50" y="209" width="180" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="rt6" value="（线程私有栈帧 / 全局静态区）" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=11.5;fontColor=#64748b;" vertex="1" parent="1">
+          <mxGeometry x="50" y="236" width="180" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="objA" value="" style="rounded=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="330" y="110" width="150" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="objAt" value="对象 A ✓存活" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=14;fontStyle=1;fontColor=#166534;" vertex="1" parent="1">
+          <mxGeometry x="336" y="129" width="138" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="objB" value="" style="rounded=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="560" y="110" width="150" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="objBt" value="对象 B ✓存活" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=14;fontStyle=1;fontColor=#166534;" vertex="1" parent="1">
+          <mxGeometry x="566" y="129" width="138" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="erootA" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2.5;endArrow=classic;endFill=1;exitX=1;exitY=0.25;entryX=0;entryY=0.5;" edge="1" parent="1" source="roots" target="objA">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eAB" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2.5;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="objA" target="objB">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="objC" value="" style="rounded=1;fillColor=#fee2e2;strokeColor=#dc2626;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="330" y="230" width="150" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="objCt" value="对象 C ✗不可达" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=14;fontStyle=1;fontColor=#991b1b;" vertex="1" parent="1">
+          <mxGeometry x="336" y="249" width="138" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="objD" value="" style="rounded=1;fillColor=#fee2e2;strokeColor=#dc2626;strokeWidth=2;" vertex="1" parent="1">
+          <mxGeometry x="560" y="230" width="150" height="56" as="geometry" />
+        </mxCell>
+        <mxCell id="objDt" value="对象 D ✗不可达" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=14;fontStyle=1;fontColor=#991b1b;" vertex="1" parent="1">
+          <mxGeometry x="566" y="249" width="138" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="eCD1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#dc2626;strokeWidth=2;dashed=1;dashPattern=5 4;endArrow=classic;endFill=1;exitX=1;exitY=0.39;entryX=0;entryY=0.39;" edge="1" parent="1" source="objC" target="objD">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="eDC" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#dc2626;strokeWidth=2;dashed=1;dashPattern=5 4;endArrow=classic;endFill=1;exitX=0;exitY=0.75;entryX=1;entryY=0.75;" edge="1" parent="1" source="objD" target="objC">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="caption" value="C、D 互相引用，但与 GC Roots 无连接 → 引用计数法救不了它们，可达性分析能判定回收" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontColor=#991b1b;" vertex="1" parent="1">
+          <mxGeometry x="170" y="300" width="620" height="18" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sep" value="" style="edgeStyle=none;html=0;strokeColor=#cbd5e1;strokeWidth=1;dashed=1;dashPattern=5 4;endArrow=none;startArrow=none;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="30" y="350" as="sourcePoint" />
+            <mxPoint x="930" y="350" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="sectitle" value="finalize() 的最后一次&quot;逃生&quot;机会（已废弃，仅作原理理解）" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=15;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="180" y="363" width="600" height="22" as="geometry" />
+        </mxCell>
+
+        <mxCell id="step1" value="" style="rounded=1;fillColor=#ffffff;strokeColor=#94a3b8;" vertex="1" parent="1">
+          <mxGeometry x="70" y="398" width="180" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="s1a" value="① 第一次标记" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontStyle=1;fontColor=#1e293b;" vertex="1" parent="1">
+          <mxGeometry x="76" y="406" width="168" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="s1b" value="不可达，且未重写 finalize" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="76" y="426" width="168" height="19" as="geometry" />
+        </mxCell>
+
+        <mxCell id="step2" value="" style="rounded=1;fillColor=#ffffff;strokeColor=#94a3b8;" vertex="1" parent="1">
+          <mxGeometry x="290" y="398" width="180" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="s2a" value="② 放入 F-Queue" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontStyle=1;fontColor=#1e293b;" vertex="1" parent="1">
+          <mxGeometry x="296" y="406" width="168" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="s2b" value="重写过的对象等待执行" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="296" y="426" width="168" height="19" as="geometry" />
+        </mxCell>
+
+        <mxCell id="step3" value="" style="rounded=1;fillColor=#ffffff;strokeColor=#94a3b8;" vertex="1" parent="1">
+          <mxGeometry x="510" y="398" width="180" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="s3a" value="③ 第二次标记" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontStyle=1;fontColor=#1e293b;" vertex="1" parent="1">
+          <mxGeometry x="516" y="406" width="168" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="s3b" value="逃脱成功则移出回收集合" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="516" y="426" width="168" height="19" as="geometry" />
+        </mxCell>
+
+        <mxCell id="step4" value="" style="rounded=1;fillColor=#ffffff;strokeColor=#94a3b8;" vertex="1" parent="1">
+          <mxGeometry x="730" y="398" width="170" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="s4a" value="④ 回收 / 存活" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontStyle=1;fontColor=#1e293b;" vertex="1" parent="1">
+          <mxGeometry x="736" y="406" width="158" height="19" as="geometry" />
+        </mxCell>
+        <mxCell id="s4b" value="否则被 GC 回收" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="736" y="426" width="158" height="19" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="step1" target="step2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="step2" target="step3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e34" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#2563eb;strokeWidth=2;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="step3" target="step4">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

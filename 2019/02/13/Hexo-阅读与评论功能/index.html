@@ -1,0 +1,680 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战评论框不显示、阅读量永远停在 0、Counter not initialized 刷屏——这是 Valine + LeanCloud 方案最常见的三连坑。更关键的是：这套旧方案已经不适用于当前站点。截至 2026-11，本站已完成升级：Hexo 7.3 + NexT 8.29，评论用 Waline，统计">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战">
+<meta property="og:url" content="https://chaasuc.github.io/2019/02/13/Hexo-%E9%98%85%E8%AF%BB%E4%B8%8E%E8%AF%84%E8%AE%BA%E5%8A%9F%E8%83%BD/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战评论框不显示、阅读量永远停在 0、Counter not initialized 刷屏——这是 Valine + LeanCloud 方案最常见的三连坑。更关键的是：这套旧方案已经不适用于当前站点。截至 2026-11，本站已完成升级：Hexo 7.3 + NexT 8.29，评论用 Waline，统计">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127135444950.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127135715504.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127140905321.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127143114155.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127143252645.png">
+<meta property="article:published_time" content="2019-02-13T05:55:18.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Hexo">
+<meta property="article:tag" content="评论系统">
+<meta property="article:tag" content="Waline">
+<meta property="article:tag" content="不蒜子">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127135444950.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/02/13/Hexo-%E9%98%85%E8%AF%BB%E4%B8%8E%E8%AF%84%E8%AE%BA%E5%8A%9F%E8%83%BD/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/02/13/Hexo-%E9%98%85%E8%AF%BB%E4%B8%8E%E8%AF%84%E8%AE%BA%E5%8A%9F%E8%83%BD/","path":"2019/02/13/Hexo-阅读与评论功能/","title":"从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E-Valine-LeanCloud-%E5%88%B0-Waline-%E4%B8%8D%E8%92%9C%E5%AD%90%EF%BC%9AHexo-%E8%AF%84%E8%AE%BA%E4%B8%8E%E9%98%85%E8%AF%BB%E9%87%8F%E7%9A%84%E8%BF%81%E7%A7%BB%E5%AE%9E%E6%88%98"><span class="nav-number">1.</span> <span class="nav-text">从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%BB%93%E8%AE%BA%E5%89%8D%E7%BD%AE%EF%BC%9A%E6%96%B0%E7%AB%99%E7%94%A8%E4%BB%80%E4%B9%88%EF%BC%8C%E6%97%A7%E6%96%87%E4%B8%BA%E4%BB%80%E4%B9%88%E8%BF%87%E6%97%B6"><span class="nav-number">1.1.</span> <span class="nav-text">一、结论前置：新站用什么，旧文为什么过时</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%96%B9%E6%A1%88%E6%BC%94%E8%BF%9B%E4%B8%8E%E9%80%89%E5%9E%8B%E5%AF%B9%E6%AF%94"><span class="nav-number">1.2.</span> <span class="nav-text">二、方案演进与选型对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%8E%86%E5%8F%B2%E5%AD%98%E6%A1%A3%EF%BC%9AValine-LeanCloud-%E6%97%A7%E6%96%B9%E6%A1%88%EF%BC%88%E5%8B%BF%E5%9C%A8%E6%96%B0%E7%AB%99%E7%85%A7%E5%81%9A%EF%BC%89"><span class="nav-number">1.3.</span> <span class="nav-text">三、历史存档：Valine + LeanCloud 旧方案（勿在新站照做）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-LeanCloud-%E4%BE%A7%E9%85%8D%E7%BD%AE"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 LeanCloud 侧配置</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E9%85%8D%E7%BD%AE%E6%B5%81%E7%A8%8B%E6%80%BB%E8%A7%88%EF%BC%88%E6%97%A7%E6%96%B9%E6%A1%88%EF%BC%89"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 配置流程总览（旧方案）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-Hexo-%E9%9B%86%E6%88%90%E9%85%8D%E7%BD%AE%EF%BC%88%E4%B8%A4%E4%B8%AA%E6%96%87%E4%BB%B6%EF%BC%8C%E5%88%87%E5%8B%BF%E6%B7%B7%E6%8E%92%EF%BC%89"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 Hexo 集成配置（两个文件，切勿混排）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-4-%E5%90%AF%E5%8A%A8%E4%B8%8E%E6%95%88%E6%9E%9C%EF%BC%88%E6%97%A7%E6%96%B9%E6%A1%88%EF%BC%89"><span class="nav-number">1.3.4.</span> <span class="nav-text">3.4 启动与效果（旧方案）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%96%B0%E7%AB%99%E7%8E%B0%E7%8A%B6%EF%BC%9AWaline-%E4%B8%8D%E8%92%9C%E5%AD%90"><span class="nav-number">1.4.</span> <span class="nav-text">四、新站现状：Waline + 不蒜子</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E8%AF%B7%E6%B1%82%E9%93%BE%E8%B7%AF"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 请求链路</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E9%85%8D%E7%BD%AE%E5%85%A5%E5%8F%A3%EF%BC%88%E7%BB%86%E8%8A%82%E5%BE%85%E6%A0%B8%E5%AE%9E%EF%BC%89"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 配置入口（细节待核实）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E9%AA%8C%E8%AF%81%E4%B8%8E%E6%8E%92%E9%94%99"><span class="nav-number">1.5.</span> <span class="nav-text">五、验证与排错</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/02/13/Hexo-%E9%98%85%E8%AF%BB%E4%B8%8E%E8%AF%84%E8%AE%BA%E5%8A%9F%E8%83%BD/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-02-13 13:55:18" itemprop="dateCreated datePublished" datetime="2019-02-13T13:55:18+08:00">2019-02-13</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Hexo/" itemprop="url" rel="index"><span itemprop="name">Hexo</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从-Valine-LeanCloud-到-Waline-不蒜子：Hexo-评论与阅读量的迁移实战"><a href="#从-Valine-LeanCloud-到-Waline-不蒜子：Hexo-评论与阅读量的迁移实战" class="headerlink" title="从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战"></a>从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战</h1><p>评论框不显示、阅读量永远停在 0、<code>Counter not initialized</code> 刷屏——这是 Valine + LeanCloud 方案最常见的三连坑。更关键的是：<strong>这套旧方案已经不适用于当前站点</strong>。截至 2026-11，本站已完成升级：Hexo 7.3 + NexT 8.29，评论用 Waline，统计用不蒜子（PV&#x2F;UV&#x2F;文章阅读数）。本文先给结论与选型对比，再把旧方案作为历史存档完整保留，最后给出新站的现状、配置入口与排错清单。</p>
+<span id="more"></span>
+
+<h2 id="一、结论前置：新站用什么，旧文为什么过时"><a href="#一、结论前置：新站用什么，旧文为什么过时" class="headerlink" title="一、结论前置：新站用什么，旧文为什么过时"></a>一、结论前置：新站用什么，旧文为什么过时</h2><table>
+<thead>
+<tr>
+<th>项</th>
+<th>当前站点（截至 2026-11）</th>
+<th>旧文方案（历史）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>博客框架 &#x2F; 主题</td>
+<td>Hexo 7.3 + NexT 8.29</td>
+<td>Hexo 3.x 时代的 NexT</td>
+</tr>
+<tr>
+<td>评论</td>
+<td><strong>Waline</strong>（需自建&#x2F;托管服务端）</td>
+<td>Valine（纯前端，依赖 LeanCloud）</td>
+</tr>
+<tr>
+<td>阅读量 &#x2F; 统计</td>
+<td><strong>不蒜子</strong>（PV&#x2F;UV&#x2F;文章阅读数）</td>
+<td><code>leancloud_visitors</code> + Counter Class</td>
+</tr>
+<tr>
+<td>前端暴露密钥</td>
+<td>无（密钥在 Waline 服务端环境变量）</td>
+<td><code>appkey</code> 写在前端配置，存在滥用风险</td>
+</tr>
+<tr>
+<td>其他内置能力</td>
+<td>Mermaid 11.10.1、reward 打赏、本地搜索、Fancybox</td>
+<td>需自行集成</td>
+</tr>
+</tbody></table>
+<p><strong>旧方案为何不适用</strong>：NexT 8.29 已内置 Waline 评论与不蒜子统计，照旧文把 <code>valine</code> &#x2F; <code>leancloud_visitors</code> 配置塞进主题配置，轻则无效，重则与主题内置评论组件冲突（两个评论框、两套计数器同时出现）。因此新站请以第四节的 Waline + 不蒜子为准；第三节仅作历史存档与迁移参照，<strong>不要在新站照做</strong>。</p>
+<h2 id="二、方案演进与选型对比"><a href="#二、方案演进与选型对比" class="headerlink" title="二、方案演进与选型对比"></a>二、方案演进与选型对比</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>是否需要后端</th>
+<th>密钥位置</th>
+<th>反垃圾评论</th>
+<th>数据归属</th>
+<th>维护状态（截至 2026-11）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Valine + LeanCloud</td>
+<td>否（用 LeanCloud BaaS）</td>
+<td>AppID&#x2F;AppKey 写在前端</td>
+<td>弱（需外挂）</td>
+<td>LeanCloud 云端</td>
+<td>旧方案，逐渐被替代；<strong>待核实</strong>当前维护情况</td>
+</tr>
+<tr>
+<td>Waline</td>
+<td>是（Serverless &#x2F; 容器自建）</td>
+<td>服务端环境变量，前端只见 <code>serverURL</code></td>
+<td>内置反垃圾、验证码、审核</td>
+<td>自建数据库，自主可控</td>
+<td>活跃维护，本站现用；<strong>待核实</strong>具体版本</td>
+</tr>
+<tr>
+<td>不蒜子</td>
+<td>否（第三方统计脚本）</td>
+<td>无需密钥</td>
+<td>不涉及</td>
+<td>第三方统计</td>
+<td>轻量，本站现用；<strong>待核实</strong>当前服务状态</td>
+</tr>
+<tr>
+<td>自建后端评论</td>
+<td>是</td>
+<td>自建服务端</td>
+<td>可定制</td>
+<td>完全自主</td>
+<td>成本最高，适合强定制需求</td>
+</tr>
+</tbody></table>
+<p><strong>为什么这样演进</strong>：Valine 的”无后端”是把状态托管给 LeanCloud，代价是 AppKey 随前端 JS 下发、反垃圾能力弱、数据与厂商绑定；Waline 把状态收回到自己的服务端，密钥不暴露、反垃圾可配置；不蒜子则把阅读量从”每篇文章存一条记录”简化为”按页面 URL 计数”，无需自建计数库。</p>
+<h2 id="三、历史存档：Valine-LeanCloud-旧方案（勿在新站照做）"><a href="#三、历史存档：Valine-LeanCloud-旧方案（勿在新站照做）" class="headerlink" title="三、历史存档：Valine + LeanCloud 旧方案（勿在新站照做）"></a>三、历史存档：Valine + LeanCloud 旧方案（勿在新站照做）</h2><blockquote>
+<p>以下内容忠实保留旧方案的配置逻辑，供维护老站或理解迁移背景使用。文中所有截图基于 <strong>2022 年</strong>的 LeanCloud 控制台，当前界面可能已变化，<strong>待核实</strong>当前创建应用&#x2F;获取凭证的入口路径。</p>
+</blockquote>
+<h3 id="3-1-LeanCloud-侧配置"><a href="#3-1-LeanCloud-侧配置" class="headerlink" title="3.1 LeanCloud 侧配置"></a>3.1 LeanCloud 侧配置</h3><ul>
+<li><p>注册并进入控制台创建应用：</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127135444950.png" alt="image-20220127135444950"></p>
+</li>
+<li><p>进入应用 → 设置 → 应用凭证，获取 AppID 与 AppKey：</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127135715504.png" alt="image-20220127135715504"></p>
+</li>
+<li><p>数据存储 → 结构化数据 → 创建 Class：<code>Counter</code>（阅读量计数插件约定的 Class 名，<strong>并非 Hexo 核心规定</strong>），访问权限（ACL）设为所有用户可读写，用于存储每篇文章的阅读量；<code>Comment</code> 则用于存储评论：</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127140905321.png" alt="image-20220127140905321"></p>
+</li>
+</ul>
+<h3 id="3-2-配置流程总览（旧方案）"><a href="#3-2-配置流程总览（旧方案）" class="headerlink" title="3.2 配置流程总览（旧方案）"></a>3.2 配置流程总览（旧方案）</h3><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;注册 LeanCloud 创建应用&quot;] --&gt; B[&quot;创建 Counter/Comment Class&quot;]
+    B --&gt; C[&quot;获取 AppID 与 AppKey&quot;]
+    C --&gt; D[&quot;站点与主题 _config.yml 写入配置&quot;]
+    D --&gt; E[&quot;hexo clean 后 hexo g -d 再 hexo s&quot;]
+    E --&gt; F[&quot;页面出现评论框与阅读量&quot;]</code></pre>
+
+<h3 id="3-3-Hexo-集成配置（两个文件，切勿混排）"><a href="#3-3-Hexo-集成配置（两个文件，切勿混排）" class="headerlink" title="3.3 Hexo 集成配置（两个文件，切勿混排）"></a>3.3 Hexo 集成配置（两个文件，切勿混排）</h3><p>依赖只需安装一次（旧方案仅阅读量计数需要；评论若主题已内置则无需额外依赖）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">npm install hexo-leancloud-counter-security --save</span><br></pre></td></tr></table></figure>
+
+<p>站点根目录 <code>_config.yml</code>（站点级插件配置）：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">leancloud_counter_security:</span></span><br><span class="line">  <span class="attr">enable_sync:</span> <span class="literal">true</span></span><br></pre></td></tr></table></figure>
+
+<p>主题配置 <code>themes/next/_config.yml</code>（主题级阅读量与评论配置）：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">## 阅读量配置</span></span><br><span class="line"><span class="attr">leancloud_visitors:</span></span><br><span class="line">  <span class="attr">enable:</span> <span class="literal">true</span></span><br><span class="line">  <span class="attr">app_id:</span> <span class="string">你的</span> <span class="string">LeanCloud</span> <span class="string">AppID</span></span><br><span class="line">  <span class="attr">app_key:</span> <span class="string">你的</span> <span class="string">LeanCloud</span> <span class="string">AppKey</span></span><br><span class="line">  <span class="comment"># 规避 Counter not initialized：站点为 HTTPS 而计数请求走 HTTP 时，混合内容会导致初始化失败，故关闭安全校验</span></span><br><span class="line">  <span class="comment"># 待核实：不同 Valine 版本、LeanCloud 国内/国际版 REST 域名差异较大，以当前版本文档为准</span></span><br><span class="line">  <span class="attr">security:</span> <span class="literal">false</span></span><br><span class="line">  <span class="attr">betterPerformance:</span> <span class="literal">false</span></span><br><span class="line"><span class="comment">## 评论配置</span></span><br><span class="line"><span class="attr">valine:</span></span><br><span class="line">  <span class="attr">enable:</span> <span class="literal">true</span></span><br><span class="line">  <span class="attr">appid:</span> <span class="string">你的</span> <span class="string">LeanCloud</span> <span class="string">AppID</span></span><br><span class="line">  <span class="attr">appkey:</span> <span class="string">你的</span> <span class="string">LeanCloud</span> <span class="string">AppKey</span></span><br><span class="line">  <span class="attr">placeholder:</span> <span class="string">请发表有价值的评论，共同维护学习氛围</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>安全提醒</strong>：旧方案中 <code>appkey</code> 写在前端配置里，会随 JS 下发，存在被滥用（盗用配额、刷写数据）的风险。老站务必在 LeanCloud 控制台配置安全域名 &#x2F; Referer 白名单；新站迁移到 Waline 后，密钥保存在服务端环境变量中，前端只暴露 <code>serverURL</code>。</p>
+</blockquote>
+<h3 id="3-4-启动与效果（旧方案）"><a href="#3-4-启动与效果（旧方案）" class="headerlink" title="3.4 启动与效果（旧方案）"></a>3.4 启动与效果（旧方案）</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">hexo clean   <span class="comment"># 清理构建缓存</span></span><br><span class="line">hexo g -d    <span class="comment"># 生成并部署</span></span><br><span class="line">hexo server  <span class="comment"># 本地启动预览</span></span><br></pre></td></tr></table></figure>
+
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127143114155.png" alt="image-20220127143114155"></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220127143252645.png" alt="image-20220127143252645"></p>
+<h2 id="四、新站现状：Waline-不蒜子"><a href="#四、新站现状：Waline-不蒜子" class="headerlink" title="四、新站现状：Waline + 不蒜子"></a>四、新站现状：Waline + 不蒜子</h2><h3 id="4-1-请求链路"><a href="#4-1-请求链路" class="headerlink" title="4.1 请求链路"></a>4.1 请求链路</h3><p>访客打开文章页后，静态站同时加载不蒜子统计脚本与 Waline 评论组件；阅读数由不蒜子按页面 URL 统计并返回，评论则提交到独立的 Waline 服务端并回显：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant U as 访客浏览器
+    participant H as Hexo 静态站
+    participant W as Waline 评论服务
+    participant B as 不蒜子统计
+    U-&gt;&gt;H: 打开文章页
+    H-&gt;&gt;B: 加载统计脚本
+    B--&gt;&gt;U: 显示 PV/UV
+    H-&gt;&gt;W: 加载评论组件
+    U-&gt;&gt;W: 提交评论
+    W--&gt;&gt;U: 显示新评论</code></pre>
+
+<h3 id="4-2-配置入口（细节待核实）"><a href="#4-2-配置入口（细节待核实）" class="headerlink" title="4.2 配置入口（细节待核实）"></a>4.2 配置入口（细节待核实）</h3><table>
+<thead>
+<tr>
+<th>能力</th>
+<th>入口</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Waline 评论</td>
+<td>主题配置 <code>themes/next/_config.yml</code> 的 <code>waline</code> 段</td>
+<td>启用评论并填写 <code>serverURL</code>（指向自建&#x2F;托管的 Waline 服务）；字段名以 NexT 8.29 实际配置为准，<strong>待核实</strong></td>
+</tr>
+<tr>
+<td>Waline 服务端</td>
+<td>独立部署的 Waline 服务（Serverless 平台 &#x2F; 容器 &#x2F; Node 进程）</td>
+<td>数据库与密钥（如邮件通知、管理员密码）走服务端环境变量；部署方式与环境名<strong>待核实</strong></td>
+</tr>
+<tr>
+<td>不蒜子统计</td>
+<td>主题配置 <code>themes/next/_config.yml</code> 的 <code>busuanzi_count</code> 段</td>
+<td>开启 PV&#x2F;UV 与文章阅读数；是否需在 <code>hexo g</code> 后生效、具体字段名<strong>待核实</strong></td>
+</tr>
+<tr>
+<td>Mermaid</td>
+<td>Hexo 7.3 + NexT 8.29 内置（Mermaid 11.10.1）</td>
+<td>正文直接写 mermaid 代码块即可渲染，无需额外插件</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>迁移要点：先把旧配置中的 <code>valine</code> &#x2F; <code>leancloud_visitors</code> 段从主题配置中移除，再按主题文档启用 <code>waline</code> 与 <code>busuanzi_count</code>，避免两套系统并存；旧站数据在 Waline 服务端可用导入工具迁移（<strong>待核实</strong>工具名称与步骤）。</p>
+</blockquote>
+<h2 id="五、验证与排错"><a href="#五、验证与排错" class="headerlink" title="五、验证与排错"></a>五、验证与排错</h2><table>
+<thead>
+<tr>
+<th>现象</th>
+<th>旧方案（Valine + LeanCloud）</th>
+<th>新站（Waline + 不蒜子）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>评论框不显示</td>
+<td>检查 <code>valine.enable</code>、AppID&#x2F;AppKey 是否填对，主题是否重复集成</td>
+<td>检查 <code>waline.enable</code> 与 <code>serverURL</code> 是否可达；确认旧 <code>valine</code> 段已移除，避免冲突</td>
+</tr>
+<tr>
+<td>阅读量不增长</td>
+<td>检查 Counter Class 是否存在且 ACL 可读写、<code>enable_sync</code> 是否开启</td>
+<td>检查 <code>busuanzi_count</code> 是否开启、统计脚本是否被浏览器拦截（广告&#x2F;隐私插件）</td>
+</tr>
+<tr>
+<td><code>Counter not initialized</code></td>
+<td>HTTPS 站点请求 HTTP 计数接口触发混合内容；旧方案用 <code>security: false</code> 规避（成因因版本而异，<strong>待核实</strong>）</td>
+<td>不涉及 Counter；若控制台出现计数器错误，多为残留的旧主题配置未清干净</td>
+</tr>
+</tbody></table>
+<p>通用排查顺序：先 <code>hexo clean</code> 清理构建缓存 → <code>hexo g</code> 重新生成 → <code>hexo s</code> 本地验证 → 最后 <code>hexo g -d</code> 部署。<strong>待核实</strong>：Waline 与不蒜子在不同浏览器&#x2F;CSP 策略下的兼容表现。</p>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li>**”新站照着旧文把 Valine 配置加上就行”**——错误。NexT 8.29 已内置 Waline + 不蒜子，旧配置会冲突或无效，请以第四节为准。</li>
+<li>**”<code>Counter</code> 是 Hexo 规定的”**——错误。它是阅读量计数插件约定的 Class 名，与 Hexo 核心无关。</li>
+<li>**”不蒜子也要建 Counter 存每篇文章阅读量”**——不需要。不蒜子按页面 URL 计数，无需自建计数库。</li>
+<li>**”AppKey 写在前端没关系”**——有风险。Valine 的 AppKey 随 JS 下发，务必配 Referer 白名单；Waline 则把密钥留在服务端。</li>
+<li>**”重复 npm install 多执行一次没影响”**——旧文中重复命令是笔误；依赖只需安装一次，且新站根本不需要这个旧包。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li>结论先行：新站为 Hexo 7.3 + NexT 8.29，评论用 Waline、统计用不蒜子；Valine + LeanCloud 仅作历史存档，勿照做。</li>
+<li>选型差异：Valine 无后端但密钥前端暴露、反垃圾弱；Waline 服务端可控且密钥安全；不蒜子轻量无需计数库。</li>
+<li>旧方案的关键配置分属两个文件：站点根 <code>_config.yml</code> 与主题 <code>_config.yml</code>，不要混排；依赖只装一次。</li>
+<li>迁移路径：移除旧 <code>valine</code> &#x2F; <code>leancloud_visitors</code> 配置 → 按主题文档启用 <code>waline</code> 与 <code>busuanzi_count</code>（字段名待核实）→ clean&#x2F;g&#x2F;s 逐步验证。</li>
+<li>排错三板斧：评论框看 <code>serverURL</code>、阅读量看统计脚本是否被拦截、计数器报错先确认旧配置清干净；5 张 2022 年控制台截图仅作历史参照。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Hexo/" rel="tag"># Hexo</a>
+              <a href="/tags/%E8%AF%84%E8%AE%BA%E7%B3%BB%E7%BB%9F/" rel="tag"># 评论系统</a>
+              <a href="/tags/Waline/" rel="tag"># Waline</a>
+              <a href="/tags/%E4%B8%8D%E8%92%9C%E5%AD%90/" rel="tag"># 不蒜子</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/02/03/rabbitmq%E2%80%94%E2%80%94CentOS7.x%E9%83%A8%E7%BD%B2/" rel="prev" title="从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南">
+                  <i class="fa fa-angle-left"></i> 从 nodedown 到 15672：CentOS 源码编译 RabbitMQ 的完整避坑指南
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/02/13/Nginx-CentOS7.x/" rel="next" title="CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清">
+                  CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

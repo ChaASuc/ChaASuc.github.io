@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析把两个对象互相引用后同时置为 null，它们会被回收吗？如果 JVM 用的是引用计数，答案是否定的——这正是引用计数出局的原因，也是很多面试者答错的地方。本文讲清楚回收前的第一步：如何判断对象已经死亡。 先把结论摆出来：  主流 JVM 用可达性分析判定存活，而不是引用计数； 不可达 ≠ 立刻死亡，对象还有两次标记与 fina">
+<meta property="og:type" content="article">
+<meta property="og:title" content="两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析">
+<meta property="og:url" content="https://chaasuc.github.io/2019/10/15/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%A4%E7%A7%8D%E5%9E%83%E5%9C%BE%E5%9B%9E%E6%94%B6%E7%AE%97%E6%B3%95/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析把两个对象互相引用后同时置为 null，它们会被回收吗？如果 JVM 用的是引用计数，答案是否定的——这正是引用计数出局的原因，也是很多面试者答错的地方。本文讲清楚回收前的第一步：如何判断对象已经死亡。 先把结论摆出来：  主流 JVM 用可达性分析判定存活，而不是引用计数； 不可达 ≠ 立刻死亡，对象还有两次标记与 fina">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://chaasuc.github.io/uploads/diagrams/gc-roots-reachability.svg">
+<meta property="article:published_time" content="2019-10-15T02:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="GC">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://chaasuc.github.io/uploads/diagrams/gc-roots-reachability.svg">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/10/15/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%A4%E7%A7%8D%E5%9E%83%E5%9C%BE%E5%9B%9E%E6%94%B6%E7%AE%97%E6%B3%95/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/10/15/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%A4%E7%A7%8D%E5%9E%83%E5%9C%BE%E5%9B%9E%E6%94%B6%E7%AE%97%E6%B3%95/","path":"2019/10/15/深入理解JVM-两种垃圾回收算法/","title":"两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%B8%A4%E4%B8%AA%E5%AF%B9%E8%B1%A1%E4%BA%92%E7%9B%B8%E5%BC%95%E7%94%A8%EF%BC%8C%E4%B8%BA%E4%BB%80%E4%B9%88%E8%BF%98%E6%98%AF%E8%A2%AB-GC-%E5%9B%9E%E6%94%B6%E4%BA%86%EF%BC%9F%E2%80%94%E2%80%94%E4%BB%8E%E5%BC%95%E7%94%A8%E8%AE%A1%E6%95%B0%E5%88%B0%E5%8F%AF%E8%BE%BE%E6%80%A7%E5%88%86%E6%9E%90"><span class="nav-number">1.</span> <span class="nav-text">两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%BC%95%E7%94%A8%E8%AE%A1%E6%95%B0%E6%B3%95%EF%BC%88Reference-Counting%EF%BC%89"><span class="nav-number">1.1.</span> <span class="nav-text">一、引用计数法（Reference Counting）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%8F%AF%E8%BE%BE%E6%80%A7%E5%88%86%E6%9E%90%E7%AE%97%E6%B3%95%EF%BC%88Reachability-Analysis%EF%BC%89"><span class="nav-number">1.2.</span> <span class="nav-text">二、可达性分析算法（Reachability Analysis）</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%8D%E5%8F%AF%E8%BE%BE-%E2%89%A0-%E7%AB%8B%E5%88%BB%E6%AD%BB%E4%BA%A1%EF%BC%9Afinalize-%E7%9A%84%E6%9C%80%E5%90%8E%E6%9C%BA%E4%BC%9A"><span class="nav-number">1.2.1.</span> <span class="nav-text">不可达 ≠ 立刻死亡：finalize() 的最后机会</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#finalize-%E7%9A%84%E9%80%80%E5%9C%BA%EF%BC%9A%E6%88%AA%E8%87%B3-2026-11-%E7%9A%84%E5%87%86%E7%A1%AE%E4%BA%8B%E5%AE%9E"><span class="nav-number">1.2.2.</span> <span class="nav-text">finalize 的退场：截至 2026-11 的准确事实</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%9B%9B%E7%A7%8D%E5%BC%95%E7%94%A8%E4%B8%8E%E5%8F%AF%E8%BE%BE%E6%80%A7"><span class="nav-number">1.3.</span> <span class="nav-text">三、四种引用与可达性</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%A4%E7%A7%8D%E7%AE%97%E6%B3%95%E5%AF%B9%E6%AF%94"><span class="nav-number">1.4.</span> <span class="nav-text">两种算法对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/10/15/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%A4%E7%A7%8D%E5%9E%83%E5%9C%BE%E5%9B%9E%E6%94%B6%E7%AE%97%E6%B3%95/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-10-15 10:30:00" itemprop="dateCreated datePublished" datetime="2019-10-15T10:30:00+08:00">2019-10-15</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/JVM/" itemprop="url" rel="index"><span itemprop="name">JVM</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="两个对象互相引用，为什么还是被-GC-回收了？——从引用计数到可达性分析"><a href="#两个对象互相引用，为什么还是被-GC-回收了？——从引用计数到可达性分析" class="headerlink" title="两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析"></a>两个对象互相引用，为什么还是被 GC 回收了？——从引用计数到可达性分析</h1><p>把两个对象互相引用后同时置为 <code>null</code>，它们会被回收吗？如果 JVM 用的是引用计数，答案是否定的——这正是引用计数出局的原因，也是很多面试者答错的地方。本文讲清楚回收前的第一步：<strong>如何判断对象已经死亡</strong>。</p>
+<p>先把结论摆出来：</p>
+<ul>
+<li>主流 JVM 用<strong>可达性分析</strong>判定存活，而不是引用计数；</li>
+<li><strong>不可达 ≠ 立刻死亡</strong>，对象还有两次标记与 <code>finalize()</code> 这一”最后机会”；</li>
+<li>但 <code>finalize()</code> 已在退场：<strong>截至 2026-11（JDK 27），它默认仍启用、尚未移除</strong>，只是被标记为”待移除”。</li>
+</ul>
+<blockquote>
+<p>信息增量：本文含<strong>截至 2026-11 的 finalize 退场时间线、完整 GC Roots 清单、四种引用对照与 STW 辨析</strong>，修正了早年”Java 18 起默认禁用 finalize”这一广为流传的错误说法。</p>
+</blockquote>
+<span id="more"></span>
+
+<p><img src="/uploads/diagrams/gc-roots-reachability.svg" alt="可达性分析与对象复活机制（总览）"></p>
+<h2 id="一、引用计数法（Reference-Counting）"><a href="#一、引用计数法（Reference-Counting）" class="headerlink" title="一、引用计数法（Reference Counting）"></a>一、引用计数法（Reference Counting）</h2><p><strong>概念</strong>：给对象添加一个引用计数器，每当有一个地方引用它，计数器加 1；引用失效时，计数器减 1；任何时刻计数器为 0 的对象，就是不可能再被使用的。</p>
+<p><strong>分析</strong>：这个方法实现简单、判定效率高，但主流虚拟机（HotSpot）并没有选择它来管理内存，最主要的原因是它很难解决<strong>对象之间循环引用</strong>的问题。</p>
+<p>比如下面的代码：除了对象 <code>testA</code> 和 <code>testB</code> 互相引用着对方之外，这两个对象再无任何引用。它们因为互相引用，导致引用计数都不为 0，引用计数算法无法通知 GC 回收器回收它们。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">Test</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> Object obj;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">setObj</span><span class="params">(Object obj)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.obj = obj;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">void</span> <span class="title function_">main</span><span class="params">(String[] args)</span> &#123;</span><br><span class="line">        <span class="type">Test</span> <span class="variable">testA</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Test</span>();</span><br><span class="line">        <span class="type">Test</span> <span class="variable">testB</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Test</span>();</span><br><span class="line">        testA.setObj(testB);</span><br><span class="line">        testB.setObj(testA);</span><br><span class="line">        testA = <span class="literal">null</span>;</span><br><span class="line">        testB = <span class="literal">null</span>;</span><br><span class="line">        <span class="comment">// 此时 testA 与 testB 互相引用，计数各为 1，却再也无法被访问</span></span><br><span class="line">        <span class="comment">// 引用计数法无法回收它们；可达性分析则能判定它们不可达并回收</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong>为什么 HotSpot 不用引用计数？</strong> 除了循环引用这个死结，还有两点工程取舍：计数器的加减本身有开销，在多线程下必须保证原子性（CAS 或加锁）；每个对象还要额外字段存放计数。对比之下，Python、PHP 确实使用引用计数，但<strong>必须配合循环检测（cycle detector）</strong>兜底——这是不同取舍，不是”谁对谁错”。</p>
+</blockquote>
+<h2 id="二、可达性分析算法（Reachability-Analysis）"><a href="#二、可达性分析算法（Reachability-Analysis）" class="headerlink" title="二、可达性分析算法（Reachability Analysis）"></a>二、可达性分析算法（Reachability Analysis）</h2><p>引用计数法死于”循环引用”这个死结。既然数不清”被谁引用”，不如换个方向——从”谁能到达它”入手。这就是可达性分析算法。</p>
+<p><strong>概念</strong>：通过一系列称为 <strong>GC Roots</strong> 的对象作为起点，从这些节点开始向下搜索，节点所走过的路径称为引用链（Reference Chain）。当一个对象到 GC Roots 没有任何引用链相连时，证明此对象不可用。</p>
+<p>下图把 GC Roots 的构成与引用链画在一起。注意右侧两个互相引用、却没有任何到 Roots 的引用链的对象——它们正是引用计数收不掉的”循环引用”，在可达性分析下会被判定为不可达、等待回收。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    subgraph ROOTS[&quot;GC Roots（可作为起点的对象）&quot;]
+        R1[&quot;虚拟机栈栈帧中引用的对象&quot;]
+        R2[&quot;方法区类静态属性引用的对象&quot;]
+        R3[&quot;方法区常量引用的对象&quot;]
+        R4[&quot;本地方法栈 JNI 引用的对象&quot;]
+        R5[&quot;被 synchronized 同步锁持有的对象&quot;]
+        R6[&quot;VM 内部引用：基本类型 Class 对象 / 常驻异常对象 / 系统类加载器&quot;]
+    end
+    R1 --&gt; A[&quot;对象 A&quot;]
+    R2 --&gt; A
+    R3 --&gt; A
+    A --&gt; B[&quot;对象 B：可达，存活&quot;]
+    subgraph DEAD[&quot;不可达对象：待回收&quot;]
+        C[&quot;对象 C&quot;] --- D[&quot;对象 D&quot;]
+    end</code></pre>
+
+<p><strong>GC Roots 规范清单</strong>（按 HotSpot 实现，面试常考）：</p>
+<ol>
+<li>虚拟机栈中<strong>栈帧本地变量表引用的对象</strong>；</li>
+<li>方法区中<strong>类静态属性引用的对象</strong>；</li>
+<li>方法区中<strong>常量引用的对象</strong>；</li>
+<li>本地方法栈中 <strong>JNI 引用的对象</strong>；</li>
+<li><strong>Java 虚拟机内部引用</strong>：基本数据类型的 <code>Class</code> 对象、常驻异常对象（如 <code>NullPointerException</code>）、系统类加载器；</li>
+<li><strong>被同步锁（<code>synchronized</code>）持有的对象</strong>；</li>
+<li>反映 JVM 内部情况的 JMXBean、JVMTI 回调、本地代码缓存等。</li>
+</ol>
+<blockquote>
+<p>关键辨析：是”栈帧中<strong>引用的对象</strong>“是 GC Roots，不是”栈”本身；被 <code>synchronized</code> 持有的对象同样算 GC Root，这一点最容易被漏掉。</p>
+</blockquote>
+<h3 id="不可达-≠-立刻死亡：finalize-的最后机会"><a href="#不可达-≠-立刻死亡：finalize-的最后机会" class="headerlink" title="不可达 ≠ 立刻死亡：finalize() 的最后机会"></a>不可达 ≠ 立刻死亡：finalize() 的最后机会</h3><p>知道了 GC Roots，并不意味着不可达对象立刻被判死刑——JVM 还给了它最后一次”复活”的机会，这就是 <code>finalize()</code>（终结方法）。</p>
+<p>即使在可达性分析中不可达，对象也并非一定会被回收。要真正宣告一个对象死亡，至少要经历<strong>两次标记</strong>：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;可达性分析：判定不可达&quot;] --&gt; B&#123;&quot;是否覆盖 finalize&lt;br/&gt;且未被虚拟机调用过？&quot;&#125;
+    B -- 否 --&gt; C[&quot;直接进入待回收集合&quot;]
+    B -- 是 --&gt; D[&quot;放入 F-Queue（Finalization Queue）&quot;]
+    D --&gt; E[&quot;Finalizer 线程触发 finalize&lt;br/&gt;VM 只触发，不等待其结束&quot;]
+    E --&gt; F&#123;&quot;第二次标记时&lt;br/&gt;是否重新挂到引用链？&quot;&#125;
+    F -- 是 --&gt; G[&quot;移出回收集合：对象复活&quot;]
+    F -- 否 --&gt; H[&quot;被回收&quot;]</code></pre>
+
+<ol>
+<li><strong>第一次标记与筛选</strong>：筛选条件是此对象是否有必要执行 <code>finalize()</code>。当对象**没有覆盖 <code>finalize()</code>**，或 <code>finalize()</code> <strong>已经被虚拟机调用过</strong>，虚拟机将这两种情况视为”没有必要执行”，对象直接进入待回收流程。</li>
+<li><strong>放入 F-Queue</strong>：判定有必要执行的对象，会被放入名为 <strong>F-Queue</strong>（Finalization Queue，终结队列）的队列，稍后由一条虚拟机自动建立的、低优先级的 <strong>Finalizer 线程</strong>去触发执行。虚拟机只负责触发，<strong>并不承诺等待它运行结束</strong>——因为若某个对象的 <code>finalize()</code> 执行缓慢甚至死循环，将导致 F-Queue 中其他对象永久等待，甚至拖垮整个内存回收系统。</li>
+<li><strong>第二次标记</strong>：<code>finalize()</code> 是对象逃脱回收的最后机会——只要重新与引用链上的任何一个对象建立关联（例如把自己赋值给某个类变量或对象的成员变量），在第二次标记时它就会被移出”即将回收”的集合，成功复活。而且<strong>虚拟机只会调用一次</strong>，第二次自救必然失败。</li>
+</ol>
+<blockquote>
+<p><strong>版本边界提示（务必看）</strong>：下面这段代码仅用于理解 GC 判定原理，<strong>适用于 JDK 8–27 的默认配置</strong>。JDK 9+ 会报废弃警告，JDK 25+ 的 <code>javac</code> 默认对覆写发出”待移除”告警；<strong>禁止用于生产</strong>。<code>System.gc()</code> 只是”请求”GC，可被 <code>-XX:+DisableExplicitGC</code> 关闭，<code>Thread.sleep(500)</code> 也不能保证 Finalizer 线程已跑完——实际诊断应使用 <code>jcmd</code>&#x2F;JFR，而不是依赖 <code>System.gc()</code>。</p>
+</blockquote>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">FinalizeEscapeGC</span> &#123;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">FinalizeEscapeGC</span> <span class="variable">SAVE_HOOK</span> <span class="operator">=</span> <span class="literal">null</span>;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">protected</span> <span class="type">void</span> <span class="title function_">finalize</span><span class="params">()</span> <span class="keyword">throws</span> Throwable &#123;</span><br><span class="line">        <span class="built_in">super</span>.finalize();</span><br><span class="line">        System.out.println(<span class="string">&quot;finalize() 被执行&quot;</span>);</span><br><span class="line">        <span class="comment">// 把自己重新挂到引用链上，逃过回收</span></span><br><span class="line">        FinalizeEscapeGC.SAVE_HOOK = <span class="built_in">this</span>;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> <span class="type">void</span> <span class="title function_">main</span><span class="params">(String[] args)</span> <span class="keyword">throws</span> InterruptedException &#123;</span><br><span class="line">        SAVE_HOOK = <span class="keyword">new</span> <span class="title class_">FinalizeEscapeGC</span>();</span><br><span class="line">        <span class="comment">// 第一次拯救</span></span><br><span class="line">        SAVE_HOOK = <span class="literal">null</span>;</span><br><span class="line">        System.gc(); <span class="comment">// 请求 GC，不保证立即执行</span></span><br><span class="line">        Thread.sleep(<span class="number">500</span>); <span class="comment">// finalize 优先级低，给它时间执行</span></span><br><span class="line">        <span class="keyword">if</span> (SAVE_HOOK != <span class="literal">null</span>) &#123;</span><br><span class="line">            System.out.println(<span class="string">&quot;第一次：逃脱成功&quot;</span>);</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="comment">// 第二次拯救会失败：finalize() 只会被虚拟机调用一次</span></span><br><span class="line">        SAVE_HOOK = <span class="literal">null</span>;</span><br><span class="line">        System.gc(); <span class="comment">// 请求 GC，不保证立即执行</span></span><br><span class="line">        Thread.sleep(<span class="number">500</span>);</span><br><span class="line">        <span class="keyword">if</span> (SAVE_HOOK == <span class="literal">null</span>) &#123;</span><br><span class="line">            System.out.println(<span class="string">&quot;第二次：逃脱失败，被回收&quot;</span>);</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="finalize-的退场：截至-2026-11-的准确事实"><a href="#finalize-的退场：截至-2026-11-的准确事实" class="headerlink" title="finalize 的退场：截至 2026-11 的准确事实"></a>finalize 的退场：截至 2026-11 的准确事实</h3><p>网上流行的说法是”Java 18 起默认禁用 finalize（JEP 421）”——<strong>这是错误的</strong>。准确的演进时间线如下：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    J9[&quot;JDK 9&lt;br/&gt;finalize 标记废弃 Deprecated&lt;br/&gt;引入 Cleaner 作为替代&quot;] --&gt; J18[&quot;JDK 18 · JEP 421&lt;br/&gt;标记为待移除 deprecated for removal&lt;br/&gt;新增 --finalization=disabled 显式开关&quot;]
+    J18 --&gt; J25[&quot;JDK 25&lt;br/&gt;javac 默认对覆写发出 removal 警告&quot;]
+    J25 --&gt; JNOW[&quot;JDK 26 / 27&lt;br/&gt;默认仍启用，尚未移除&lt;br/&gt;截至 2026-11 依旧如此&quot;]</code></pre>
+
+<ul>
+<li><strong>JDK 9</strong>：<code>Object.finalize()</code> 标记为废弃（Deprecated），引入 <code>Cleaner</code>；JDK 11 移除了 <code>Runtime.runFinalizersOnExit()</code>。</li>
+<li><strong>JDK 18（JEP 421）</strong>：仅把 finalization 标记为 <strong>deprecated for removal（待移除）</strong>，并提供 <code>--finalization=disabled</code> 供<strong>显式</strong>关闭。Java SE 平台规范明确写着：”<em>An Implementation must not, by default, disable finalization.</em>“（实现不得默认禁用 finalization），参考实现 HotSpot 也是 <strong>enabled by default</strong>。</li>
+<li><strong>JDK 25</strong>：<code>javac</code> 默认对覆写 <code>finalize()</code> 发出 removal 警告。</li>
+<li><strong>截至 2026-11（JDK 27 已 GA）</strong>：默认配置下 finalizer <strong>仍然执行、尚未移除</strong>。所以”Java 18 起默认禁用”与 Java SE 26&#x2F;27 规范直接冲突，不要把它写进结论或迁移决策。</li>
+</ul>
+<blockquote>
+<p><strong>生产建议</strong>：不要等它被移除才动手。优先用 **<code>try-with-resources</code> + <code>AutoCloseable</code>**（确定性释放，首选），其次 <code>Cleaner</code> 或 <code>PhantomReference</code>（兜底清理）。可用 <code>jdeprscan --for-removal</code> 扫描第三方 jar 中残留的 finalizer，用 JFR 事件 <code>jdk.FinalizerStatistics</code> 定位 F-Queue 积压。典型正面案例是 <code>DirectByteBuffer</code>&#x2F;Netty 的堆外内存通过 <code>Cleaner</code> 释放——这正是”finalize 退场后替代方案如何工作”的真实写照。</p>
+</blockquote>
+<h2 id="三、四种引用与可达性"><a href="#三、四种引用与可达性" class="headerlink" title="三、四种引用与可达性"></a>三、四种引用与可达性</h2><p>“不可达”的判定还和<strong>引用强度</strong>直接相关。JDK 1.2 起，Java 把引用分为四级，从强到弱依次是：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    REF[&quot;引用类型&quot;] --&gt; S[&quot;强引用 Strong&lt;br/&gt;只要引用还在，永不回收&quot;]
+    REF --&gt; SO[&quot;软引用 Soft&lt;br/&gt;内存不足时才会被回收&quot;]
+    REF --&gt; W[&quot;弱引用 Weak&lt;br/&gt;下一次 GC 就会被回收&quot;]
+    REF --&gt; P[&quot;虚引用 Phantom&lt;br/&gt;不决定存活，仅用于回收通知&quot;]</code></pre>
+
+<table>
+<thead>
+<tr>
+<th>引用类型</th>
+<th>回收时机</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>强引用 Strong</td>
+<td>永不回收（除非断开引用）</td>
+<td>日常 <code>new</code> 出来的普通对象</td>
+</tr>
+<tr>
+<td>软引用 Soft</td>
+<td>内存不足、即将 OOM 前回收</td>
+<td>内存敏感缓存</td>
+</tr>
+<tr>
+<td>弱引用 Weak</td>
+<td>下一次 GC 即回收</td>
+<td><code>WeakHashMap</code>、规范化映射</td>
+</tr>
+<tr>
+<td>虚引用 Phantom</td>
+<td>随时可回收，仅回收时收到通知</td>
+<td>精确跟踪对象回收（配合 <code>ReferenceQueue</code>）</td>
+</tr>
+</tbody></table>
+<p>强引用让对象”绝对可达”；软&#x2F;弱引用不改变可达性判定的基本逻辑，但给了 GC 在内存压力下的回收弹性；虚引用则完全不参与”是否存活”的判定，只做回收通知。这也是为什么 <code>finalize()</code> 被 <code>Cleaner</code>&#x2F;<code>PhantomReference</code> 取代后，资源清理依然可行——它们都建立在引用机制之上，而非不可预测的执行时机。</p>
+<h2 id="两种算法对比"><a href="#两种算法对比" class="headerlink" title="两种算法对比"></a>两种算法对比</h2><table>
+<thead>
+<tr>
+<th>算法</th>
+<th>原理</th>
+<th>优点</th>
+<th>致命缺陷</th>
+<th>典型使用者</th>
+<th>JVM（HotSpot）是否采用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>引用计数法</td>
+<td>数对象的引用次数，为 0 则回收</td>
+<td>实现简单、判定高效</td>
+<td>无法解决循环引用；原子增减有开销</td>
+<td>Python、PHP（配合循环检测）</td>
+<td>否</td>
+</tr>
+<tr>
+<td>可达性分析</td>
+<td>从 GC Roots 出发搜索引用链，不可达则回收</td>
+<td>能解决循环引用、判定准确</td>
+<td>实现复杂；<strong>根节点枚举需 STW</strong>，但并发标记阶段可与用户线程并发</td>
+<td>Java、.NET、Go</td>
+<td>是</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p><strong>关于 STW 的辨析</strong>：严格说，必须 STW（Stop-The-World，暂停所有用户线程）的是<strong>根节点枚举</strong>——引用关系在运行中不断变化，不一致的快照会导致漏标&#x2F;错标，所以必须在安全点暂停。而 CMS&#x2F;G1&#x2F;ZGC&#x2F;Shenandoah 的<strong>并发标记阶段大部分工作可与用户线程并发</strong>。把”可达性分析 &#x3D; 全程停顿”当成结论，会误判现代收集器的停顿表现。</p>
+</blockquote>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”循环引用一定会导致内存泄漏”**——错。只有采用引用计数的系统才会被循环引用困住；JVM 用可达性分析，只要对象与 GC Roots 之间没有引用链，即使是互相引用的两对象也会被回收（本文开头的例子）。</li>
+<li>**”不可达就等于立刻被回收”**——错。还要经过两次标记与 <code>finalize()</code> 筛选；不过 <code>finalize()</code> 已在退场，且执行时机不确定，不要把资源释放寄托在它身上。</li>
+<li><strong>“Java 18 起 finalize 默认禁用了”<strong>——错。JEP 421 只是”待移除”+ 显式开关，规范明令不得默认禁用；</strong>截至 2026-11（JDK 27）默认仍启用</strong>。</li>
+<li>**”可达性分析全程 STW”**——错。只有根节点枚举必须 STW；CMS&#x2F;G1&#x2F;ZGC 的并发标记阶段可与用户线程并发。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><strong>引用计数</strong>简单高效，但解不开循环引用、且有原子增减开销，主流 JVM（HotSpot）未采用；Python&#x2F;PHP 需配合循环检测兜底。</li>
+<li><strong>可达性分析</strong>从 GC Roots 出发搜索引用链，不可达即待回收；GC Roots 要按规范清单记全，尤其别漏 <code>synchronized</code> 持有的对象。</li>
+<li><strong>不可达 ≠ 死亡</strong>：对象需经历两次标记，<code>finalize()</code> 是最后的自救机会且只调用一次。</li>
+<li><strong>finalize 正在退场</strong>：JDK 9 废弃、JDK 18 待移除并提供显式开关，<strong>截至 2026-11（JDK 27）默认仍启用、尚未移除</strong>；生产应改用 <code>try-with-resources</code>&#x2F;<code>Cleaner</code>。</li>
+<li><strong>引用分四级</strong>（强&#x2F;软&#x2F;弱&#x2F;虚）决定回收弹性；根节点枚举需 STW，但并发标记可与用户线程并发——这是理解现代低延迟收集器的前提。</li>
+</ol>
+<p>下一篇，我们将介绍基于这些判定算法的具体<strong>垃圾收集算法</strong>——标记-清除、复制、标记-整理与分代收集。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/GC/" rel="tag"># GC</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/10/11/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3JVM-%E4%B8%83%E7%A7%8D%E5%9E%83%E5%9C%BE%E6%94%B6%E9%9B%86%E5%99%A8/" rel="prev" title="JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）">
+                  <i class="fa fa-angle-left"></i> JVM 十款 GC 全景：Serial → ZGC，20 年取舍逻辑一次讲透（JDK 25 版）
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2020/01/05/IDEA%20%E9%85%8D%E7%BD%AEGradle/" rel="next" title="告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走">
+                  告别 IDEA 自带 Gradle 卡顿：本地安装与配置三步走 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

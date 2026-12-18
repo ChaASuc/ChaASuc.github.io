@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="冷热分层把存储成本砍到 1&#x2F;4，但”注销即删除”没那么简单海量明细的访问模式通常是”最近 7 天要快，更早的很少查”，对应的冷热分层做法是 SSD 放热层、HDD 放温层、对象存储放冷层，到期删分区。这样每 TB 的单价能降下来，算得好的话总成本约为全 SSD 的 1&#x2F;3～1&#x2F;4【推算，单价为假设】。 注销请求要处理的是另一件事：”用户注销了，把他的手机号相关数据删掉">
+<meta property="og:type" content="article">
+<meta property="og:title" content="冷热分层把存储成本砍到 1&#x2F;4，但&quot;注销即删除&quot;没那么简单">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%86%B7%E7%83%AD%E5%88%86%E5%B1%82%E4%B8%8E%E5%90%88%E8%A7%84%E5%88%A0%E9%99%A4/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="冷热分层把存储成本砍到 1&#x2F;4，但”注销即删除”没那么简单海量明细的访问模式通常是”最近 7 天要快，更早的很少查”，对应的冷热分层做法是 SSD 放热层、HDD 放温层、对象存储放冷层，到期删分区。这样每 TB 的单价能降下来，算得好的话总成本约为全 SSD 的 1&#x2F;3～1&#x2F;4【推算，单价为假设】。 注销请求要处理的是另一件事：”用户注销了，把他的手机号相关数据删掉">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="ClickHouse">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="冷热分层">
+<meta property="article:tag" content="TTL">
+<meta property="article:tag" content="个人信息保护">
+<meta property="article:tag" content="合规删除">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%86%B7%E7%83%AD%E5%88%86%E5%B1%82%E4%B8%8E%E5%90%88%E8%A7%84%E5%88%A0%E9%99%A4/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%86%B7%E7%83%AD%E5%88%86%E5%B1%82%E4%B8%8E%E5%90%88%E8%A7%84%E5%88%A0%E9%99%A4/","path":"2026/11/24/系统设计-冷热分层与合规删除/","title":"冷热分层把存储成本砍到 1/4，但\"注销即删除\"没那么简单"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>冷热分层把存储成本砍到 1/4，但"注销即删除"没那么简单 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%86%B7%E7%83%AD%E5%88%86%E5%B1%82%E6%8A%8A%E5%AD%98%E5%82%A8%E6%88%90%E6%9C%AC%E7%A0%8D%E5%88%B0-1-4%EF%BC%8C%E4%BD%86%E2%80%9D%E6%B3%A8%E9%94%80%E5%8D%B3%E5%88%A0%E9%99%A4%E2%80%9D%E6%B2%A1%E9%82%A3%E4%B9%88%E7%AE%80%E5%8D%95"><span class="nav-number">1.</span> <span class="nav-text">冷热分层把存储成本砍到 1&#x2F;4，但”注销即删除”没那么简单</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E9%97%AE%E6%B8%85%E5%9B%9B%E4%BB%B6%E4%BA%8B"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先问清四件事</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E9%87%8F%E7%BA%A7%E6%8E%A8%E7%AE%97%E4%B8%8E%E5%88%86%E5%B1%82%E6%96%B9%E6%A1%88"><span class="nav-number">1.2.</span> <span class="nav-text">二、量级推算与分层方案</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E2%80%9D%E6%B3%A8%E9%94%80%E5%8D%B3%E5%88%A0%E9%99%A4%E2%80%9D%EF%BC%9A%E5%9B%9B%E7%A7%8D%E5%88%A0%E9%99%A4%E5%81%9A%E6%B3%95%E7%9A%84%E5%90%88%E8%A7%84%E4%B8%8E%E4%BB%A3%E4%BB%B7%E5%AF%B9%E6%AF%94"><span class="nav-number">1.3.</span> <span class="nav-text">三、”注销即删除”：四种删除做法的合规与代价对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%8E%A8%E8%8D%90%E6%9E%B6%E6%9E%84%E4%B8%8E%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0"><span class="nav-number">1.4.</span> <span class="nav-text">四、推荐架构与关键实现</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E5%AD%98%E5%82%A8%E7%AD%96%E7%95%A5%E4%B8%8E-TTL-%E8%BF%81%E7%A7%BB%EF%BC%88ClickHouse%EF%BC%8C%E6%9C%8D%E5%8A%A1%E5%99%A8%E9%85%8D%E7%BD%AE-%E5%BB%BA%E8%A1%A8%EF%BC%89"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 存储策略与 TTL 迁移（ClickHouse，服务器配置 + 建表）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E6%89%8B%E6%9C%BA%E5%8F%B7%E6%98%A0%E5%B0%84%E8%A1%A8%EF%BC%88MySQL%EF%BC%8C%E6%95%B0%E6%8D%AE%E9%87%8F-%E7%94%A8%E6%88%B7%E6%95%B0%EF%BC%8C%E4%B8%8D%E6%98%AF%E6%B6%88%E6%81%AF%E6%95%B0%EF%BC%89"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 手机号映射表（MySQL，数据量 &#x3D; 用户数，不是消息数）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E4%BA%8C%E6%AC%A1%E6%94%BE%E5%8F%B7%EF%BC%9A%E4%B8%80%E4%B8%AA%E5%AE%B9%E6%98%93%E8%A2%AB%E5%BF%BD%E7%95%A5%E7%9A%84%E8%BE%B9%E7%95%8C"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 二次放号：一个容易被忽略的边界</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.5.</span> <span class="nav-text">五、没测到的与边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%86%B7%E7%83%AD%E5%88%86%E5%B1%82%E4%B8%8E%E5%90%88%E8%A7%84%E5%88%A0%E9%99%A4/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="冷热分层把存储成本砍到 1&#x2F;4，但&quot;注销即删除&quot;没那么简单 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          冷热分层把存储成本砍到 1/4，但"注销即删除"没那么简单
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="冷热分层把存储成本砍到-1-4，但”注销即删除”没那么简单"><a href="#冷热分层把存储成本砍到-1-4，但”注销即删除”没那么简单" class="headerlink" title="冷热分层把存储成本砍到 1&#x2F;4，但”注销即删除”没那么简单"></a>冷热分层把存储成本砍到 1&#x2F;4，但”注销即删除”没那么简单</h1><p>海量明细的访问模式通常是”最近 7 天要快，更早的很少查”，对应的冷热分层做法是 SSD 放热层、HDD 放温层、对象存储放冷层，到期删分区。这样每 TB 的单价能降下来，算得好的话总成本约为全 SSD 的 1&#x2F;3～1&#x2F;4【推算，单价为假设】。</p>
+<p>注销请求要处理的是另一件事：”用户注销了，把他的手机号相关数据删掉。”在 ClickHouse 里，一个号码几乎出现在每个日分区，按行删除等于重写整表；即使换成轻量删除，默认也是在底层跑 <code>UPDATE _row_exists = 0</code> mutation、物理数据要等 part 被合并才消失（新版本 patch-parts 模式另论），而冷卷上已经关掉了合并。此外，哈希和加密都无法算作删除，密钥还在平台手里，明细里的 <code>msg_id</code>、客户、时间仍能关联回人。<strong>分层降的是单价，”删除”要清点的却是全部副本。</strong></p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字性质声明</strong>：5.8 TB 压缩后数据（单副本）为【推算&#x2F;题设】；SSD 0.5～1 元&#x2F;GB&#x2F;月、HDD 0.2～0.3 元&#x2F;GB&#x2F;月、对象存储 0.1～0.15 元&#x2F;GB&#x2F;月均为【假设，以实际报价为准】，由此得出的全 SSD 约 3,000～6,000 元&#x2F;月、分层约 940～1,460 元&#x2F;月（约 1&#x2F;3～1&#x2F;4）为【推算】。手机号空间”最多 10¹⁰”为【推算，按 11 位且首位为 1 计算】。ClickHouse 轻量删除默认走 <code>UPDATE _row_exists = 0</code> mutation、后台合并才物理删除（patch-parts 模式另论）、<code>ALTER TABLE ... APPLY DELETED MASK</code>（较新版本语法，低版本退化为 <code>OPTIMIZE ... FINAL</code>）为重量级变更、<code>ttl_only_drop_parts</code> 默认 0、<code>merge_with_ttl_timeout</code> 默认 14400 秒（4 小时），均已联网核查官方文档（截至 2026-11）。<strong>法定保存期限与个人信息删除义务的冲突、响应时限、什么算”已删除”，全部【需法务确认】，本文只给技术实现，不构成法律意见。</strong></p>
+</blockquote>
+<h2 id="一、场景与约束：先问清四件事"><a href="#一、场景与约束：先问清四件事" class="headerlink" title="一、场景与约束：先问清四件事"></a>一、场景与约束：先问清四件事</h2><ol>
+<li><strong>冷数据多久被查一次？查冷数据的人能接受等多久？</strong> 几秒、几分钟，还是”提交任务等结果”？这决定冷层是走在线查询还是异步任务。</li>
+<li><strong>合规要求是最长保留还是最少保留？</strong> 超过必须删，还是审计&#x2F;监管要求必须留？两者可能冲突，具体条文<strong>需法务确认</strong>。</li>
+<li><strong>手机号需要可还原吗？</strong> 客服要看到明文，还是只需要能匹配查询？前者需要映射表，后者只要哈希。</li>
+<li><strong>注销请求的响应时限是多少？</strong> 是”立即从所有接口查不到”，还是”N 天内完成物理清除”？这决定用逻辑删除还是必须做物理清除。</li>
+</ol>
+<h2 id="二、量级推算与分层方案"><a href="#二、量级推算与分层方案" class="headerlink" title="二、量级推算与分层方案"></a>二、量级推算与分层方案</h2><p>按 5.8 TB 压缩后数据（单副本）估算【推算，单价为假设】：</p>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>范围</th>
+<th>容量</th>
+<th>介质</th>
+<th>单价假设</th>
+<th>月成本</th>
+<th>查询方式</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>热</td>
+<td>最近 7 天</td>
+<td>约 0.23 TB</td>
+<td>本地 SSD</td>
+<td>0.5～1 元&#x2F;GB&#x2F;月</td>
+<td>约 115～230 元</td>
+<td>直接查，毫秒～秒级</td>
+</tr>
+<tr>
+<td>温</td>
+<td>8～90 天（83 天）</td>
+<td>约 2.67 TB</td>
+<td>本地 HDD</td>
+<td>0.2～0.3 元&#x2F;GB&#x2F;月</td>
+<td>约 535～800 元</td>
+<td>直接查，秒级</td>
+</tr>
+<tr>
+<td>冷</td>
+<td>91～180 天</td>
+<td>约 2.9 TB</td>
+<td>对象存储（S3&#x2F;OSS）</td>
+<td>0.1～0.15 元&#x2F;GB&#x2F;月</td>
+<td>约 290～435 元</td>
+<td>慢路径，几十秒～分钟；提交异步任务</td>
+</tr>
+<tr>
+<td>到期</td>
+<td>超过 180 天</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>—</td>
+<td>整个分区删除</td>
+</tr>
+<tr>
+<td><strong>合计</strong></td>
+<td></td>
+<td></td>
+<td></td>
+<td></td>
+<td><strong>约 940～1,460 元&#x2F;月</strong></td>
+<td>同档单价下全 SSD 约 2,900～5,800 元</td>
+</tr>
+</tbody></table>
+<p><strong>副本会放大成本</strong>：Replicated 表放在 S3 磁盘上时每个副本各存一份（zero-copy 复制默认关闭，也不推荐），冷层成本同样要乘副本数。所以分层降的是<strong>每 TB 的单价</strong>，副本数要单独算。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    IN[&quot;日增 20 亿条明细&quot;] --&gt; HOT[&quot;热层：最近 7 天&lt;br/&gt;本地 SSD&lt;br/&gt;毫秒到秒级&quot;]
+    HOT --&gt;|&quot;TTL 迁移&quot;| WARM[&quot;温层：8 到 90 天&lt;br/&gt;本地 HDD&lt;br/&gt;秒级&quot;]
+    WARM --&gt;|&quot;TTL 迁移&quot;| COLD[&quot;冷层：91 到 180 天&lt;br/&gt;对象存储 S3 / OSS&lt;br/&gt;慢路径&quot;]
+    COLD --&gt;|&quot;180 天到期&quot;| DROP[&quot;定时 DROP PARTITION&lt;br/&gt;整个分区删除&quot;]
+
+    Q[&quot;查询请求&quot;] --&gt; J&#123;&quot;时间范围&quot;&#125;
+    J --&gt;|&quot;90 天以内&quot;| HOT
+    J --&gt;|&quot;90 天以上&quot;| AQ[&quot;异步查询任务&lt;br/&gt;提交 → 执行 → 结果文件通知&quot;]
+    AQ --&gt; COLD</code></pre>
+
+<p>冷层查询的隔离也要设计：查询界面默认只查近 90 天，选 90 天以上要明确提示”查询较慢”并走异步任务；冷查询用单独的用户和资源组（<code>max_threads</code>、<code>max_memory_usage</code> 限制，或单独只读副本），<strong>不和热路径共用资源</strong>。S3 磁盘前面可以配本地 cache 盘。</p>
+<h2 id="三、”注销即删除”：四种删除做法的合规与代价对比"><a href="#三、”注销即删除”：四种删除做法的合规与代价对比" class="headerlink" title="三、”注销即删除”：四种删除做法的合规与代价对比"></a>三、”注销即删除”：四种删除做法的合规与代价对比</h2><table>
+<thead>
+<tr>
+<th>做法</th>
+<th>评价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>直接删明细表该用户的行（<code>ALTER TABLE ... DELETE</code> mutation）</td>
+<td>找到行很便宜（<code>phone_hash</code> 是排序键前缀），但要重写这个号码出现过的<strong>每个</strong>日分区里的 part——一个号码几乎每个日分区都有，一次 mutation 约等于重写整表（5.8 TB × 副本数，冷层还要下载再重传约 2.9 TB）。极低频才能用</td>
+</tr>
+<tr>
+<td>ClickHouse 轻量删除（<code>DELETE FROM</code>，<strong>22.8 引入</strong>，当时为实验性、需 <code>allow_experimental_lightweight_delete=true</code>，后续版本才转正式【文档，以版本为准】）</td>
+<td>默认底层转成 <code>ALTER TABLE ... UPDATE _row_exists = 0</code> mutation（故仍受 mutation 队列与 compact part 重写代价约束，新版本 patch-parts 模式另论），查询立即过滤，物理删除要等 part 被合并重写。<strong>但本设计里早于今天的日分区基本不再合并，冷卷还设了 <code>prefer_not_to_merge</code>，标删的行会物理留存到 180 天 TTL</strong>（备份和 <code>detached</code> 目录里也还有）。所以它只是<strong>逻辑删除</strong>，算不算”已删除”要法务确认</td>
+</tr>
+<tr>
+<td><strong>手机号存 HMAC 哈希，明文在映射表里，注销时删映射</strong></td>
+<td>这是假名化（去标识化），既非匿名化也非删除：HMAC 密钥一直在平台手里，手机号空间不到 10¹⁰，平台随时能对全部号码重算 HMAC 再与明细比对，所以删了映射表<strong>仍然可以还原</strong>；明细里的 <code>msg_id</code>、客户、时间也能和客户侧发送记录关联回人。它降低的是泄露面和查询权限，<strong>不能当作”已删除”</strong></td>
+</tr>
+<tr>
+<td>逐用户加密（crypto-shredding）</td>
+<td>每个用户一个数据密钥，删除请求 &#x3D; 销毁密钥，之后明细里该用户的数据无法解密。彻底，但实现与密钥管理复杂，查询要解密、排序键也不能用密文。HMAC 密钥通常不轮换（轮换会改变哈希、需要重算全部历史），只做保管</td>
+</tr>
+</tbody></table>
+<p><strong>结论</strong>：明细存 HMAC 哈希做假名化 + 访问控制（降低泄露面）；真正的”删除”走<strong>攒批的轻量删除并定期物理清除</strong>，或者用逐用户密钥销毁。无论哪条路，都要清点所有副本——这张清单往往比删除动作本身更花时间：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    REQ[&quot;用户注销 / 删除请求&quot;] --&gt; MAP[&quot;删 phone_registry 明文映射&lt;br/&gt;写 erased_at&quot;]
+    REQ --&gt; BATCH[&quot;按周攒批轻量删除&lt;br/&gt;DELETE FROM ... WHERE phone_hash = ?&quot;]
+    BATCH --&gt; MASK[&quot;写掩码 _row_exists = 0&lt;br/&gt;查询已过滤，物理仍在&quot;]
+    MASK --&gt; PHYS[&quot;定期 APPLY DELETED MASK IN PARTITION（较新版本语法）&lt;br/&gt;或 OPTIMIZE ... FINAL 物理清除（低版本退化）&quot;]
+    PHYS --&gt; SWEEP[&quot;清点全部副本&quot;]
+
+    SWEEP --&gt; S1[&quot;明细表 / 查找表 / 状态事件表&quot;]
+    SWEEP --&gt; S2[&quot;HBase 热层&lt;br/&gt;快照 / WAL / 大合并前残留&quot;]
+    SWEEP --&gt; S3[&quot;Kafka 保留与死信 topic&quot;]
+    SWEEP --&gt; S4[&quot;Distributed 异步发送队列&lt;br/&gt;磁盘 .bin 文件&quot;]
+    SWEEP --&gt; S5[&quot;query_log / S3 前本地 cache 盘&quot;]
+    SWEEP --&gt; S6[&quot;导出文件 / 备份 / 冷层 Parquet / 应用日志&quot;]
+
+    S1 --&gt; AUDIT[&quot;抽查：已处理用户能否被任何接口查到&lt;br/&gt;处理记录留档&quot;]
+    S2 --&gt; AUDIT
+    S3 --&gt; AUDIT
+    S4 --&gt; AUDIT
+    S5 --&gt; AUDIT
+    S6 --&gt; AUDIT</code></pre>
+
+<p>如果有法定保留义务【需法务确认】，可能只能”停止处理”而不能立即删除——业务上要建”诉讼保全”标记并<strong>导出</strong>到合规存储，不留在明细表里。理由：在明细表里打标要靠 mutation；虽然 ClickHouse 支持 <code>TTL ... DELETE WHERE legal_hold = 0</code>，但带 <code>WHERE</code> 的 TTL 会失去整 part 直接丢弃的效率【文档】。</p>
+<h2 id="四、推荐架构与关键实现"><a href="#四、推荐架构与关键实现" class="headerlink" title="四、推荐架构与关键实现"></a>四、推荐架构与关键实现</h2><h3 id="4-1-存储策略与-TTL-迁移（ClickHouse，服务器配置-建表）"><a href="#4-1-存储策略与-TTL-迁移（ClickHouse，服务器配置-建表）" class="headerlink" title="4.1 存储策略与 TTL 迁移（ClickHouse，服务器配置 + 建表）"></a>4.1 存储策略与 TTL 迁移（ClickHouse，服务器配置 + 建表）</h3><figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">&lt;!-- config.d/storage.xml --&gt;</span></span><br><span class="line"><span class="tag">&lt;<span class="name">storage_configuration</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">disks</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">ssd</span>&gt;</span><span class="tag">&lt;<span class="name">path</span>&gt;</span>/data/ssd/<span class="tag">&lt;/<span class="name">path</span>&gt;</span><span class="tag">&lt;/<span class="name">ssd</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">hdd</span>&gt;</span><span class="tag">&lt;<span class="name">path</span>&gt;</span>/data/hdd/<span class="tag">&lt;/<span class="name">path</span>&gt;</span><span class="tag">&lt;/<span class="name">hdd</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">s3_cold</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">type</span>&gt;</span>s3<span class="tag">&lt;/<span class="name">type</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">endpoint</span>&gt;</span>https://bucket.oss-xx.example.com/sms/<span class="tag">&lt;/<span class="name">endpoint</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">use_environment_credentials</span>&gt;</span>true<span class="tag">&lt;/<span class="name">use_environment_credentials</span>&gt;</span></span><br><span class="line">      <span class="comment">&lt;!-- 凭证从环境 / 实例角色读取，不写进配置文件 --&gt;</span></span><br><span class="line">    <span class="tag">&lt;/<span class="name">s3_cold</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">disks</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">policies</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">tiered</span>&gt;</span><span class="tag">&lt;<span class="name">volumes</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">hot</span>&gt;</span><span class="tag">&lt;<span class="name">disk</span>&gt;</span>ssd<span class="tag">&lt;/<span class="name">disk</span>&gt;</span><span class="tag">&lt;/<span class="name">hot</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">warm</span>&gt;</span><span class="tag">&lt;<span class="name">disk</span>&gt;</span>hdd<span class="tag">&lt;/<span class="name">disk</span>&gt;</span><span class="tag">&lt;/<span class="name">warm</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">cold</span>&gt;</span><span class="tag">&lt;<span class="name">disk</span>&gt;</span>s3_cold<span class="tag">&lt;/<span class="name">disk</span>&gt;</span><span class="tag">&lt;<span class="name">prefer_not_to_merge</span>&gt;</span>true<span class="tag">&lt;/<span class="name">prefer_not_to_merge</span>&gt;</span><span class="tag">&lt;/<span class="name">cold</span>&gt;</span></span><br><span class="line">      <span class="comment">&lt;!-- 冷卷不再在 S3 上做合并 --&gt;</span></span><br><span class="line">    <span class="tag">&lt;/<span class="name">volumes</span>&gt;</span><span class="tag">&lt;<span class="name">move_factor</span>&gt;</span>0.1<span class="tag">&lt;/<span class="name">move_factor</span>&gt;</span><span class="tag">&lt;/<span class="name">tiered</span>&gt;</span></span><br><span class="line">    <span class="comment">&lt;!-- 热盘剩余空间低于 10% 时提前把热数据移到下一个卷 --&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">policies</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">storage_configuration</span>&gt;</span></span><br></pre></td></tr></table></figure>
+
+<p>分层 TTL（<code>TO VOLUME &#39;warm&#39;</code> &#x2F; <code>&#39;cold&#39;</code> 和最终 <code>DELETE</code>）<strong>必须在建表时一起定义</strong>。已有大表之后再改有两个坑【文档，以版本为准】：</p>
+<ul>
+<li>新存储策略必须包含旧策略的全部磁盘和卷（顺序要求【需验证】）；题 1 的表若没指定策略用的是 <code>default</code> 策略，<code>tiered</code> 里没有 <code>default</code> 磁盘会报错——要么建表时指定，要么让 hot 卷包含 <code>default</code> 磁盘；</li>
+<li>已有大表后加 TTL 会默认对全表发起一次 mutation（<code>materialize_ttl_after_modify=1</code>）；设为 0 再改，存量 part 没有 TTL 信息，不会过期也不会迁移，之后要按分区逐个 <code>ALTER TABLE ... MATERIALIZE TTL IN PARTITION</code>，或对老分区手工 <code>MOVE PARTITION</code> &#x2F; <code>DROP PARTITION</code>。</li>
+</ul>
+<p><strong>TTL 删除并不天然按分区进行</strong>：TTL 以 part 为单位，默认（<code>ttl_only_drop_parts = 0</code>【文档】）靠 TTL 合并重写 part 来逐行删除，一天分区里的行若在 24 小时内陆续过期，同一分区可能被重写好几次。正确做法是 TTL 表达式用 <code>toStartOfDay(ts)</code> 让整天的行同时过期，并设 <code>ttl_only_drop_parts = 1</code>（整个 part 过期才直接丢弃）。官方文档也推荐分区粒度与 TTL 过期单位一致（都按天），这样 part 自然只含一个时间区间的数据，<code>ttl_only_drop_parts=1</code> 才能高效工作；<code>merge_with_ttl_timeout</code> 默认 14400 秒（4 小时）是最短间隔，不是保证时间【文档】。</p>
+<p><strong>到期删除建议以定时 <code>DROP PARTITION</code> 为主</strong>（结果确定、可审计），TTL 只作兜底。冷卷设了 <code>prefer_not_to_merge</code> 之后，TTL 的整 part 丢弃是否仍然生效【需验证】。</p>
+<h3 id="4-2-手机号映射表（MySQL，数据量-用户数，不是消息数）"><a href="#4-2-手机号映射表（MySQL，数据量-用户数，不是消息数）" class="headerlink" title="4.2 手机号映射表（MySQL，数据量 &#x3D; 用户数，不是消息数）"></a>4.2 手机号映射表（MySQL，数据量 &#x3D; 用户数，不是消息数）</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> phone_registry (</span><br><span class="line">  phone_hash <span class="type">BINARY</span>(<span class="number">16</span>) <span class="keyword">NOT NULL</span> <span class="keyword">PRIMARY KEY</span>,   <span class="comment">-- HMAC-SHA256(phone, 密钥) 取前 16 字节（128 位）</span></span><br><span class="line">  phone_enc  <span class="type">VARBINARY</span>(<span class="number">64</span>) <span class="keyword">NOT NULL</span>,            <span class="comment">-- AES-GCM 加密后的手机号，密钥在 KMS，供客服还原明文</span></span><br><span class="line">  erased_at  DATETIME <span class="keyword">NULL</span>                      <span class="comment">-- 注销时间；非空表示已按用户要求处理</span></span><br><span class="line">);</span><br><span class="line"></span><br><span class="line"><span class="keyword">UPDATE</span> phone_registry <span class="keyword">SET</span> phone_enc <span class="operator">=</span> <span class="string">&#x27;&#x27;</span>, erased_at <span class="operator">=</span> NOW() <span class="keyword">WHERE</span> phone_hash <span class="operator">=</span> ?;</span><br><span class="line"><span class="comment">-- 这一步只是假名化层面的操作；明细里的删除仍要走攒批轻量删除 / 密钥销毁</span></span><br></pre></td></tr></table></figure>
+
+<p>HMAC 密钥要保密并有保管流程：轮换会改变哈希、需要重算全部历史，所以通常不轮换，只做保管。为什么不直接把手机号加密存？加密后每次查询要解密，且不能按密文建前缀索引做高效查询（除非确定性加密，那又等于哈希）；HMAC 哈希可以直接作为排序键，需要明文时查映射表。</p>
+<h3 id="4-3-二次放号：一个容易被忽略的边界"><a href="#4-3-二次放号：一个容易被忽略的边界" class="headerlink" title="4.3 二次放号：一个容易被忽略的边界"></a>4.3 二次放号：一个容易被忽略的边界</h3><p>手机号被回收、二次放号后，同一号码换了主人，但 HMAC 值不变：新机主查投诉会看到前机主的记录；按前机主的请求删除，会删掉新机主的数据（国内是常态，后果和哈希冲突一样）。映射表要加号码归属期 <code>owner_from / owner_to</code>，客服查询和删除都按归属期限定时间范围。</p>
+<h2 id="五、没测到的与边界"><a href="#五、没测到的与边界" class="headerlink" title="五、没测到的与边界"></a>五、没测到的与边界</h2><ul>
+<li>【需验证】冷卷 <code>prefer_not_to_merge</code> 之后 TTL 整 part 丢弃是否仍生效；已有表 <code>MODIFY SETTING storage_policy</code> 的磁盘&#x2F;卷顺序限制；</li>
+<li>【文档，以版本为准】轻量删除起始版本（22.8 引入、当时实验性，转正版本待核实）、<code>lightweight_delete_mode</code> 与 <code>lightweight_deletes_sync</code> 行为、<code>APPLY DELETED MASK IN PARTITION</code> 的具体起始版本【待核实】（较新版本语法，低版本退化为 <code>OPTIMIZE ... FINAL</code>）；轻量删除默认走 <code>UPDATE _row_exists = 0</code> mutation，是逻辑删除，物理清除需要 <code>APPLY DELETED MASK</code> 或 <code>OPTIMIZE ... FINAL</code>；</li>
+<li>【需法务确认】保留期、删除义务、响应时限、什么算”已删除”——本文不提供法律结论；</li>
+<li>【推算 &#x2F; 假设】全部容量与成本数字、手机号空间估算；</li>
+<li>【运维边界】TTL 迁移期间大量分区同时迁移会占满带宽，要错开时间、限制后台移动线程；对象存储不可用时冷层查询失败不应影响热层，要监控冷层查询失败率。</li>
+</ul>
+<p>防复发的动作：定期抽查”已处理用户的哈希是否还能通过任何接口查到数据”，覆盖 HBase、导出文件、备份；把处理记录（时间、请求来源）留档，作为合规证据。</p>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li><strong>“HMAC 哈希后删映射表就等于删除”。</strong> 这只做到假名化，匿名化和删除都不成立：密钥还在平台手里，手机号空间小到可以暴力枚举，平台随时能重算关联。</li>
+<li><strong>“轻量删除执行完数据就没了”。</strong> 默认 <code>lightweight_delete_mode = alter_update</code> 下它底层就是 <code>ALTER TABLE ... UPDATE _row_exists = 0</code> mutation（新版本 patch-parts 模式另论），并非”只写掩码那么轻”；掩码让查询立即过滤但物理行还在，冷卷关掉合并后数据会留到 180 天 TTL，备份和 <code>detached</code> 目录里也还有。</li>
+<li><strong>“TTL 会按分区自动整块删”。</strong> 默认 <code>ttl_only_drop_parts=0</code> 是逐行删、靠合并重写；要整 part 丢弃必须显式设为 1，并让分区粒度与 TTL 单位一致。</li>
+<li><strong>“到期删除交给 TTL 就行”。</strong> TTL 是异步调度、有最短间隔，结果不如定时 <code>DROP PARTITION</code> 确定；后者更适合审计。</li>
+<li><strong>“删了明细表就删干净了”。</strong> 还要清点查找表、状态事件表、HBase 快照与 WAL、Kafka 死信 topic、<code>Distributed</code> 的 <code>.bin</code> 文件、<code>query_log</code>、本地 cache 盘、导出文件、备份、冷层 Parquet 和应用日志。</li>
+<li><strong>“分层只是省钱的优化”。</strong> 冷查询还会引入异步化、资源隔离、缓存盘等一系列设计，不是改个存储策略就结束。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li>分层方案：热 7 天（SSD）、温 8～90 天（HDD）、冷 91～180 天（对象存储）、到期整分区删除；总成本约为全 SSD 的 1&#x2F;3～1&#x2F;4【推算，单价为假设】，但副本数要单独乘。</li>
+<li>TTL 必须建表时定义；<code>ttl_only_drop_parts=1</code> + 按天分区 + <code>toStartOfDay(ts)</code> 才能整 part 丢弃；到期删除以定时 <code>DROP PARTITION</code> 为主、TTL 兜底。</li>
+<li>手机号存 HMAC 哈希只是假名化，不是删除；真正的删除走攒批轻量删除 + 定期物理清除，或逐用户密钥销毁（crypto-shredding）。</li>
+<li>删除必须清点全部副本，并抽查”已处理用户是否还能被查到”；二次放号场景要按归属期限定查询与删除范围。</li>
+<li>分层节省的是每 TB 单价；删除还要清点全部技术副本，并处理法律边界：法定保存期限与删除义务的冲突、什么算”已删除”，一律需法务确认后再定技术方案。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/ClickHouse/" rel="tag"># ClickHouse</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%86%B7%E7%83%AD%E5%88%86%E5%B1%82/" rel="tag"># 冷热分层</a>
+              <a href="/tags/TTL/" rel="tag"># TTL</a>
+              <a href="/tags/%E4%B8%AA%E4%BA%BA%E4%BF%A1%E6%81%AF%E4%BF%9D%E6%8A%A4/" rel="tag"># 个人信息保护</a>
+              <a href="/tags/%E5%90%88%E8%A7%84%E5%88%A0%E9%99%A4/" rel="tag"># 合规删除</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%BF%9D%E8%AF%81%E7%99%BE%E5%88%86%E7%99%BE%E6%88%90%E5%8A%9F%E8%AF%9D%E6%9C%AF/" rel="prev" title="「保证 100% 成功」怎么回应：从话术到技术兜底">
+                  <i class="fa fa-angle-left"></i> 「保证 100% 成功」怎么回应：从话术到技术兜底
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%B8%A4%E5%B1%82%E5%AF%B9%E8%B4%A6%E5%8F%A3%E5%BE%84/" rel="next" title="大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异">
+                  大盘和通道账单差了 0.3%：两层对账分开监控误差与结算差异 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

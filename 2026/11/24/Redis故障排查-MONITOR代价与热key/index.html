@@ -1,0 +1,594 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源排查 Redis 卡顿，第一反应往往是开 MONITOR 看实时命令流。但在一个接近跑满的实例上挂一个 MONITOR 客户端，SET 吞吐从 44.3 万掉到 30.7 万请求&#x2F;秒，降约 **31%**——排查工具本身成了新的故障源。更难察觉的是：Redis 没跑满时它几乎”无影响”，这个假象会让人误以为可以长期">
+<meta property="og:type" content="article">
+<meta property="og:title" content="挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MONITOR%E4%BB%A3%E4%BB%B7%E4%B8%8E%E7%83%ADkey/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源排查 Redis 卡顿，第一反应往往是开 MONITOR 看实时命令流。但在一个接近跑满的实例上挂一个 MONITOR 客户端，SET 吞吐从 44.3 万掉到 30.7 万请求&#x2F;秒，降约 **31%**——排查工具本身成了新的故障源。更难察觉的是：Redis 没跑满时它几乎”无影响”，这个假象会让人误以为可以长期">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Redis">
+<meta property="article:tag" content="MONITOR">
+<meta property="article:tag" content="热key">
+<meta property="article:tag" content="LFU">
+<meta property="article:tag" content="吞吐">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MONITOR%E4%BB%A3%E4%BB%B7%E4%B8%8E%E7%83%ADkey/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MONITOR%E4%BB%A3%E4%BB%B7%E4%B8%8E%E7%83%ADkey/","path":"2026/11/24/Redis故障排查-MONITOR代价与热key/","title":"挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E6%8C%82%E7%9D%80-MONITOR-%E6%8E%92%E6%9F%A5%EF%BC%8CSET-%E5%90%9E%E5%90%90%E6%8E%89-31-%EF%BC%9A%E6%8E%92%E6%9F%A5%E5%B7%A5%E5%85%B7%E6%9C%AC%E8%BA%AB%E5%B0%B1%E6%98%AF%E6%95%85%E9%9A%9C%E6%BA%90"><span class="nav-number">1.</span> <span class="nav-text">挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E7%AC%AC%E4%B8%80%E7%89%88%E2%80%9D%E5%87%A0%E4%B9%8E%E6%97%A0%E5%BD%B1%E5%93%8D%E2%80%9D%E6%98%AF%E4%B8%AA%E5%81%87%E8%B1%A1"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：第一版”几乎无影响”是个假象</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E5%85%B3%E6%8E%89-MONITOR%EF%BC%8C%E5%86%8D%E6%8D%A2%E4%BD%8E%E4%BB%A3%E4%BB%B7%E6%89%8B%E6%AE%B5"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：先关掉 MONITOR，再换低代价手段</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9A%E6%8A%8A-Redis-%E5%8E%8B%E6%BB%A1%EF%BC%8C%E4%BA%A4%E6%9B%BF%E6%B5%8B%E4%B8%89%E6%AC%A1"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：把 Redis 压满，交替测三次</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9A%E7%83%AD-key-%E6%80%8E%E4%B9%88%E5%8F%91%E7%8E%B0%EF%BC%8C%E5%8F%88%E6%80%8E%E4%B9%88%E6%B2%BB%E7%90%86"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：热 key 怎么发现，又怎么治理</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%B8%A4%E7%BB%84%E6%95%B0%E5%AD%97%E6%94%BE%E4%B8%80%E8%B5%B7%E7%9C%8B"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：两组数字放一起看</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%EF%BC%9A%E6%8A%8A%E6%8E%92%E6%9F%A5%E5%B7%A5%E5%85%B7%E5%BD%93%E6%88%90%E4%B8%80%E4%B8%AA%E5%8F%98%E9%87%8F"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发：把排查工具当成一个变量</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MONITOR%E4%BB%A3%E4%BB%B7%E4%B8%8E%E7%83%ADkey/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="挂着-MONITOR-排查，SET-吞吐掉-31-：排查工具本身就是故障源"><a href="#挂着-MONITOR-排查，SET-吞吐掉-31-：排查工具本身就是故障源" class="headerlink" title="挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源"></a>挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源</h1><p>排查 Redis 卡顿，第一反应往往是开 <code>MONITOR</code> 看实时命令流。但在一个接近跑满的实例上挂一个 <code>MONITOR</code> 客户端，SET 吞吐从 <strong>44.3 万</strong>掉到 <strong>30.7 万请求&#x2F;秒</strong>，降约 **31%**——排查工具本身成了新的故障源。更难察觉的是：Redis 没跑满时它几乎”无影响”，这个假象会让人误以为可以长期开着。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：第一版”几乎无影响”是个假象"><a href="#一、现象：第一版”几乎无影响”是个假象" class="headerlink" title="一、现象：第一版”几乎无影响”是个假象"></a>一、现象：第一版”几乎无影响”是个假象</h2><p><strong>第一版实验</strong>（<code>rd2_monitor.out</code>，已被取代）：压测程序和 <code>redis-cli monitor</code> 都在 Redis 所在容器里，50 个并发、没有 pipeline，吞吐约 <strong>7 万请求&#x2F;秒</strong>，<code>MONITOR</code> 只让吞吐下降约 **3–7%**。</p>
+<p>这个结论不可靠，原因很直接：<strong>当时 Redis 没有被压满</strong>（约 7 万&#x2F;秒远低于实例能力），<code>MONITOR</code> 多出来的 CPU 被空闲的 CPU 吸收了。只有把实例压到接近饱和，代价才会显形——这正是排查时最危险的情形：业务本来就在喊慢，你再挂一个 <code>MONITOR</code>，等于往快满的机器上又塞了一个消费者。</p>
+<h2 id="二、止损：先关掉-MONITOR，再换低代价手段"><a href="#二、止损：先关掉-MONITOR，再换低代价手段" class="headerlink" title="二、止损：先关掉 MONITOR，再换低代价手段"></a>二、止损：先关掉 MONITOR，再换低代价手段</h2><p>一旦怀疑 <code>MONITOR</code> 在拖慢实例：</p>
+<ol>
+<li><strong>立刻停流</strong>：<code>redis-cli</code> 里按 <code>Ctrl-C</code>（SIGINT）；telnet 会话用 <code>QUIT</code> 或 <code>RESET</code>（Redis 6.2+ 支持 <code>RESET</code> 退出监控模式）。</li>
+<li><strong>改用低代价手段</strong>：先用 <code>SLOWLOG GET</code>、<code>INFO commandstats</code>、<code>LATENCY DOCTOR</code> 看已经有记录的慢命令，而不是复制全量命令流。</li>
+<li><strong>必须采样时缩短窗口</strong>：只抓几秒，并且避开业务高峰；<code>MONITOR</code> 会把<strong>所有命令（含参数）</strong>镜像给这个客户端，生产环境不要长时间开（官方还明确：管理类命令不记录、<code>AUTH</code> 敏感信息被遮蔽，<code>QUIT</code> 不记录）。</li>
+</ol>
+<h2 id="三、排查：把-Redis-压满，交替测三次"><a href="#三、排查：把-Redis-压满，交替测三次" class="headerlink" title="三、排查：把 Redis 压满，交替测三次"></a>三、排查：把 Redis 压满，交替测三次</h2><p><strong>重做实验</strong>【实测，<code>rd2_monitor2.out</code>】：</p>
+<ul>
+<li>压测端放到<strong>独立容器</strong>（同一个 docker 网络），排除客户端 CPU 干扰；</li>
+<li><code>redis-benchmark -n 1000000 -c 50 -P 16 --threads 4 -t set,get</code>；</li>
+<li>基线和挂 <code>MONITOR</code>（另一个容器里 <code>redis-cli monitor &gt; /dev/null</code>）<strong>交替各 3 次</strong>；</li>
+<li>同时记录 Redis 进程的 CPU 秒数（<code>used_cpu_user + used_cpu_sys</code> 的增量）。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>SET（请求&#x2F;秒）</th>
+<th>GET（请求&#x2F;秒）</th>
+<th>Redis CPU 增量 &#x2F; 压测耗时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>基线 #1 &#x2F; #2 &#x2F; #3</td>
+<td>443,459 &#x2F; 443,459 &#x2F; 444,050</td>
+<td>499,002 &#x2F; 443,656 &#x2F; 443,853</td>
+<td>4.1 &#x2F; 4.3 &#x2F; 4.2 秒；5.2 &#x2F; 5.4 &#x2F; 5.4 秒（约 79% 个核）</td>
+</tr>
+<tr>
+<td>挂 MONITOR #1 &#x2F; #2 &#x2F; #3</td>
+<td><strong>307,220 &#x2F; 306,937 &#x2F; 306,843</strong></td>
+<td><strong>332,557 &#x2F; 284,981 &#x2F; 307,125</strong></td>
+<td>6.0 &#x2F; 6.4 &#x2F; 6.3 秒；7.2 &#x2F; 7.7 &#x2F; 7.4 秒（约 83-84% 个核）</td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;压测端独立容器：50 并发，pipeline 16&quot;] --&gt; B&#123;&quot;是否挂 MONITOR？&quot;&#125;
+    B --&gt;|&quot;基线&quot;| C[&quot;SET 约 44.3 万/秒 · CPU 约 79% 个核&quot;]
+    C --&gt; D[&quot;交替 3 次，吞吐稳定&quot;]
+    B --&gt;|&quot;另一个容器挂 MONITOR&quot;| E[&quot;SET 约 30.7 万/秒 · CPU 约 83-84% 个核&quot;]
+    E --&gt; F[&quot;降约 31% · 多花约 2 秒 CPU&quot;]
+    classDef fast fill:#e6f7e6,stroke:#2b8a3e,color:#222
+    classDef slow fill:#ffe6e6,stroke:#c92a2a,color:#222
+    class C,D fast
+    class E,F slow</code></pre>
+
+<p><strong>读法</strong>【实测】：Redis 接近跑满一个核（约 80%）时，挂一个 <code>MONITOR</code> 客户端让 <strong>SET 吞吐下降约 31%<strong>（443k → 307k），</strong>GET 下降约 31–36%<strong>（逐次对比各自的基线），同样的压测多花了约 2 秒 CPU。SET 的 3 次结果几乎一样（307k），</strong>不是噪声</strong>。</p>
+<p>官方文档的提醒是”单个 <code>MONITOR</code> 客户端可以让吞吐下降一半以上”（截至 2026-11 的 Redis 官方文档，并给出一组”非科学”的 benchmark：SET 约 95k → 42k、GET 约 104k → 45k）；本机测到约三分之一，量级方向一致但条件不同，不能直接横比。结论是：<strong>没跑满时看起来几乎无影响，跑满时影响明显</strong>。</p>
+<h2 id="四、解决：热-key-怎么发现，又怎么治理"><a href="#四、解决：热-key-怎么发现，又怎么治理" class="headerlink" title="四、解决：热 key 怎么发现，又怎么治理"></a>四、解决：热 key 怎么发现，又怎么治理</h2><p>热 key 的危害不在”访问次数多”本身，而在于<strong>资源消耗集中在单个节点</strong>：某个 key 的操作很重、或单次传输数据量很大，就会压垮所在分片的 CPU 或网络带宽【经验值，本篇没测】。</p>
+<p><strong>发现路径</strong>【实测】：</p>
+<ol>
+<li><p><strong><code>--hotkeys</code> 有硬性前提</strong>。默认淘汰策略（<code>noeviction</code>）下直接报错：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">ERR An LFU maxmemory policy is not selected, access frequency not tracked</span><br></pre></td></tr></table></figure>
+
+<p>官方文档也明确：<code>--hotkeys</code> 仅在 <code>maxmemory-policy</code> 为 <code>volatile-lfu</code> 或 <code>allkeys-lfu</code> 时可用。</p>
+</li>
+<li><p><strong><code>OBJECT FREQ</code> 不是访问次数</strong>。切到 <code>allkeys-lfu</code> 后，对 <code>hotkey</code> 累计再访问 1000 &#x2F; 6000 &#x2F; 26000 次，<code>OBJECT FREQ hotkey</code> 分别是 <strong>22 &#x2F; 34 &#x2F; 81</strong>。它是 LFU 的<strong>对数概率计数器</strong>（Morris counter，范围 <strong>0–255</strong>，受 <code>lfu-log-factor</code>、<code>lfu-decay-time</code> 影响），不是计数。官方 <code>OBJECT FREQ</code> 文档也把它定义为”logarithmic access frequency counter”，且只在 LFU 策略下可用。</p>
+</li>
+<li><p><strong>改策略要谨慎</strong>。改淘汰策略会影响缓存行为（切换后 LRU &#x2F; LFU 数据需要一段时间调整），<strong>不要为了找热 key 在线上随手改</strong>。</p>
+</li>
+<li><p><strong>其他发现手段</strong>：代理层 &#x2F; 客户端侧统计，或抓一小段时间的 <code>MONITOR</code> 采样（注意上一节的代价）。截至 2026-11，Redis 8.6 还引入了 <code>HOTKEYS</code> 命令组，可按 CPU &#x2F; NET 维度采集 top-k 热 key（来自官方发布说明，本文未实测）。完整语法是 <code>HOTKEYS START METRICS count [CPU] [NET] [COUNT k] [DURATION seconds] [SAMPLE ratio] [SLOTS count slot [slot ...]]</code>——其中 <code>METRICS</code> 的 <code>count</code> 及其后 <code>CPU</code> &#x2F; <code>NET</code> 至少指定一个是必填项，漏掉会直接报 <code>ERR syntax error</code>；CPU &#x2F; NET 维度正是通过 <code>METRICS</code> 传入的。可执行示例：<code>HOTKEYS START METRICS 2 CPU NET COUNT 10 DURATION 30 SAMPLE 5</code>；采集后用 <code>HOTKEYS GET</code> 读结果、<code>HOTKEYS STOP</code> 停止采集、<code>HOTKEYS RESET</code> 清空已采集数据（同样来自官方发布说明，本文未实测）。</p>
+</li>
+</ol>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;怀疑热 key&quot;] --&gt; B&#123;&quot;当前 maxmemory-policy 是 LFU 吗？&quot;&#125;
+    B --&gt;|&quot;否，如 noeviction&quot;| C[&quot;--hotkeys 报 ERR，不可用&quot;]
+    C --&gt; D&#123;&quot;愿意切策略吗？&quot;&#125;
+    D --&gt;|&quot;愿意，且在低峰&quot;| E[&quot;切 allkeys-lfu 后用 --hotkeys&quot;]
+    D --&gt;|&quot;不愿意&quot;| F[&quot;代理层/客户端采样，或 MONITOR 短时采样&quot;]
+    B --&gt;|&quot;是&quot;| G[&quot;--hotkeys + OBJECT FREQ 看对数计数&quot;]
+    F --&gt; H[&quot;注意：MONITOR 在跑满时代价明显&quot;]
+    E --&gt; I[&quot;治理：本地缓存 / 多副本 / 读从库&quot;]
+    G --&gt; I
+    H --&gt; I</code></pre>
+
+<p><strong>治理方法</strong>【经验值，本篇没测】：应用内本地缓存、热 key 拆成多个副本 key（<code>key#1..N</code> 随机读）、避免集群里单分片过热、必要时读从库。本篇只验证了<strong>发现工具的前提条件</strong>和 <code>MONITOR</code> 的代价，没有复现热 key 本身对吞吐的影响。</p>
+<h2 id="五、前后对比：两组数字放一起看"><a href="#五、前后对比：两组数字放一起看" class="headerlink" title="五、前后对比：两组数字放一起看"></a>五、前后对比：两组数字放一起看</h2><p><strong>表 1 · <code>MONITOR</code> 前后吞吐</strong>（同一组交替实验，SET 三次结果几乎一致，非噪声）：</p>
+<ul>
+<li>SET：**443k → 307k，约 -31%**；</li>
+<li>GET：**499k&#x2F;444k&#x2F;444k → 333k&#x2F;285k&#x2F;307k，逐次约 -31% 至 -36%**；</li>
+<li>CPU：基线约 79% 个核 → 挂 <code>MONITOR</code> 后约 83–84% 个核，压测多花约 2 秒 CPU。</li>
+</ul>
+<p><strong>表 2 · <code>OBJECT FREQ</code> 是 probalistic 计数，不是次数</strong>（切到 <code>allkeys-lfu</code> 后累计访问）：</p>
+<table>
+<thead>
+<tr>
+<th>累计访问次数</th>
+<th>1,000</th>
+<th>6,000</th>
+<th>26,000</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>OBJECT FREQ</code> 返回值</td>
+<td><strong>22</strong></td>
+<td><strong>34</strong></td>
+<td><strong>81</strong></td>
+</tr>
+</tbody></table>
+<p>官方默认 <code>lfu-log-factor 10</code>、<code>lfu-decay-time 1</code>（分钟），计数器范围 0–255；factor 越大越难逼近最大值，低区间的分辨率也越低。所以 <strong>22 &#x2F; 34 &#x2F; 81 只能用来排序，不能当成 QPS</strong>。</p>
+<h2 id="六、防复发：把排查工具当成一个变量"><a href="#六、防复发：把排查工具当成一个变量" class="headerlink" title="六、防复发：把排查工具当成一个变量"></a>六、防复发：把排查工具当成一个变量</h2><ul>
+<li><strong>规范</strong>：线上禁止长时间挂 <code>MONITOR</code>；需要时限定秒数、避开高峰，并明确告知业务方可能影响。</li>
+<li><strong>工具选择顺序</strong>：<code>SLOWLOG</code> &#x2F; <code>INFO</code> &#x2F; 代理与客户端采样 → <code>--hotkeys</code>（先确认 LFU 策略）→ 短时 <code>MONITOR</code> 采样。</li>
+<li><strong>配置</strong>：不要为了排查在线切换 <code>maxmemory-policy</code>；若本来就是 LFU 策略，<code>OBJECT FREQ</code> 和 <code>--hotkeys</code> 可以直接用。</li>
+<li><strong>治理</strong>：热 key 靠本地缓存、多副本、读从库和分片再平衡，而不是靠不停地抓包观测【经验值】。</li>
+<li><strong>测量纪律</strong>：压测端要和被测实例隔离（本次第一版就栽在同容器）；基线与实验交替多次；算百分位时窗口要和事件对齐。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“<code>MONITOR</code> 只是读操作，不影响性能”</strong> —— 错。它把全部命令镜像给一个客户端，官方明确警告可让吞吐下降一半以上；本次实测接近跑满时降约 31%。</li>
+<li><strong>“我测过，<code>MONITOR</code> 几乎无影响”</strong> —— 那多半是 Redis 没压满，空闲 CPU 吸收了额外开销（本次第一版就是这样，已作废）。</li>
+<li><strong>“<code>redis-cli --hotkeys</code> 拿来就能用”</strong> —— 错。它要求 <code>maxmemory-policy</code> 是 <code>volatile-lfu</code> 或 <code>allkeys-lfu</code>，否则报 <code>ERR</code>。</li>
+<li><strong>“<code>OBJECT FREQ</code> 返回的就是访问次数”</strong> —— 错。它是 0–255 的对数概率计数器，1000 &#x2F; 6000 &#x2F; 26000 次访问对应 22 &#x2F; 34 &#x2F; 81，只能用于相对排序。</li>
+<li><strong>“热 key 危害可以用单实例压测证明”</strong> —— 不能用”单个 key 与随机 10 万个 key 吞吐一样”来证明；单实例上 key 分布本就不该影响总吞吐。危害体现在集群里压垮单个分片【经验值】。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><code>MONITOR</code> 不是免费的：接近跑满一个核时，挂一个客户端让 SET 降约 **31%**、GET 降约 **31–36%**，并多耗约 2 秒 CPU；没跑满时”几乎无影响”是假象。</li>
+<li>止损顺序：<strong>停掉 <code>MONITOR</code> → 改用 <code>SLOWLOG</code>&#x2F;<code>INFO</code> → 必须采样就缩短窗口、避开高峰</strong>。</li>
+<li><code>--hotkeys</code> 要求 LFU 策略；<code>OBJECT FREQ</code> 返回 0–255 的对数计数器（22&#x2F;34&#x2F;81 对应 1000&#x2F;6000&#x2F;26000 次），只能排序，不能当 QPS，且不要为排查在线切策略。</li>
+<li>热 key 治理靠本地缓存、多副本、读从库；其危害在于集群单分片资源集中，本篇没有复现数据。</li>
+<li>测量本身要可控：压测端隔离、基线与实验交替、窗口与事件对齐，否则会得出”无影响”的错误结论。</li>
+</ol>
+<blockquote>
+<p><strong>实测边界与待核实</strong>：<code>MONITOR</code> 的 31% 与 CPU 数字来自单机、小规模、Docker 网络、特定压测参数（<code>-n 1000000 -c 50 -P 16 --threads 4</code>）的环境，不可外推为生产 SLA。Redis 官方 benchmark 的”下降一半以上”条件与本机不同，不能直接横比。热 key 的治理方法（本地缓存、多副本、读从库）为工程经验，本篇未测；Redis 8.6 的 <code>HOTKEYS START</code> 来自官方发布说明，本文未实测，具体参数与可用性「待核实」。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Redis/" rel="tag"># Redis</a>
+              <a href="/tags/MONITOR/" rel="tag"># MONITOR</a>
+              <a href="/tags/%E7%83%ADkey/" rel="tag"># 热key</a>
+              <a href="/tags/LFU/" rel="tag"># LFU</a>
+              <a href="/tags/%E5%90%9E%E5%90%90/" rel="tag"># 吞吐</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A4%A7key%E4%B8%8E%E6%85%A2%E5%91%BD%E4%BB%A4/" rel="prev" title="DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久">
+                  <i class="fa fa-angle-left"></i> DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Prometheus%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-rate%E7%AA%97%E5%8F%A3/" rel="next" title="5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑">
+                  5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

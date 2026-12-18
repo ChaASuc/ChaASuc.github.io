@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="2 亿行加字段加索引：MySQL 在线变更如何不停服给 2 亿行的订单表加非空字段、建索引，最大的风险是 DDL 在等元数据锁（Metadata Lock，MDL）时，把后面到达的所有读写一起堵在身后：表看起来没被锁，业务却全线超时。本文用 MySQL 8.0.25 上的一组实测（30 万行表）把三件事拆开：INSTANT 加列为什么能瞬间完成、INPLACE 加索引的边界在哪、lock_wait">
+<meta property="og:type" content="article">
+<meta property="og:title" content="2 亿行加字段加索引：MySQL 在线变更如何不停服">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-MySQL%E5%9C%A8%E7%BA%BF%E5%8F%98%E6%9B%B4/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="2 亿行加字段加索引：MySQL 在线变更如何不停服给 2 亿行的订单表加非空字段、建索引，最大的风险是 DDL 在等元数据锁（Metadata Lock，MDL）时，把后面到达的所有读写一起堵在身后：表看起来没被锁，业务却全线超时。本文用 MySQL 8.0.25 上的一组实测（30 万行表）把三件事拆开：INSTANT 加列为什么能瞬间完成、INPLACE 加索引的边界在哪、lock_wait">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="元数据锁">
+<meta property="article:tag" content="Online DDL">
+<meta property="article:tag" content="数据库变更">
+<meta property="article:tag" content="主从复制">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-MySQL%E5%9C%A8%E7%BA%BF%E5%8F%98%E6%9B%B4/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-MySQL%E5%9C%A8%E7%BA%BF%E5%8F%98%E6%9B%B4/","path":"2026/11/24/系统设计-MySQL在线变更/","title":"2 亿行加字段加索引：MySQL 在线变更如何不停服"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>2 亿行加字段加索引：MySQL 在线变更如何不停服 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#2-%E4%BA%BF%E8%A1%8C%E5%8A%A0%E5%AD%97%E6%AE%B5%E5%8A%A0%E7%B4%A2%E5%BC%95%EF%BC%9AMySQL-%E5%9C%A8%E7%BA%BF%E5%8F%98%E6%9B%B4%E5%A6%82%E4%BD%95%E4%B8%8D%E5%81%9C%E6%9C%8D"><span class="nav-number">1.</span> <span class="nav-text">2 亿行加字段加索引：MySQL 在线变更如何不停服</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E6%8A%8A%E9%A3%8E%E9%99%A9%E7%82%B9%E6%91%86%E5%87%BA%E6%9D%A5"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先把风险点摆出来</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E7%AE%97%E6%B3%95%E4%B8%8E%E7%89%88%E6%9C%AC%E4%BA%8B%E5%AE%9E%EF%BC%9A%E5%93%AA%E4%BA%9B%E7%BB%93%E8%AE%BA%E6%98%AF%E8%81%94%E7%BD%91%E6%A0%B8%E6%9F%A5%E8%BF%87%E7%9A%84"><span class="nav-number">1.2.</span> <span class="nav-text">二、算法与版本事实：哪些结论是联网核查过的</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%A8%E8%8D%90%E6%96%B9%E6%A1%88%E4%B8%8E%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0"><span class="nav-number">1.3.</span> <span class="nav-text">三、推荐方案与关键实现</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88-lock-wait-timeout-%E6%95%91%E4%B8%8D%E4%BA%86%E4%BD%A0%EF%BC%9AMDL-%E6%8E%92%E9%98%9F%E6%97%B6%E5%BA%8F"><span class="nav-number">1.4.</span> <span class="nav-text">四、为什么 lock_wait_timeout 救不了你：MDL 排队时序</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%BB%B6%E4%BC%B8%EF%BC%9A5-7-%E2%86%92-8-0-%E7%9A%84-5-%E5%88%86%E9%92%9F%E5%81%9C%E6%9C%BA%E7%AA%97%E5%8F%A3%E6%80%8E%E4%B9%88%E5%AE%88%E4%BD%8F"><span class="nav-number">1.5.</span> <span class="nav-text">五、延伸：5.7 → 8.0 的 5 分钟停机窗口怎么守住</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-MySQL%E5%9C%A8%E7%BA%BF%E5%8F%98%E6%9B%B4/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="2 亿行加字段加索引：MySQL 在线变更如何不停服 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          2 亿行加字段加索引：MySQL 在线变更如何不停服
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="2-亿行加字段加索引：MySQL-在线变更如何不停服"><a href="#2-亿行加字段加索引：MySQL-在线变更如何不停服" class="headerlink" title="2 亿行加字段加索引：MySQL 在线变更如何不停服"></a>2 亿行加字段加索引：MySQL 在线变更如何不停服</h1><p>给 2 亿行的订单表加非空字段、建索引，最大的风险是 <strong>DDL 在等元数据锁（Metadata Lock，MDL）时，把后面到达的所有读写一起堵在身后</strong>：表看起来没被锁，业务却全线超时。本文用 MySQL 8.0.25 上的一组实测（30 万行表）把三件事拆开：<code>INSTANT</code> 加列为什么能瞬间完成、<code>INPLACE</code> 加索引的边界在哪、<code>lock_wait_timeout</code> 为什么只能给阻塞封顶却不能消除阻塞。推荐顺序是：<strong>先排长事务 → INSTANT 加列 → INPLACE 加索引 → 低峰执行 → 保留回退路径</strong>；2 亿行的耗时不要从 30 万行实验外推，必须在同规模数据上演练。</p>
+<span id="more"></span>
+
+<h2 id="一、场景与约束：先把风险点摆出来"><a href="#一、场景与约束：先把风险点摆出来" class="headerlink" title="一、场景与约束：先把风险点摆出来"></a>一、场景与约束：先把风险点摆出来</h2><p>场景【假设】：订单表约 <strong>2 亿行</strong>，MySQL 8.0.x，业务高峰 9–22 点，要求新增一个非空字段并在其上加索引，尽量不停服。</p>
+<p>实测环境【实测，素材本机】：MySQL 8.0.25、<strong>30 万行</strong>测试表。后文所有”秒级”数字都来自这个规模，<strong>不是 2 亿行的生产数据</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>数字</th>
+<th>值</th>
+<th>性质与口径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>目标表行数</td>
+<td>2 亿行</td>
+<td>【假设】场景给定</td>
+</tr>
+<tr>
+<td>实测表行数</td>
+<td>30 万行</td>
+<td>【实测】素材本机</td>
+</tr>
+<tr>
+<td><code>INSTANT</code> 加列耗时</td>
+<td>0.14 秒</td>
+<td>【实测】30 万行，非空字段带默认值</td>
+</tr>
+<tr>
+<td>建一个二级索引</td>
+<td>约 1.1 秒</td>
+<td>【实测】30 万行，数据全在内存</td>
+</tr>
+<tr>
+<td>2 亿行建索引耗时</td>
+<td>无法给出</td>
+<td>【推算】按行数线性外推只是<strong>下限</strong>，真实耗时必须演练</td>
+</tr>
+<tr>
+<td>MDL 排队导致查询被堵</td>
+<td>约 5.8 秒</td>
+<td>【实测】不设 <code>lock_wait_timeout</code>、有长事务未提交时</td>
+</tr>
+<tr>
+<td>设 3 秒超时后的实际阻塞</td>
+<td>约 2.5 秒</td>
+<td>【实测】DDL 开始 0.5 秒后发出的普通 SELECT</td>
+</tr>
+</tbody></table>
+<p>四个风险点里，第一个最危险：</p>
+<ol>
+<li><strong>元数据锁排队（最危险）</strong>：DDL 在开始和结束阶段都要拿 MDL。只要有一个长事务没提交，DDL 就等在那里，<strong>之后到达的所有读写都排在 DDL 后面</strong>，表等于不可用。它比”DDL 本身慢”危险得多，因为现象是”数据库还活着，但所有请求都卡住”。</li>
+<li><strong>主从延迟</strong>：从库回放 DDL 通常单线程，主库上 DDL 跑多久，从库就落后多久。</li>
+<li><strong>IO 与磁盘空间</strong>：建索引要读全表、写索引文件；<code>COPY</code> 算法还要复制整张表。</li>
+<li><strong>应用兼容</strong>：加字段和改代码必须能并存——新旧代码同时在线时，新字段要有默认值兜底。</li>
+</ol>
+<h2 id="二、算法与版本事实：哪些结论是联网核查过的"><a href="#二、算法与版本事实：哪些结论是联网核查过的" class="headerlink" title="二、算法与版本事实：哪些结论是联网核查过的"></a>二、算法与版本事实：哪些结论是联网核查过的</h2><p>技术选型前先把版本事实钉死（截至 2026-11，已联网核对 MySQL 官方文档及多方资料；本机实测只覆盖 8.0.25）：</p>
+<table>
+<thead>
+<tr>
+<th>事实</th>
+<th>版本&#x2F;条件</th>
+<th>性质</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ALGORITHM=INSTANT</code> 加列只改元数据，不重建表</td>
+<td>MySQL <strong>8.0.12+</strong></td>
+<td>【文档】联网核查</td>
+</tr>
+<tr>
+<td><code>INSTANT</code> 加列可指定任意位置（<code>FIRST</code>&#x2F;<code>AFTER</code>）</td>
+<td>**8.0.29+**；之前只能加在表末尾</td>
+<td>【文档】联网核查</td>
+</tr>
+<tr>
+<td><code>INSTANT</code> 删列</td>
+<td>**8.0.29+**；更早版本会重建表</td>
+<td>【文档】联网核查</td>
+</tr>
+<tr>
+<td><code>ADD INDEX</code> 不支持 <code>INSTANT</code>（需 <code>INPLACE</code>）</td>
+<td>所有 8.0 版本</td>
+<td>【实测 8.0.25】本机报 <code>ERROR 1845</code>；公开资料中 1845&#x2F;1846 两种错误码并存，以所用版本实测为准</td>
+</tr>
+<tr>
+<td><code>INSTANT</code> 不能与 <code>LOCK=NONE</code> 等子句同写，报 <code>ERROR 1221</code></td>
+<td>实测 8.0.25</td>
+<td>【实测】素材本机，其他版本待核实</td>
+</tr>
+<tr>
+<td><code>INPLACE</code> 加索引允许并发 DML，但开始&#x2F;结束仍要拿短暂排他 MDL</td>
+<td>MySQL 8.0</td>
+<td>【文档】联网核查</td>
+</tr>
+<tr>
+<td><code>mysql_native_password</code> 8.0.34 起废弃、8.4 默认禁用、9.0 移除</td>
+<td>官方手册</td>
+<td>【文档】联网核查（见第五节）</td>
+</tr>
+</tbody></table>
+<p>四种路径的对比：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>对读写的影响</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ALGORITHM=INSTANT</code> 加列</td>
+<td>只改数据字典</td>
+<td>瞬间完成，不阻塞 DML</td>
+<td><strong>加列首选</strong>；前提：版本支持、表无全文索引、行格式兼容</td>
+</tr>
+<tr>
+<td><code>ALGORITHM=INPLACE, LOCK=NONE</code> 加索引</td>
+<td>后台重建，允许并发 DML</td>
+<td>开始&#x2F;结束短暂拿排他 MDL；期间占用 IO</td>
+<td><strong>加索引首选</strong></td>
+</tr>
+<tr>
+<td><code>ALGORITHM=COPY</code></td>
+<td>建临时表全量复制</td>
+<td>全程阻塞写入</td>
+<td>2 亿行<strong>绝不接受</strong>；显式写算法让它在不支持时报错，而不是静默降级</td>
+</tr>
+<tr>
+<td>gh-ost &#x2F; pt-online-schema-change</td>
+<td>影子表 + 增量同步</td>
+<td>可暂停、可限速、对从库延迟友好</td>
+<td>超大表、从库延迟敏感、<code>INPLACE</code> 不支持的变更才上</td>
+</tr>
+</tbody></table>
+<p><strong>关键点</strong>：显式写 <code>ALGORITHM=...</code> 不是走形式，而是<strong>让不满足条件时直接报错</strong>，避免 MySQL 静默降级成 <code>COPY</code>，在 2 亿行上锁几个小时。</p>
+<h2 id="三、推荐方案与关键实现"><a href="#三、推荐方案与关键实现" class="headerlink" title="三、推荐方案与关键实现"></a>三、推荐方案与关键实现</h2><p>整体流程如下（顶格 Mermaid，已渲染验证）：</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;变更申请：2 亿行表加非空字段 + 索引&quot;] --&gt; B&#123;&quot;执行前检查：有长事务吗？&quot;&#125;
+  B --&gt;|&quot;有&quot;| B1[&quot;先处理长事务 / 改到低峰窗口&quot;]
+  B1 --&gt; B
+  B --&gt;|&quot;无&quot;| C[&quot;SET SESSION lock_wait_timeout=2&lt;br/&gt;ALTER TABLE ADD COLUMN ... ALGORITHM=INSTANT&quot;]
+  C --&gt; D&#123;&quot;拿到 MDL 了吗？&quot;&#125;
+  D --&gt;|&quot;1205 超时&quot;| C
+  D --&gt;|&quot;成功&quot;| E[&quot;旧代码靠 DEFAULT 照常运行&lt;br/&gt;再发布使用新字段的新代码&quot;]
+  E --&gt; F[&quot;SET SESSION lock_wait_timeout=2&lt;br/&gt;ALTER TABLE ADD INDEX ... ALGORITHM=INPLACE, LOCK=NONE&quot;]
+  F --&gt; G[&quot;监控 Threads_running / 从库延迟 / DDL metrics&quot;]
+  G --&gt; H&#123;&quot;延迟或线程数异常？&quot;&#125;
+  H --&gt;|&quot;是&quot;| I[&quot;DROP INDEX 回滚&lt;br/&gt;新字段先别删&quot;]
+  H --&gt;|&quot;否&quot;| J[&quot;完成；确认不再需要后再 DROP COLUMN&quot;]</code></pre>
+
+<p><strong>步骤 1：执行前先找长事务</strong>（有就先处理，别硬上）</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> trx_id, trx_mysql_thread_id, trx_started,</span><br><span class="line">       TIMESTAMPDIFF(<span class="keyword">SECOND</span>, trx_started, NOW()) <span class="keyword">AS</span> secs,</span><br><span class="line">       <span class="keyword">LEFT</span>(trx_query, <span class="number">60</span>) q</span><br><span class="line"><span class="keyword">FROM</span> information_schema.innodb_trx</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> trx_started LIMIT <span class="number">10</span>;</span><br><span class="line"><span class="keyword">SHOW</span> <span class="keyword">FULL</span> PROCESSLIST;   <span class="comment">-- 重点找 Sleep 且 Time 很大、仍持有事务的连接</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>步骤 2：INSTANT 加列，带”拿不到锁就放弃”的循环重试</strong></p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">for</span> i <span class="keyword">in</span> $(<span class="built_in">seq</span> 1 30); <span class="keyword">do</span></span><br><span class="line">  mysql -e <span class="string">&quot;SET SESSION lock_wait_timeout=2; \</span></span><br><span class="line"><span class="string">    ALTER TABLE orders ADD COLUMN channel TINYINT NOT NULL DEFAULT 0, ALGORITHM=INSTANT;&quot;</span> &amp;&amp; <span class="built_in">break</span></span><br><span class="line">  <span class="built_in">echo</span> <span class="string">&quot;第 <span class="variable">$i</span> 次拿不到元数据锁，稍后重试&quot;</span></span><br><span class="line">  <span class="built_in">sleep</span> $((<span class="number">5</span> + RANDOM % <span class="number">10</span>))</span><br><span class="line"><span class="keyword">done</span></span><br></pre></td></tr></table></figure>
+
+<p>注意【实测】：<code>lock_wait_timeout=2</code> 时 DDL 2 秒放弃并报 <code>ERROR 1205</code>；不设的话，后面到达的查询被堵了约 5.8 秒。超时设小（1–2 秒）、重试加随机抖动、只在低峰窗口执行。</p>
+<p><strong>步骤 3：INPLACE 加索引</strong></p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SET</span> SESSION lock_wait_timeout <span class="operator">=</span> <span class="number">2</span>;</span><br><span class="line"><span class="keyword">ALTER TABLE</span> orders <span class="keyword">ADD</span> INDEX idx_user_created (user_id, created_at),</span><br><span class="line">  ALGORITHM<span class="operator">=</span>INPLACE, LOCK<span class="operator">=</span><span class="keyword">NONE</span>;</span><br></pre></td></tr></table></figure>
+
+<p><strong>步骤 4：执行期间监控</strong></p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SHOW</span> <span class="keyword">GLOBAL</span> STATUS <span class="keyword">LIKE</span> <span class="string">&#x27;Threads_running&#x27;</span>;          <span class="comment">-- 活跃线程是否飙升</span></span><br><span class="line"><span class="keyword">SHOW</span> REPLICA STATUS\G                                <span class="comment">-- 关注 Seconds_Behind_Source</span></span><br><span class="line"><span class="keyword">SET</span> <span class="keyword">GLOBAL</span> innodb_monitor_enable <span class="operator">=</span> <span class="string">&#x27;module_ddl&#x27;</span>;     <span class="comment">-- 计数器默认关闭，先打开</span></span><br><span class="line"><span class="keyword">SELECT</span> name, count, status <span class="keyword">FROM</span> information_schema.innodb_metrics</span><br><span class="line"> <span class="keyword">WHERE</span> name <span class="keyword">LIKE</span> <span class="string">&#x27;ddl%&#x27;</span>;</span><br><span class="line"><span class="comment">-- 更细的进度：先启用 stage/innodb/alter% 埋点及对应 consumer，</span></span><br><span class="line"><span class="comment">-- 再查 performance_schema.events_stages_current</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>步骤 5：代码发布顺序</strong></p>
+<p>先加字段（旧代码不认识该字段也能跑，因为有 <code>DEFAULT</code>）→ 再发布使用新字段的代码 → 最后（可选）补约束。新旧代码并存期间不会出错。</p>
+<h2 id="四、为什么-lock-wait-timeout-救不了你：MDL-排队时序"><a href="#四、为什么-lock-wait-timeout-救不了你：MDL-排队时序" class="headerlink" title="四、为什么 lock_wait_timeout 救不了你：MDL 排队时序"></a>四、为什么 <code>lock_wait_timeout</code> 救不了你：MDL 排队时序</h2><p>【实测，MySQL 8.0.25】：长事务不提交时 DDL 等待，之后到达的普通查询被一并堵住约 5.8 秒；设 <code>lock_wait_timeout=2/3</code> 后 DDL 到时放弃（错误 1205），但 <strong>DDL 等锁期间到达的查询最多仍会被堵 <code>lock_wait_timeout</code> 秒</strong>（3 秒设置下实测被堵约 2.5 秒）。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant TX as 长事务
+    participant DDL as DDL
+    participant Q as 普通查询
+    TX-&gt;&gt;DDL: 持有元数据锁未提交
+    DDL-&gt;&gt;DDL: 等待 MDL（受 lock_wait_timeout 限制）
+    Q-&gt;&gt;DDL: 到达，排在 DDL 之后
+    Note over DDL,Q: 实测：不设超时时查询被堵约 5.8 秒
+    alt 设置了 lock_wait_timeout=2
+        DDL--&gt;&gt;TX: 2 秒后放弃，报 ERROR 1205
+        DDL--&gt;&gt;Q: 放行（3 秒设置下实测约堵 2.5 秒）
+    else 未设置超时
+        TX-&gt;&gt;DDL: 事务迟迟不提交
+        DDL--&gt;&gt;Q: 查询一直堵到事务结束
+    end</code></pre>
+
+<p>所以这句话要写进 runbook：**<code>lock_wait_timeout</code> 只能给阻塞时间封顶，不能消除阻塞。** 真正的解法是执行前排空长事务，并且只在低峰窗口动手。</p>
+<p>上线前还要逐项过这几个边界：</p>
+<ul>
+<li>版本是否支持 <code>INSTANT</code>（<code>SELECT VERSION()</code>，8.0.12+）；</li>
+<li>表上是否有触发器、外键、全文索引（会改变可用的算法）；</li>
+<li>磁盘剩余空间 ≥ 索引大小的 2 倍；</li>
+<li>主从延迟监控与告警是否就位；</li>
+<li>在线加索引期间并发写入的变更暂存在在线 DDL 日志里，超过 <code>innodb_online_alter_log_max_size</code>（默认 128 MB，【文档】具体默认值以所跑版本为准，<strong>待核实</strong>）时 DDL 失败回滚（<code>ERROR 1799</code>），按演练测出的写入量调大它；</li>
+<li><code>innodb_tmpdir</code> 所在磁盘要放得下排序临时文件；</li>
+<li><strong>长时间运行的 INPLACE DDL 在提交阶段还要再拿一次排他 MDL</strong>——等锁超时会让数小时的建索引整体回滚，提交前同样要排掉长事务。</li>
+</ul>
+<p><strong>回滚</strong>：删索引很快（<code>DROP INDEX ... ALGORITHM=INPLACE, LOCK=NONE</code>）；删列在 8.0.29+ 可用 <code>INSTANT</code>，更早版本会重建表、代价大。回滚条件事先写好：主从延迟超过 N 秒且持续增长、<code>Threads_running</code> 超阈值、出现 MDL 堆积。原则是<strong>新字段先别删</strong>——它有默认值，旧代码不受影响，先回退代码即可；删字段留到确认不再需要之后。</p>
+<h2 id="五、延伸：5-7-→-8-0-的-5-分钟停机窗口怎么守住"><a href="#五、延伸：5-7-→-8-0-的-5-分钟停机窗口怎么守住" class="headerlink" title="五、延伸：5.7 → 8.0 的 5 分钟停机窗口怎么守住"></a>五、延伸：5.7 → 8.0 的 5 分钟停机窗口怎么守住</h2><p>候选素材里还有一道相关题（Q46）：线上 MySQL 5.7 升级到 8.0，允许停机不超过 5 分钟。思路是<strong>不能原地升级</strong>——停库、升级数据字典的耗时取决于表&#x2F;对象数量，大实例保证不了 5 分钟，出问题只能靠备份恢复。做法是搭一个 8.0 从库持续复制，验证充分后用不到 5 分钟的主从切换完成升级。5.7 主 → 8.0 从的复制方向官方支持，<strong>反方向（8.0 主 → 5.7 从）官方不支持</strong>，所以回滚窗口主要在切换之前。</p>
+<p>兼容性检查（命令与结论来自素材，未在本机验证，标【文档&#x2F;待核实】）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># MySQL Shell 升级检查器；--config-path 必须给，否则查不出配置文件里已移除的变量</span></span><br><span class="line">mysqlsh root@old-57-host:3306 -- util checkForServerUpgrade \</span><br><span class="line">  --target-version=8.0.36 --output-format=JSON --config-path=/etc/my.cnf &gt; check.json</span><br><span class="line"><span class="comment"># 注意：mysqlcheck --check-upgrade 只检查表对当前 5.7 是否需要修复，</span></span><br><span class="line"><span class="comment"># 查不出 8.0 的不兼容项，不能代替升级检查器</span></span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>兼容性问题</th>
+<th>表现</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>新增保留字 <code>RANK</code>、<code>LAG</code>、<code>WINDOW</code>、<code>OVER</code>、<code>SYSTEM</code> 等</td>
+<td>用作表名&#x2F;列名&#x2F;别名时语法错误</td>
+<td>加反引号或改名</td>
+</tr>
+<tr>
+<td>默认字符集变 <code>utf8mb4</code>、排序规则变 <code>utf8mb4_0900_ai_ci</code></td>
+<td>与 <code>utf8mb4_general_ci</code> 混用报 <code>Illegal mix of collations</code></td>
+<td>建表脚本里同时写 <code>COLLATE</code>；迁移期可用已废弃的 <code>default_collation_for_utf8mb4</code> 过渡</td>
+</tr>
+<tr>
+<td>默认认证插件变 <code>caching_sha2_password</code></td>
+<td>老驱动连不上</td>
+<td>升级驱动；8.0 可临时用 <code>default_authentication_plugin=mysql_native_password</code>，但【文档】该插件 8.0.34 起废弃、8.4 默认禁用、9.0 已移除，<strong>不能当作长期方案</strong></td>
+</tr>
+<tr>
+<td><code>GROUP BY</code> 不再隐式排序</td>
+<td>依赖分组后自动有序的查询变了</td>
+<td>显式写 <code>ORDER BY</code></td>
+</tr>
+<tr>
+<td>查询缓存、<code>PASSWORD()</code>、<code>NO_AUTO_CREATE_USER</code>、<code>GRANT … IDENTIFIED BY</code> 被移除</td>
+<td><code>my.cnf</code> 写了 <code>query_cache_*</code> 或 <code>NO_AUTO_CREATE_USER</code> 会<strong>启动失败</strong></td>
+<td>升级前从配置里删掉；授权改成先 <code>CREATE USER</code> 再 <code>GRANT</code></td>
+</tr>
+<tr>
+<td><code>lower_case_table_names</code></td>
+<td>8.0 初始化后不能再改</td>
+<td>新实例初始化时就设成与老库一致</td>
+</tr>
+<tr>
+<td>优化器行为变化（哈希连接、派生表合并等）</td>
+<td>少数查询计划变坏</td>
+<td>用 <code>pt-upgrade</code> 回放慢日志对比，坏的加索引或优化器提示</td>
+</tr>
+</tbody></table>
+<p>切换步骤要写成脚本并在预发<strong>演练计时</strong>：进入只读 → 等 8.0 追平（<code>WAIT_FOR_EXECUTED_GTID_SET</code>）→ 提升新主 → 切 VIP&#x2F;代理流量。切换之后回滚非常有限：官方不支持反向复制，业内演练的 8.0→5.7 反向复制通道不在官方支持范围，且有字符集、认证插件、本地 binlog 等一串约束——这部分素材未在 5.7 环境实测（本机没有 5.7），<strong>待核实</strong>。真实项目里，靠的是前面 1–2 周的验证期和只读流量灰度换信心，而不是指望切换后能一键回退。</p>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li>**”INSTANT 加列 &#x3D; 万事大吉”**：<code>INSTANT</code> 只覆盖元数据变更；加索引必须走 <code>INPLACE</code>，而且带 <code>FULLTEXT</code> 索引、<code>COMPRESSED</code> 行格式等情形会让 <code>INSTANT</code> 失效。显式写算法、让它报错，比静默降级安全。</li>
+<li>**”INPLACE 就是完全不锁表”**：开始和结束阶段仍要拿短暂排他 MDL，提交阶段的等锁超时会让几个小时的工作整体回滚。</li>
+<li>**”设了 <code>lock_wait_timeout</code> 就不会卡住业务”**：它只封顶自己的等待时间；等锁期间到达的读写仍会被堵最多一个超时时长。真正要紧的是执行前排空长事务。</li>
+<li>**”30 万行 0.14 秒，2 亿行也就几分钟”**：<code>INSTANT</code> 加列确实与行数关系不大，但建索引不是。素材明确写了”按行数线性外推只是下限，本机数据全在内存里”，必须在同规模数据上演练。</li>
+<li>**”5.7→8.0 原地升级最省事”**：停机时间不可控，回滚只能靠备份恢复；搭从库 + 充分验证 + 快速切换才是 5 分钟窗口的做法。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li>大表在线变更的第一风险是<strong>元数据锁排队</strong>，DDL 执行时间反在其次；执行前用 <code>information_schema.innodb_trx</code> 排掉长事务是硬前提。</li>
+<li>MySQL 8.0 的标准组合是 <strong>INSTANT 加列（8.0.12+）+ INPLACE&#x2F;LOCK&#x3D;NONE 加索引</strong>；显式指定算法以避免静默降级为 <code>COPY</code>。</li>
+<li><code>lock_wait_timeout</code> 配随机抖动重试能封顶阻塞，但<strong>不能消除阻塞</strong>；只在低峰窗口执行，并盯住 <code>Threads_running</code>、从库延迟和 MDL 堆积。</li>
+<li>回滚以”先回退代码、新字段保留”为原则；删列在 8.0.29+ 才是 <code>INSTANT</code>。</li>
+<li>5.7→8.0 的 5 分钟窗口靠”建从库 + 验证期 + 快速切换”，原地升级做不到；切换后回滚能力极有限，验证期长度才是关键。</li>
+</ol>
+<blockquote>
+<p><strong>素材与验证说明</strong>：本文骨架来自 findJ 23 号素材 Q30、Q46。Q30 的 <code>INSTANT</code> 加列、加索引报错码、MDL 排队、超时行为为素材本机【实测】（MySQL 8.0.25，30 万行表）；版本能力与认证插件变更已联网核查官方资料；Q46 的升级流程、命令与兼容性清单素材标注”本机未运行”，已在正文标【文档&#x2F;待核实】，请勿当成实测结论。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E5%85%83%E6%95%B0%E6%8D%AE%E9%94%81/" rel="tag"># 元数据锁</a>
+              <a href="/tags/Online-DDL/" rel="tag"># Online DDL</a>
+              <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93%E5%8F%98%E6%9B%B4/" rel="tag"># 数据库变更</a>
+              <a href="/tags/%E4%B8%BB%E4%BB%8E%E5%A4%8D%E5%88%B6/" rel="tag"># 主从复制</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-Webhook%E5%95%86%E6%88%B7%E9%9A%94%E7%A6%BB/" rel="prev" title="给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离">
+                  <i class="fa fa-angle-left"></i> 给 5000 个商户推 Webhook：慢商户不拖累别人，靠的是按商户隔离
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%91%8A%E8%AD%A6%E6%94%B6%E6%95%9B%E4%B8%8E%E6%8A%91%E5%88%B6/" rel="next" title="221 条告警收敛成 1 条，但根因晚到 8 秒就全乱了">
+                  221 条告警收敛成 1 条，但根因晚到 8 秒就全乱了 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

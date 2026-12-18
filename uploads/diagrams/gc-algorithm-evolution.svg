@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 460" width="960" height="460" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#64748b"/>
+    </marker>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eef2f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="460" fill="url(#bg)"/>
+  <text x="480" y="34" text-anchor="middle" font-size="22" font-weight="700" fill="#0f172a">垃圾收集算法的演进主线：每一步都在解决上一步的缺陷</text>
+
+  <!-- 四个算法卡片 -->
+  <g>
+    <rect x="30" y="70" width="205" height="120" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="132" y="98" text-anchor="middle" font-size="17" font-weight="700" fill="#1e40af">标记-清除</text>
+    <text x="132" y="122" text-anchor="middle" font-size="12.5" fill="#475569">标记存活对象，统一回收</text>
+    <text x="132" y="144" text-anchor="middle" font-size="12.5" fill="#16a34a">✓ 实现简单、无需移动对象</text>
+    <text x="132" y="166" text-anchor="middle" font-size="12.5" fill="#dc2626">✗ 内存碎片、分配慢</text>
+  </g>
+  <g>
+    <rect x="265" y="70" width="205" height="120" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="367" y="98" text-anchor="middle" font-size="17" font-weight="700" fill="#1e40af">复制算法</text>
+    <text x="367" y="122" text-anchor="middle" font-size="12.5" fill="#475569">存活对象复制到另一半空间</text>
+    <text x="367" y="144" text-anchor="middle" font-size="12.5" fill="#16a34a">✓ 无碎片、分配快</text>
+    <text x="367" y="166" text-anchor="middle" font-size="12.5" fill="#dc2626">✗ 空间利用率仅 50%</text>
+  </g>
+  <g>
+    <rect x="500" y="70" width="205" height="120" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="602" y="98" text-anchor="middle" font-size="17" font-weight="700" fill="#1e40af">标记-整理</text>
+    <text x="602" y="122" text-anchor="middle" font-size="12.5" fill="#475569">存活对象向一端滑动整理</text>
+    <text x="602" y="144" text-anchor="middle" font-size="12.5" fill="#16a34a">✓ 无碎片、空间充分</text>
+    <text x="602" y="166" text-anchor="middle" font-size="12.5" fill="#dc2626">✗ 移动对象、整理耗时</text>
+  </g>
+  <g>
+    <rect x="735" y="70" width="195" height="120" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="1.5"/>
+    <text x="832" y="98" text-anchor="middle" font-size="17" font-weight="700" fill="#1e40af">分代收集</text>
+    <text x="832" y="122" text-anchor="middle" font-size="12.5" fill="#475569">按存活周期分区、因地制宜</text>
+    <text x="832" y="144" text-anchor="middle" font-size="12.5" fill="#16a34a">✓ 组合前述算法、扬长避短</text>
+    <text x="832" y="166" text-anchor="middle" font-size="12.5" fill="#dc2626">✗ 不是新算法，是组织策略</text>
+  </g>
+
+  <!-- 演进箭头与说明 -->
+  <line x1="237" y1="130" x2="262" y2="130" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="249" y="210" text-anchor="middle" font-size="11" fill="#64748b">解决碎片</text>
+  <line x1="472" y1="130" x2="497" y2="130" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="484" y="210" text-anchor="middle" font-size="11" fill="#64748b">解决空间</text>
+  <line x1="707" y1="130" x2="732" y2="130" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="719" y="210" text-anchor="middle" font-size="11" fill="#64748b">因地制宜</text>
+
+  <!-- 分隔线 -->
+  <line x1="30" y1="232" x2="930" y2="232" stroke="#cbd5e1" stroke-width="1" stroke-dasharray="5,4"/>
+  <text x="480" y="258" text-anchor="middle" font-size="15" font-weight="600" fill="#334155">工程实现：算法思想在 HotSpot 中的落地与演进</text>
+
+  <!-- 时间线 -->
+  <line x1="60" y1="320" x2="900" y2="320" stroke="#94a3b8" stroke-width="2"/>
+  <g font-size="12" fill="#334155">
+    <circle cx="95" cy="320" r="6" fill="#1e40af"/><text x="95" y="350" text-anchor="middle" font-weight="700">JDK 8</text><text x="95" y="370" text-anchor="middle">Parallel GC 默认</text><text x="95" y="388" text-anchor="middle">CMS 可选</text>
+    <circle cx="255" cy="320" r="6" fill="#1e40af"/><text x="255" y="350" text-anchor="middle" font-weight="700">JDK 9</text><text x="255" y="370" text-anchor="middle">G1 成为默认</text>
+    <circle cx="415" cy="320" r="6" fill="#dc2626"/><text x="415" y="350" text-anchor="middle" font-weight="700">JDK 14</text><text x="415" y="370" text-anchor="middle">CMS 被移除</text>
+    <circle cx="575" cy="320" r="6" fill="#1e40af"/><text x="575" y="350" text-anchor="middle" font-weight="700">JDK 15</text><text x="575" y="370" text-anchor="middle">ZGC 转正</text>
+    <circle cx="735" cy="320" r="6" fill="#1e40af"/><text x="735" y="350" text-anchor="middle" font-weight="700">JDK 21</text><text x="735" y="370" text-anchor="middle">分代 ZGC</text>
+    <circle cx="895" cy="320" r="6" fill="#059669"/><text x="895" y="350" text-anchor="middle" font-weight="700">JDK 25</text><text x="895" y="370" text-anchor="middle">分代 Shenandoah</text>
+  </g>
+
+  <rect x="60" y="410" width="840" height="36" rx="6" fill="#dbeafe"/>
+  <text x="480" y="433" text-anchor="middle" font-size="13" fill="#1e3a8a">分代思想未过时：ZGC、Shenandoah 近年纷纷"补上"分代，恰恰印证了弱分代假说的价值</text>
+</svg>

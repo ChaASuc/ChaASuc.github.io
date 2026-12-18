@@ -1,0 +1,684 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="RAG 点踩率 25% 却检索正确：问题出在检索之后“离线 Recall@5 92%，上线点踩率 25%”——这两个数字并不矛盾，因为它们根本不在同一层：Recall 衡量的是”相关片段有没有被召回”，点踩衡量的是”用户满不满意”，中间还隔着上下文拼装、提示词、模型生成、引用展示和体验因素。更扎心的是，抽样 100 条点踩里有 40 条检索结果其实是对的：先别急着换向量模型，这 40 条的问题全部">
+<meta property="og:type" content="article">
+<meta property="og:title" content="RAG 点踩率 25% 却检索正确：问题出在检索之后">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-RAG%E7%82%B9%E8%B8%A9%E7%8E%87%E5%AE%9A%E4%BD%8D/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="RAG 点踩率 25% 却检索正确：问题出在检索之后“离线 Recall@5 92%，上线点踩率 25%”——这两个数字并不矛盾，因为它们根本不在同一层：Recall 衡量的是”相关片段有没有被召回”，点踩衡量的是”用户满不满意”，中间还隔着上下文拼装、提示词、模型生成、引用展示和体验因素。更扎心的是，抽样 100 条点踩里有 40 条检索结果其实是对的：先别急着换向量模型，这 40 条的问题全部">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="RAG">
+<meta property="article:tag" content="评测体系">
+<meta property="article:tag" content="点踩分析">
+<meta property="article:tag" content="链路追踪">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-RAG%E7%82%B9%E8%B8%A9%E7%8E%87%E5%AE%9A%E4%BD%8D/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-RAG%E7%82%B9%E8%B8%A9%E7%8E%87%E5%AE%9A%E4%BD%8D/","path":"2026/11/24/AI工程-RAG点踩率定位/","title":"RAG 点踩率 25% 却检索正确：问题出在检索之后"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>RAG 点踩率 25% 却检索正确：问题出在检索之后 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#RAG-%E7%82%B9%E8%B8%A9%E7%8E%87-25-%E5%8D%B4%E6%A3%80%E7%B4%A2%E6%AD%A3%E7%A1%AE%EF%BC%9A%E9%97%AE%E9%A2%98%E5%87%BA%E5%9C%A8%E6%A3%80%E7%B4%A2%E4%B9%8B%E5%90%8E"><span class="nav-number">1.</span> <span class="nav-text">RAG 点踩率 25% 却检索正确：问题出在检索之后</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E4%B8%A4%E4%B8%AA%E6%8C%87%E6%A0%87%E5%90%84%E8%AF%B4%E5%90%84%E8%AF%9D"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：两个指标各说各话</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%A4%8D%E7%8E%B0%EF%BC%9A%E6%8A%8A-40-%E6%9D%A1%E2%80%9D%E6%A3%80%E7%B4%A2%E5%AF%B9%E7%9A%84%E5%B7%AE%E8%AF%84%E2%80%9D%E9%80%90%E6%9D%A1%E6%89%93%E6%A0%87"><span class="nav-number">1.2.</span> <span class="nav-text">二、复现：把 40 条”检索对的差评”逐条打标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E6%9C%BA%E5%88%B6%EF%BC%9A%E6%A3%80%E7%B4%A2%E5%B1%82%E4%B9%8B%E5%90%8E%EF%BC%8C%E9%97%AE%E9%A2%98%E5%88%86%E6%88%90%E4%BA%86%E4%B8%89%E6%9D%A1%E6%94%AF%E7%BA%BF"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因机制：检索层之后，问题分成了三条支线</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%96%B9%E6%A1%88%E4%B8%8E%E5%8F%82%E6%95%B0%EF%BC%9A%E5%88%86%E7%B1%BB%E6%96%BD%E6%B2%BB%EF%BC%8C%E4%B8%8D%E8%A6%81%E5%B9%B3%E5%9D%87%E7%94%A8%E5%8A%9B"><span class="nav-number">1.4.</span> <span class="nav-text">四、方案与参数：分类施治，不要平均用力</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E6%94%B9%E5%AE%8C%E6%80%8E%E4%B9%88%E7%9F%A5%E9%81%93%E6%94%B9%E5%AF%B9%E4%BA%86"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：改完怎么知道改对了</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-RAG%E7%82%B9%E8%B8%A9%E7%8E%87%E5%AE%9A%E4%BD%8D/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="RAG 点踩率 25% 却检索正确：问题出在检索之后 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          RAG 点踩率 25% 却检索正确：问题出在检索之后
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="RAG-点踩率-25-却检索正确：问题出在检索之后"><a href="#RAG-点踩率-25-却检索正确：问题出在检索之后" class="headerlink" title="RAG 点踩率 25% 却检索正确：问题出在检索之后"></a>RAG 点踩率 25% 却检索正确：问题出在检索之后</h1><p>“离线 Recall@5 92%，上线点踩率 25%”——这两个数字并不矛盾，因为<strong>它们根本不在同一层</strong>：Recall 衡量的是”相关片段有没有被召回”，点踩衡量的是”用户满不满意”，中间还隔着上下文拼装、提示词、模型生成、引用展示和体验因素。更扎心的是，抽样 100 条点踩里有 40 条检索结果其实是对的：<strong>先别急着换向量模型，这 40 条的问题全部发生在检索之后</strong>。本文给出一套可执行的六类打标法，并把检索层与生成层评测拆开。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字性质声明</strong>：92%、25%、100 条、40 条是访谈素材里的<strong>示例数字（题干自述为编造）</strong>，本文只用它做方法论演示，<strong>不是任何线上系统的实测</strong>。六类打标的占比必须来自你自己的样本，本文不预设分布。Ragas 指标、bge-reranker 模型名的机制已联网核查（截至 2026-11）；示例代码未在本机跑评测集，标「待核实」的地方会在文末点明。</p>
+</blockquote>
+<h2 id="一、问题现象：两个指标各说各话"><a href="#一、问题现象：两个指标各说各话" class="headerlink" title="一、问题现象：两个指标各说各话"></a>一、问题现象：两个指标各说各话</h2><p>先把”检索对”这件事说清楚。离线口径通常算的是<strong>片段与问题相关</strong>就算命中；而用户判断的是<strong>答案能不能用</strong>。两者之间至少差了四道关：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>指标</th>
+<th>衡量什么</th>
+<th>不衡量什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>检索层</td>
+<td>Recall@5、MRR、空召回率</td>
+<td>相关片段有没有进候选集</td>
+<td>片段里有没有答案原文、模型用没用</td>
+</tr>
+<tr>
+<td>上下文层</td>
+<td>context token 数、片段 ID 列表</td>
+<td>拼装后的上下文构成</td>
+<td>答案是否被截断、是否被无关片段淹没</td>
+</tr>
+<tr>
+<td>生成层</td>
+<td>忠实度、答案正确性、引用真实性</td>
+<td>答案是否由上下文推出</td>
+<td>语气、长度、有没有操作步骤</td>
+</tr>
+<tr>
+<td>体验层</td>
+<td>点踩率、转人工率、首 token 延迟</td>
+<td>用户主观感受</td>
+<td>到底是哪一层出的错</td>
+</tr>
+</tbody></table>
+<p>换句话说：<strong>Recall 是检索层的代理指标，点踩是全链路的最终指标</strong>。拿 Recall 去解释点踩，等于用”食材买对了”解释”菜不好吃”。01 号素材里还有一条容易被忽略的观察：点踩的原因<strong>可能根本不是内容错</strong>——太长、格式差、延迟高、没有给出下一步，这些都不会体现在 Recall 上。</p>
+<h2 id="二、复现：把-40-条”检索对的差评”逐条打标"><a href="#二、复现：把-40-条”检索对的差评”逐条打标" class="headerlink" title="二、复现：把 40 条”检索对的差评”逐条打标"></a>二、复现：把 40 条”检索对的差评”逐条打标</h2><p>做法不是开会上猜，而是对每条点踩样本按固定顺序问六个问题。顺序很重要：<strong>先排除检索层，再排除上下文层，最后才是生成层和体验层</strong>。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;100 条点踩样本&quot;] --&gt; B&#123;&quot;召回片段里&lt;br/&gt;真的含答案原文？&quot;&#125;
+    B -- 否 --&gt; C[&quot;no_answer_in_chunks&lt;br/&gt;评测标准太松 / 切块断裂&quot;]
+    B -- 是 --&gt; D&#123;&quot;答案片段进了&lt;br/&gt;最终上下文？&quot;&#125;
+    D -- 否 --&gt; E[&quot;truncated&lt;br/&gt;截断 / 重排丢弃 / 预算不足&quot;]
+    D -- 是 --&gt; F&#123;&quot;模型用上了吗？&quot;&#125;
+    F -- 否 --&gt; G[&quot;not_used&lt;br/&gt;长上下文中间丢失 / 被干扰&quot;]
+    F -- 是 --&gt; H&#123;&quot;答案与片段一致？&quot;&#125;
+    H -- 否 --&gt; I[&quot;unfaithful&lt;br/&gt;编造 / 与片段矛盾&quot;]
+    H -- 是 --&gt; J&#123;&quot;用户为什么还点踩？&quot;&#125;
+    J -- &quot;语气/长度/步骤/引用&quot; --&gt; K[&quot;style&lt;br/&gt;答案正确但体验差&quot;]
+    J -- &quot;依赖上文指代&quot; --&gt; L[&quot;rewrite&lt;br/&gt;检索用了原问题而非改写问题&quot;]</code></pre>
+
+<p>六个标签的含义与判断方法：</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>标签</th>
+<th>判断依据</th>
+<th>快速验证手段</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td><code>no_answer_in_chunks</code></td>
+<td>片段”相关”但<strong>不包含答案原文</strong></td>
+<td>人工在片段里标出答案句；或让 LLM 裁判回答”仅根据这些片段能回答吗”</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>truncated</code></td>
+<td>含答案但没进最终上下文</td>
+<td>对比日志中”召回列表”与”最终上下文”的片段 ID</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>not_used</code></td>
+<td>在上下文里但模型没用上</td>
+<td>看答案是否引用了该片段；把答案片段挪到首位重跑</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>unfaithful</code></td>
+<td>用了但答错、编造或与片段矛盾</td>
+<td>逐句核对；Ragas 的 <code>faithfulness</code></td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>style</code></td>
+<td>答案正确但用户仍点踩</td>
+<td>读点踩原因；看答案结构（语气、长度、步骤、引用）</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>rewrite</code></td>
+<td>问题依赖上文，检索却用了原问题</td>
+<td>对比日志里的改写问题与原问题</td>
+</tr>
+</tbody></table>
+<p>打完标后按类别计数，<strong>只处理占比最大的那一类</strong>，而不是六类同时改：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">from</span> collections <span class="keyword">import</span> Counter</span><br><span class="line">labels = [...]  <span class="comment"># 每条样本一个标签，取值见上表</span></span><br><span class="line"><span class="keyword">for</span> label, count <span class="keyword">in</span> Counter(labels).most_common():</span><br><span class="line">    <span class="built_in">print</span>(<span class="string">f&quot;<span class="subst">&#123;label&#125;</span>: <span class="subst">&#123;count&#125;</span>&quot;</span>)</span><br></pre></td></tr></table></figure>
+
+<p>这里有一个前提：素材里的分析脚本是【实测】过的（打标逻辑本身），但<strong>打标结果没有</strong>；不要拿别人的占比当成你的结论。</p>
+<h2 id="三、根因机制：检索层之后，问题分成了三条支线"><a href="#三、根因机制：检索层之后，问题分成了三条支线" class="headerlink" title="三、根因机制：检索层之后，问题分成了三条支线"></a>三、根因机制：检索层之后，问题分成了三条支线</h2><p>把六类标签再往上归一层，其实是三条不同的根因链：</p>
+<p><strong>支线一：评测口径太松（第 1 类）。</strong> 离线把”相关”当成”能回答”，线上用户要的是后者。这属于检索层与生成层的<strong>评测标准错配</strong>，不是检索模型不行。</p>
+<p><strong>支线二：上下文与生成问题（第 2、3、4 类）。</strong> 01 号素材列得很细：片段顺序、被截断、太长导致模型忽略<strong>中间</strong>内容；提示词没有强调”基于资料回答”，模型用了自己的知识或过度概括；还有问题改写错误——检索对的是<strong>改写后</strong>的问题，不是用户原意。这些全部发生在召回之后。</p>
+<p><strong>支线三：体验与噪声（第 5 类，以及延迟）。</strong> 答案正确但语气差、太长、没给操作步骤、没引用、答非所问，照样点踩。11 号素材补了一条重要的告警原则：<strong>质量指标是代理指标，不能替代抽样人工评估</strong>；点踩率告警必须带<strong>样本量门槛</strong>，小租户、低流量时波动极大，不叫人。</p>
+<p>关于 Ragas 的 <code>faithfulness</code>（忠实度）：它先把答案拆成若干”声明”，再逐条核对能否由检索上下文推出，得分 &#x3D; 被支持的声明数 &#x2F; 总声明数，取值 0～1（<strong>联网核查：docs.ragas.io</strong>）。但要注意 API 演进：旧版 <code>from ragas.metrics import faithfulness</code> 在 0.4 起弃用、1.0 移除，新项目应使用 collections API（<code>from ragas.metrics.collections import Faithfulness</code>）。<strong>具体版本以你锁定的依赖为准，标「待核实」</strong>。</p>
+<h2 id="四、方案与参数：分类施治，不要平均用力"><a href="#四、方案与参数：分类施治，不要平均用力" class="headerlink" title="四、方案与参数：分类施治，不要平均用力"></a>四、方案与参数：分类施治，不要平均用力</h2><table>
+<thead>
+<tr>
+<th>类别</th>
+<th>具体做法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>片段相关但不含答案</td>
+<td>评测集标到<strong>答案所在章节&#x2F;句子</strong>；上线后加”答案可由上下文推出”指标；调整切块——加重叠、按语义&#x2F;标题切、父子块（小块检索、命中后返回所在大块）</td>
+</tr>
+<tr>
+<td>被截断 &#x2F; 预算不够</td>
+<td>增加 token 预算；重排后只保留 top-3；片段压缩（只留与问题相关的句子）；提示缓存</td>
+</tr>
+<tr>
+<td>模型没用上</td>
+<td>把最相关片段放在<strong>上下文开头和末尾</strong>；减少片段数；提示词要求”逐条引用依据”</td>
+</tr>
+<tr>
+<td>忠实度问题</td>
+<td>强约束”只依据资料，资料不足就答无法确定”；引用带片段编号并在服务端校验；降低随机性</td>
+</tr>
+<tr>
+<td>风格问题</td>
+<td>固定答案模板（结论 → 依据 → 操作步骤）；限制长度；A&#x2F;B 测试</td>
+</tr>
+<tr>
+<td>指代问题</td>
+<td>多轮改写保留实体；日志同时记录原问题和改写问题；指代类样本补进评测集</td>
+</tr>
+</tbody></table>
+<p>重排是”相关但不含答案”和”被截断”两类的主要武器。素材给出的示例（<strong>模型名已联网核查：BAAI&#x2F;bge-reranker-v2-m3 是智源开源的 XLM-RoBERTa 交叉编码器，官方推荐用 <code>sentence_transformers.CrossEncoder</code> 加载</strong>）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">from</span> sentence_transformers <span class="keyword">import</span> CrossEncoder</span><br><span class="line"></span><br><span class="line"><span class="comment"># max_length=512 是素材示例的取值；该模型实际支持更长序列，</span></span><br><span class="line"><span class="comment"># 请以模型卡与你自己的延迟预算为准（标「待核实」）</span></span><br><span class="line">reranker = CrossEncoder(<span class="string">&quot;BAAI/bge-reranker-v2-m3&quot;</span>, max_length=<span class="number">512</span>)</span><br><span class="line">scores = reranker.predict([(question, c.text) <span class="keyword">for</span> c <span class="keyword">in</span> candidates])  <span class="comment"># 对 top-20 打分</span></span><br><span class="line">top3 = [c <span class="keyword">for</span> _, c <span class="keyword">in</span> <span class="built_in">sorted</span>(<span class="built_in">zip</span>(scores, candidates), key=<span class="keyword">lambda</span> x: -x[<span class="number">0</span>])][:<span class="number">3</span>]</span><br></pre></td></tr></table></figure>
+
+<p>为了让上面的打标<strong>可复现</strong>，链路日志必须记录以下字段；缺一个，六类分析就退化成拍脑袋：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;trace_id&quot;</span><span class="punctuation">:</span> <span class="string">&quot;...&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;question&quot;</span><span class="punctuation">:</span> <span class="string">&quot;...&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;rewritten&quot;</span><span class="punctuation">:</span> <span class="string">&quot;...&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;retrieved&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="punctuation">&#123;</span><span class="attr">&quot;id&quot;</span><span class="punctuation">:</span> <span class="string">&quot;c1&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;score&quot;</span><span class="punctuation">:</span> <span class="number">0.81</span><span class="punctuation">&#125;</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;reranked&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;c3&quot;</span><span class="punctuation">,</span> <span class="string">&quot;c1&quot;</span><span class="punctuation">]</span><span class="punctuation">,</span> <span class="attr">&quot;context_ids&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;c3&quot;</span><span class="punctuation">,</span> <span class="string">&quot;c1&quot;</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;context_tokens&quot;</span><span class="punctuation">:</span> <span class="number">1830</span><span class="punctuation">,</span> <span class="attr">&quot;prompt_version&quot;</span><span class="punctuation">:</span> <span class="string">&quot;support_v7&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;model&quot;</span><span class="punctuation">:</span> <span class="string">&quot;...&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;answer&quot;</span><span class="punctuation">:</span> <span class="string">&quot;...&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;citations&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;c3&quot;</span><span class="punctuation">]</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;feedback&quot;</span><span class="punctuation">:</span> <span class="punctuation">&#123;</span><span class="attr">&quot;thumb&quot;</span><span class="punctuation">:</span> <span class="string">&quot;down&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;reason&quot;</span><span class="punctuation">:</span> <span class="string">&quot;答非所问&quot;</span><span class="punctuation">&#125;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p><code>feedback</code> 与 <code>trace_id</code> 关联是关键：<strong>从一条差评回溯到改写问题、召回片段、最终上下文</strong>，靠的就是这根线。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant U as 用户
+    participant GW as 网关/日志
+    participant R as 改写+检索
+    participant C as 上下文拼装
+    participant M as 大模型
+    participant F as 反馈系统
+    U-&gt;&gt;GW: 提问（trace_id 生成）
+    GW-&gt;&gt;R: 原问题 + 改写问题
+    R--&gt;&gt;GW: retrieved ID/分数 + reranked
+    GW-&gt;&gt;C: 按 token 预算拼装
+    C--&gt;&gt;GW: context_ids + context_tokens
+    GW-&gt;&gt;M: prompt_version + context
+    M--&gt;&gt;GW: answer + citations
+    GW-&gt;&gt;F: 记录 feedback.thumb + reason
+    Note over GW,F: 点踩时按 trace_id 回溯全链路</code></pre>
+
+<h2 id="五、前后对比：改完怎么知道改对了"><a href="#五、前后对比：改完怎么知道改对了" class="headerlink" title="五、前后对比：改完怎么知道改对了"></a>五、前后对比：改完怎么知道改对了</h2><p>线上验证不能只看”点踩率有没有降”，要<strong>按类别分别跟踪</strong>：</p>
+<table>
+<thead>
+<tr>
+<th>观测项</th>
+<th>改前</th>
+<th>改后目标</th>
+<th>口径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>六类标签分布</td>
+<td>最大类决定优先级</td>
+<td>目标类别占比下降</td>
+<td>每周抽样复核，标注只到片段 ID</td>
+</tr>
+<tr>
+<td>点踩率</td>
+<td>示例 25%</td>
+<td>下降且<strong>样本量足够</strong></td>
+<td>带样本量门槛，不触发小租户告警</td>
+</tr>
+<tr>
+<td>引用真实性</td>
+<td>素材未给基线</td>
+<td>不低于阈值</td>
+<td>引用指向的片段 ID 真实存在</td>
+</tr>
+<tr>
+<td>生成层指标</td>
+<td>素材未给基线</td>
+<td>不回退</td>
+<td>忠实度、答案正确性按评测集跑</td>
+</tr>
+</tbody></table>
+<p>01 号素材还给了分流建议：剩下 60 条<strong>检索确实有问题</strong>的，按检索方向单独处理，别和生成层混在一起谈。把线上坏例子（脱敏后）补进评测集，才能形成闭环。</p>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li>**”Recall 高就不该有点踩”**：错。Recall 只衡量检索，点踩还包含生成、引用和体验因素；两者不在同一层。</li>
+<li>**”检索结果相关，就算检索对了”**：错。相关不等于包含答案；评测集要标到答案句，线上要加”答案可由上下文推出”指标。</li>
+<li>**”按六类占比平均用力”**：错。先看最大类，一次只解决一个主要矛盾。</li>
+<li>**”点踩就是用户说了算”**：错。点踩有噪声（点错、与答案无关的不满）和分布偏差，必须抽样复核，不能全信；质量指标只是代理指标。</li>
+<li>**”把 max token 调大就能解决截断”**：不一定。片段数不减、重排不做，答案仍可能淹没在中段；要配合重排、片段压缩和首末位置。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li>Recall@5 与点踩率不矛盾：前者是检索层代理指标，后者是全链路最终指标。</li>
+<li>对”检索对的差评”按六类打标——<code>no_answer_in_chunks</code> &#x2F; <code>truncated</code> &#x2F; <code>not_used</code> &#x2F; <code>unfaithful</code> &#x2F; <code>style</code> &#x2F; <code>rewrite</code>，<strong>先检索层、再上下文层、最后生成层与体验层</strong>。</li>
+<li>链路日志必须留下 <code>trace_id</code>、改写问题、召回&#x2F;重排&#x2F;上下文片段 ID、<code>prompt_version</code>、引用、反馈，否则无法回溯。</li>
+<li>检索层用 Recall&#x2F;空召回率评测，生成层用忠实度&#x2F;答案正确性&#x2F;引用真实性评测；Ragas 旧 API 已弃用，新项目用 collections API。</li>
+<li>只处理占比最大的类别，脱敏后把坏例补进评测集；点踩率告警带样本量门槛，且不能替代抽样人工评估。</li>
+</ol>
+<p><strong>待核实</strong>：Ragas collections API 的具体版本兼容范围；<code>bge-reranker-v2-m3</code> 的 <code>max_length</code> 最优取值与延迟预算；你们自己样本里六类的真实占比。本文所有示例数字均非实测。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/RAG/" rel="tag"># RAG</a>
+              <a href="/tags/%E8%AF%84%E6%B5%8B%E4%BD%93%E7%B3%BB/" rel="tag"># 评测体系</a>
+              <a href="/tags/%E7%82%B9%E8%B8%A9%E5%88%86%E6%9E%90/" rel="tag"># 点踩分析</a>
+              <a href="/tags/%E9%93%BE%E8%B7%AF%E8%BF%BD%E8%B8%AA/" rel="tag"># 链路追踪</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-MCP%E5%B7%A5%E5%85%B7%E6%9D%83%E9%99%90%E8%BE%B9%E7%95%8C/" rel="prev" title="函数调用、MCP 与工具权限：Agent 安全边界怎么划">
+                  <i class="fa fa-angle-left"></i> 函数调用、MCP 与工具权限：Agent 安全边界怎么划
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E5%BE%AA%E7%8E%AF%E8%B0%83%E7%94%A8/" rel="next" title="Agent 反复调用同一个工具直到步数上限：循环控制的三层修复">
+                  Agent 反复调用同一个工具直到步数上限：循环控制的三层修复 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

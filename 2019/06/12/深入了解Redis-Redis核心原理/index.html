@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰一条 keys * 让线上 Redis 卡死 30 秒——事故复盘里最常见的主角，恰恰就是”命令执行单线程”这个设计。它既是 Redis 快的理由，也是它最怕的坑。 单线程让 Redis 把内存的速度发挥到极致，但内存是易失的——进程一停，数据归零。数据安全的边界解决后，还有一个问题：内存被写满时该腾谁的位置？ 这三问——速度、安全、容量—">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰">
+<meta property="og:url" content="https://chaasuc.github.io/2019/06/12/%E6%B7%B1%E5%85%A5%E4%BA%86%E8%A7%A3Redis-Redis%E6%A0%B8%E5%BF%83%E5%8E%9F%E7%90%86/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰一条 keys * 让线上 Redis 卡死 30 秒——事故复盘里最常见的主角，恰恰就是”命令执行单线程”这个设计。它既是 Redis 快的理由，也是它最怕的坑。 单线程让 Redis 把内存的速度发挥到极致，但内存是易失的——进程一停，数据归零。数据安全的边界解决后，还有一个问题：内存被写满时该腾谁的位置？ 这三问——速度、安全、容量—">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2019-06-12T06:24:12.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="redis">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/06/12/%E6%B7%B1%E5%85%A5%E4%BA%86%E8%A7%A3Redis-Redis%E6%A0%B8%E5%BF%83%E5%8E%9F%E7%90%86/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/06/12/%E6%B7%B1%E5%85%A5%E4%BA%86%E8%A7%A3Redis-Redis%E6%A0%B8%E5%BF%83%E5%8E%9F%E7%90%86/","path":"2019/06/12/深入了解Redis-Redis核心原理/","title":"Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Redis-%E6%A0%B8%E5%BF%83%E4%B8%89%E9%97%AE%EF%BC%9A%E5%BF%AB%E5%9C%A8%E5%8D%95%E7%BA%BF%E7%A8%8B%EF%BC%8C%E7%A8%B3%E5%9C%A8%E6%8C%81%E4%B9%85%E5%8C%96%EF%BC%8C%E9%99%A9%E5%9C%A8%E5%86%85%E5%AD%98%E6%B7%98%E6%B1%B0"><span class="nav-number">1.</span> <span class="nav-text">Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81Redis-%E5%8D%95%E7%BA%BF%E7%A8%8B%E4%B8%BA%E4%BB%80%E4%B9%88%E8%BF%98%E8%83%BD%E8%BF%99%E4%B9%88%E5%BF%AB%EF%BC%9F"><span class="nav-number">1.1.</span> <span class="nav-text">一、Redis 单线程为什么还能这么快？</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#Redis-%E5%8D%95%E7%BA%BF%E7%A8%8B%E5%A6%82%E4%BD%95%E5%A4%84%E7%90%86%E5%A4%A7%E9%87%8F%E5%B9%B6%E5%8F%91%E8%BF%9E%E6%8E%A5%EF%BC%9F%E2%80%94%E2%80%94I-O-%E5%A4%9A%E8%B7%AF%E5%A4%8D%E7%94%A8"><span class="nav-number">1.1.1.</span> <span class="nav-text">Redis 单线程如何处理大量并发连接？——I&#x2F;O 多路复用</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81Redis-%E6%8C%81%E4%B9%85%E5%8C%96"><span class="nav-number">1.2.</span> <span class="nav-text">二、Redis 持久化</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81RDB-%E5%BF%AB%E7%85%A7%EF%BC%88snapshot%EF%BC%89"><span class="nav-number">1.2.1.</span> <span class="nav-text">1、RDB 快照（snapshot）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81AOF%EF%BC%88append-only-file%EF%BC%89"><span class="nav-number">1.2.2.</span> <span class="nav-text">2、AOF（append-only file）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81RDB-%E5%92%8C-AOF%EF%BC%8C%E8%AF%A5%E7%94%A8%E5%93%AA%E4%B8%80%E4%B8%AA%EF%BC%9F"><span class="nav-number">1.2.3.</span> <span class="nav-text">3、RDB 和 AOF，该用哪一个？</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4%E3%80%81%E6%B7%B7%E5%90%88%E6%8C%81%E4%B9%85%E5%8C%96%EF%BC%9A%E4%BB%8E%E5%8D%95%E6%96%87%E4%BB%B6%E5%88%B0-Multi-Part-AOF"><span class="nav-number">1.2.4.</span> <span class="nav-text">4、混合持久化：从单文件到 Multi-Part AOF</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5%E3%80%81%E7%89%88%E6%9C%AC%E6%97%B6%E9%97%B4%E7%BA%BF%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.2.5.</span> <span class="nav-text">5、版本时间线（截至 2026-11）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%BC%93%E5%AD%98%E6%B7%98%E6%B1%B0%E7%AD%96%E7%95%A5"><span class="nav-number">1.3.</span> <span class="nav-text">三、缓存淘汰策略</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81%E5%85%88%E5%88%86%E6%B8%85%EF%BC%9A%E8%BF%87%E6%9C%9F%E5%88%A0%E9%99%A4-%E2%89%A0-%E5%86%85%E5%AD%98%E6%B7%98%E6%B1%B0"><span class="nav-number">1.3.1.</span> <span class="nav-text">1、先分清：过期删除 ≠ 内存淘汰</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81%E5%86%85%E5%AD%98%E8%B6%85%E5%87%BA%E9%99%90%E5%88%B6%E4%BC%9A%E5%8F%91%E7%94%9F%E4%BB%80%E4%B9%88"><span class="nav-number">1.3.2.</span> <span class="nav-text">2、内存超出限制会发生什么</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81%E5%85%AB%E7%A7%8D%E6%B7%98%E6%B1%B0%E7%AD%96%E7%95%A5%E5%AF%B9%E6%AF%94"><span class="nav-number">1.3.3.</span> <span class="nav-text">3、八种淘汰策略对比</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.4.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.5.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/06/12/%E6%B7%B1%E5%85%A5%E4%BA%86%E8%A7%A3Redis-Redis%E6%A0%B8%E5%BF%83%E5%8E%9F%E7%90%86/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-06-12 14:24:12" itemprop="dateCreated datePublished" datetime="2019-06-12T14:24:12+08:00">2019-06-12</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E4%B8%AD%E9%97%B4%E4%BB%B6/" itemprop="url" rel="index"><span itemprop="name">中间件</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="Redis-核心三问：快在单线程，稳在持久化，险在内存淘汰"><a href="#Redis-核心三问：快在单线程，稳在持久化，险在内存淘汰" class="headerlink" title="Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰"></a>Redis 核心三问：快在单线程，稳在持久化，险在内存淘汰</h1><p>一条 <code>keys *</code> 让线上 Redis 卡死 30 秒——事故复盘里最常见的主角，恰恰就是”命令执行单线程”这个设计。它既是 Redis 快的理由，也是它最怕的坑。</p>
+<p>单线程让 Redis 把内存的速度发挥到极致，但内存是易失的——进程一停，数据归零。数据安全的边界解决后，还有一个问题：内存被写满时该腾谁的位置？</p>
+<p>这三问——<strong>速度、安全、容量</strong>——正是本文的三条主线，三节内容其实共享一组设计权衡。</p>
+<span id="more"></span>
+
+<h2 id="一、Redis-单线程为什么还能这么快？"><a href="#一、Redis-单线程为什么还能这么快？" class="headerlink" title="一、Redis 单线程为什么还能这么快？"></a>一、Redis 单线程为什么还能这么快？</h2><p><strong>先给结论：”Redis 是单线程”指的是命令执行单线程；Redis 6.0 起网络 I&#x2F;O 改为多线程（socket 读写、协议解析），命令执行依旧单线程。这是最常见的面试辨析点。</strong></p>
+<p>因为它所有数据都在内存中，所有运算都是<strong>内存级别的运算</strong>（常规 set&#x2F;get 的内存操作本身在纳秒级，理想情况下 Redis 吞吐可达约 10 万 QPS，含网络往返后单次约在微秒级），而且单线程<strong>避免了多线程上下文切换的性能损耗</strong>。更本质地说：Redis 的瓶颈在内存与网络而非 CPU，单线程让所有数据结构无需加锁，省掉锁竞争与上下文切换。</p>
+<p>正因为命令执行是单线程，使用 Redis 指令时要小心那些耗时指令（比如 <code>keys</code>），一不小心就可能导致 Redis 卡顿。</p>
+<h3 id="Redis-单线程如何处理大量并发连接？——I-O-多路复用"><a href="#Redis-单线程如何处理大量并发连接？——I-O-多路复用" class="headerlink" title="Redis 单线程如何处理大量并发连接？——I&#x2F;O 多路复用"></a>Redis 单线程如何处理大量并发连接？——I&#x2F;O 多路复用</h3><p>在 Linux 上基于 <code>epoll</code>（其它平台对应 <code>kqueue</code> &#x2F; IOCP）实现 I&#x2F;O 多路复用：一个线程可监听多个 socket，哪个连接就绪就处理哪个，将连接信息和事件放入队列，依次交给文件事件分派器，分派器再分发给对应的事件处理器。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    S1[&quot;socket 1&quot;] --&gt; EP
+    S2[&quot;socket 2&quot;] --&gt; EP
+    SN[&quot;socket N&quot;] --&gt; EP
+    EP[&quot;epoll / kqueue 监听就绪事件&quot;] --&gt; Q[&quot;就绪事件队列&quot;]
+    Q --&gt; D[&quot;文件事件分派器&quot;]
+    D --&gt; H1[&quot;连接应答处理器&quot;]
+    D --&gt; H2[&quot;命令请求处理器&quot;]
+    D --&gt; H3[&quot;命令回复处理器&quot;]</code></pre>
+
+<h2 id="二、Redis-持久化"><a href="#二、Redis-持久化" class="headerlink" title="二、Redis 持久化"></a>二、Redis 持久化</h2><p>持久化要做的是在”恢复速度”和”数据丢失窗口”之间取舍。先看三条演进路径：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    M[&quot;内存数据集&quot;] --&gt; R[&quot;RDB 定时快照&quot;]
+    M --&gt; A[&quot;AOF 命令日志&quot;]
+    R --&gt; R1[&quot;恢复快 / 丢数据多&quot;]
+    A --&gt; A1[&quot;数据安全 / 重放慢&quot;]
+    R1 --&gt; H[&quot;混合持久化 4.0+&quot;]
+    A1 --&gt; H
+    H --&gt; MP[&quot;7.0+ Multi-Part AOF: base.rdb + incr.aof + manifest&quot;]</code></pre>
+
+<h3 id="1、RDB-快照（snapshot）"><a href="#1、RDB-快照（snapshot）" class="headerlink" title="1、RDB 快照（snapshot）"></a>1、RDB 快照（snapshot）</h3><p>默认情况下，Redis 将内存数据库快照保存在名为 <code>dump.rdb</code> 的二进制文件中。</p>
+<p>可配置”N 秒内数据集至少有 M 个改动”时自动保存。例如以下设置让 Redis 在”60 秒内至少有 1000 个键被改动”时自动保存：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">save 60 1000</span><br></pre></td></tr></table></figure>
+
+<p><strong>默认 <code>save</code> 规则（以 Redis 7.x 为例）</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"># Redis 7.x 默认 RDB 触发规则</span><br><span class="line">save 3600 1</span><br><span class="line">save 300 100</span><br><span class="line">save 60 10000</span><br></pre></td></tr></table></figure>
+
+<p>默认规则在不同大版本间调整过（例如 3.x 曾为 <code>900 1 / 300 10 / 60 10000</code>），精确值<strong>待核实</strong>，请以所装版本的 <code>redis.conf</code> 或 <code>CONFIG GET save</code> 为准，不要照抄任何博客里的固定数字。</p>
+<h3 id="2、AOF（append-only-file）"><a href="#2、AOF（append-only-file）" class="headerlink" title="2、AOF（append-only file）"></a>2、AOF（append-only file）</h3><p>快照功能并不非常耐久（durable）：若 Redis 故障停机，将丢失最近写入、尚未保存到快照的数据。Redis 早期（1.x 时代）即提供 AOF 持久化——将每条修改指令记录进文件（具体起始小版本号<strong>待核实</strong>，请以官方 changelog 为准）。</p>
+<p>修改配置打开 AOF：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">appendonly yes</span><br></pre></td></tr></table></figure>
+
+<p>注意：<strong>AOF 默认关闭</strong>（<code>appendonly</code> 默认 <code>no</code>），必须显式开启；下面讲的 <code>appendfsync</code> 默认值，是”开启 AOF 之后”的默认值，两者是不同层级的配置。</p>
+<p>此后每当 Redis 执行改变数据集的命令（如 <code>SET</code>），该命令就被追加到 AOF 文件末尾。Redis 重启时，重新执行 AOF 文件中的命令即可重建数据集。</p>
+<p>可配置多久将数据 fsync（持久化）到磁盘一次，有三个选项：</p>
+<ol>
+<li><code>appendfsync always</code>：每次有新命令追加到 AOF 就执行一次 fsync——非常慢，但非常安全。</li>
+<li><code>appendfsync everysec</code>：每秒 fsync 一次——足够快（与 RDB 相当），故障时最多丢失 1 秒数据。</li>
+<li><code>appendfsync no</code>：从不 fsync，交给操作系统处理——更快，也更不安全。</li>
+</ol>
+<p>推荐且默认的是<strong>每秒 fsync 一次</strong>（<code>everysec</code>），兼顾速度与安全性。</p>
+<p><strong>查看 AOF 内容必须分版本</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"># Redis 6.x 及更早：单一 appendonly.aof 文件</span><br><span class="line">cat appendonly.aof</span><br><span class="line">tail -f appendonly.aof</span><br><span class="line"></span><br><span class="line"># Redis 7.0+：Multi-Part AOF，目录由 appenddirname 配置，默认 appendonlydir</span><br><span class="line">ls $REDIS_DATA/appendonlydir/</span><br><span class="line">#   appendonly.aof.*.base.rdb   —— RDB 全量基底</span><br><span class="line">#   appendonly.aof.*.incr.aof   —— 增量写命令</span><br><span class="line">#   appendonly.aof.manifest     —— 文件清单</span><br><span class="line">cat $REDIS_DATA/appendonlydir/*.incr.aof</span><br><span class="line"></span><br><span class="line"># 通用：看 aof_enabled / aof_rewrite_in_progress 等指标</span><br><span class="line">redis-cli INFO persistence</span><br></pre></td></tr></table></figure>
+
+<p>AOF 文件采用 <a target="_blank" rel="noopener" href="https://redis.io/docs/latest/develop/reference/protocol-spec/">RESP 协议规范</a> 存储（中文解读可参考 <a target="_blank" rel="noopener" href="https://www.cnblogs.com/tommy-huang/p/6051577.html">RESP 协议规范文章</a>）。7.0+ 在 <code>appendonlydir/</code> 下被拆成多个文件，<code>cat appendonly.aof</code> 这种老办法在 7.0+ 实例上会直接报”文件不存在”。</p>
+<p><strong>实战提醒</strong>：<code>appendfsync always</code> 在高写入场景下每次都触发 fsync，容易阻塞主线程；AOF rewrite 期间会出现磁盘 IO 尖峰，<code>no-appendfsync-on-rewrite yes</code> 可以缓解，但代价是重写期间的宕机可能多丢一点数据，需要按业务容忍度取舍。</p>
+<h3 id="3、RDB-和-AOF，该用哪一个？"><a href="#3、RDB-和-AOF，该用哪一个？" class="headerlink" title="3、RDB 和 AOF，该用哪一个？"></a>3、RDB 和 AOF，该用哪一个？</h3><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>落盘内容</th>
+<th>恢复速度</th>
+<th>数据丢失窗口</th>
+<th>适用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>RDB</td>
+<td>某时刻全量快照</td>
+<td>快</td>
+<td>秒~分钟（取决于 <code>save</code> 规则）</td>
+<td>可容忍丢数据、需快速重启&#x2F;备份</td>
+</tr>
+<tr>
+<td>AOF</td>
+<td>写命令日志</td>
+<td>慢（逐条重放）</td>
+<td><code>everysec</code> 最多 1 秒</td>
+<td>数据安全性优先</td>
+</tr>
+<tr>
+<td>混合持久化 4.0–6.x</td>
+<td>RDB 前缀 + AOF 增量（单文件）</td>
+<td>较快</td>
+<td>小</td>
+<td>兼顾两者，旧版本方案</td>
+</tr>
+<tr>
+<td>Multi-Part AOF 7.0+</td>
+<td><code>base.rdb</code> + <code>incr.aof</code> + <code>manifest</code></td>
+<td>快</td>
+<td>小</td>
+<td>截至 2026-11 的默认最佳实践</td>
+</tr>
+</tbody></table>
+<p>如果非常关心数据，但仍可承受数分钟以内的数据丢失，可以只用 RDB。</p>
+<blockquote>
+<p>可能有疑问：能否把 RDB 快照时间设为每秒？不行——每次快照都要把整个内存数据写盘，企业 Redis 常是 GB 级别，这样做每次都要快照整个内存，非常耗时、效率低下。</p>
+</blockquote>
+<p>也有很多用户只用 AOF，但<strong>不推荐</strong>：AOF 文件可能膨胀到几个 GB，Redis 重启时要逐条执行里面的命令，启动慢、效率低。</p>
+<p>那么如何选择？答案是混合持久化。</p>
+<h3 id="4、混合持久化：从单文件到-Multi-Part-AOF"><a href="#4、混合持久化：从单文件到-Multi-Part-AOF" class="headerlink" title="4、混合持久化：从单文件到 Multi-Part AOF"></a>4、混合持久化：从单文件到 Multi-Part AOF</h3><p>重启 Redis 时，很少用 RDB 恢复（会丢大量数据），通常用 AOF 日志重放，但重放 AOF 比 RDB 慢很多，大实例启动耗时很长。Redis 4.0 为此带来混合持久化：把 RDB 当全量前缀、增量走 AOF，兼顾”恢复快 + 丢得少”。</p>
+<p><strong>（1）4.0–6.x：单文件 AOF 的重写三步</strong></p>
+<ol>
+<li><strong>重写触发点</strong>：AOF 定期或手动执行 <code>bgrewriteaof</code> 触发重写；</li>
+<li><strong>新文件构成</strong>：重写时先把当前内存数据做一次 RDB 快照写入新 AOF 文件开头，再把重写期间的增量修改命令以 AOF 格式追加到文件末尾；</li>
+<li><strong>原子替换</strong>：新文件重写完成后改名，原子覆盖旧 AOF 文件（前提是在同一文件系统下 <code>rename</code> 才具原子性）。</li>
+</ol>
+<p>于是 Redis 重启时，可<strong>先加载 RDB 内容，再重放增量 AOF 日志</strong>，完全替代之前的 AOF 全量重放，启动效率大幅提升。</p>
+<p><strong>（2）7.0+：Multi-Part AOF 的重写</strong></p>
+<p>7.0 起 AOF 被拆成多个文件，重写不再是”生成一个新文件再 rename”，而是：</p>
+<ul>
+<li>子进程写新的 <code>base.rdb</code> 作为全量基底；</li>
+<li>父进程同时开一个新的 <code>incr.aof</code> 接收重写期间的增量命令；</li>
+<li>生成 <code>manifest</code> 描述这一组文件；</li>
+<li><strong>原子替换 <code>manifest</code> 使其生效</strong>，再清理旧的 base 与无用 incr 文件。</li>
+</ul>
+<p>截至 2026-11，生产新装的 Redis 8.x 均为后者。把 4.x 时代的”单文件 rename 覆盖”套到 7.0+ 实例上，读者会找不到那个要被覆盖的文件。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    T[&quot;bgrewriteaof 或自动触发重写&quot;] --&gt; B[&quot;子进程写新 base.rdb&quot;]
+    B --&gt; I[&quot;父进程写增量 incr.aof&quot;]
+    I --&gt; MF[&quot;生成 manifest 描述文件集合&quot;]
+    MF --&gt; AR[&quot;原子替换 manifest 生效&quot;]
+    AR --&gt; CL[&quot;清理旧 base 与无用 incr 文件&quot;]
+    CL --&gt; LD[&quot;重启: 加载 base.rdb + 重放 incr.aof&quot;]</code></pre>
+
+<p>开启混合持久化：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">aof-use-rdb-preamble yes</span><br></pre></td></tr></table></figure>
+
+<p>配置：</p>
+<ul>
+<li><code>auto-aof-rewrite-percentage 100</code>：当 AOF 容量比上次重写后翻倍时触发重写；</li>
+<li><code>auto-aof-rewrite-min-size 64mb</code>：容量超过 64MB 才会执行上述翻倍重写。</li>
+</ul>
+<h3 id="5、版本时间线（截至-2026-11）"><a href="#5、版本时间线（截至-2026-11）" class="headerlink" title="5、版本时间线（截至 2026-11）"></a>5、版本时间线（截至 2026-11）</h3><ul>
+<li><strong>6.0</strong>：多线程网络 I&#x2F;O（仅网络层，命令执行单线程）、客户端缓存、ACL、RESP3。</li>
+<li><strong>7.0</strong>：listpack 全面取代 ziplist（Hash&#x2F;List&#x2F;ZSet 小对象）、Multi-Part AOF、Functions（持久化脚本，替代 EVAL）、Sharded Pub&#x2F;Sub、分片槽迁移优化。</li>
+<li><strong>7.2 &#x2F; 7.4</strong>：7.2 支持 Hash 字段级过期（<code>HEXPIRE</code> &#x2F; <code>HTTL</code> 等）；7.4 带来内存与性能改进。</li>
+<li><strong>8.0（2025-05 GA）</strong>：免费版更名 Redis Open Source（AGPLv3），新增 8 种数据结构（JSON、时间序列、向量集 beta、Bloom&#x2F;Cuckoo filter、count-min sketch、top-k、t-digest）与 30+ 性能优化，I&#x2F;O 线程重构。</li>
+<li><strong>8.2（2025-08 首发，2026-10 已到 8.2.11）</strong>：Streams 新命令（<code>XDELEX</code> &#x2F; <code>XACKDEL</code>）、BITOP 新操作符（<code>DIFF</code> &#x2F; <code>DIFF1</code> &#x2F; <code>ANDOR</code> &#x2F; <code>ONE</code>）、<code>CLUSTER SLOT-STATS</code>。官方 persistence 文档出现过 “Since Redis 8.10.0” 的 BACKUP 命令族，与”8.2.x 为最新稳定分支”的第三方口径冲突，<strong>最新稳定分支号待核实</strong>。</li>
+</ul>
+<h2 id="三、缓存淘汰策略"><a href="#三、缓存淘汰策略" class="headerlink" title="三、缓存淘汰策略"></a>三、缓存淘汰策略</h2><h3 id="1、先分清：过期删除-≠-内存淘汰"><a href="#1、先分清：过期删除-≠-内存淘汰" class="headerlink" title="1、先分清：过期删除 ≠ 内存淘汰"></a>1、先分清：过期删除 ≠ 内存淘汰</h3><p>这是两个触发条件完全不同的机制，常被混为一谈：</p>
+<ul>
+<li><strong>过期删除</strong>：针对设了过期时间的 key，靠<strong>惰性删除</strong>（访问时发现过期再删）＋<strong>定期删除</strong>（周期性抽样检查并删除）主动清理，回收的是”已过期”的内存。</li>
+<li><strong>内存淘汰</strong>：当内存超出 <code>maxmemory</code> 时，按 <code>maxmemory-policy</code> 主动挑选 key 腾空间，淘汰的可能是”还没过期”的 key。</li>
+</ul>
+<p>补充一个实战坑：大量 key 被设成同一时刻过期，会让定期删除任务在那一瞬间抖动。正确做法是给过期时间加一个随机偏移量打散，例如 <code>EXPIRE key 3600 + random(0, 300)</code>。</p>
+<h3 id="2、内存超出限制会发生什么"><a href="#2、内存超出限制会发生什么" class="headerlink" title="2、内存超出限制会发生什么"></a>2、内存超出限制会发生什么</h3><p>当 Redis 内存超出物理内存限制，数据会与磁盘频繁交换（swap），性能急剧下降，对高访问量的 Redis 基本等于不可用。</p>
+<p>生产环境不允许 Redis 出现交换行为。为限制最大使用内存，Redis 提供 <code>maxmemory</code> 参数。当实际内存超出 <code>maxmemory</code> 时，通过 <code>maxmemory-policy</code> 策略决定如何腾出空间。<strong>未设置 <code>maxmemory</code> 时，OS 可能把 Redis 换出到 swap，性能塌方；而默认策略 <code>noeviction</code> 下，写请求会直接报 <code>OOM command not allowed to use the specified memory</code>，读与 <code>DEL</code> 仍可用。</strong></p>
+<h3 id="3、八种淘汰策略对比"><a href="#3、八种淘汰策略对比" class="headerlink" title="3、八种淘汰策略对比"></a>3、八种淘汰策略对比</h3><table>
+<thead>
+<tr>
+<th>策略</th>
+<th>淘汰范围</th>
+<th>依据</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>noeviction（默认）</td>
+<td>不淘汰</td>
+<td>—</td>
+<td>数据不可丢；写入报错，读与 DEL 可用</td>
+</tr>
+<tr>
+<td>volatile-lru</td>
+<td>带 TTL 的 key</td>
+<td>最近最少使用（LRU）</td>
+<td>缓存与持久化混用</td>
+</tr>
+<tr>
+<td>volatile-ttl</td>
+<td>带 TTL 的 key</td>
+<td>剩余存活时间最短</td>
+<td>优先淘汰即将过期的</td>
+</tr>
+<tr>
+<td>volatile-random</td>
+<td>带 TTL 的 key</td>
+<td>随机</td>
+<td>无明确冷热规律</td>
+</tr>
+<tr>
+<td>allkeys-lru</td>
+<td>全部 key</td>
+<td>LRU</td>
+<td>纯缓存，最常用</td>
+</tr>
+<tr>
+<td>allkeys-random</td>
+<td>全部 key</td>
+<td>随机</td>
+<td>访问分布均匀</td>
+</tr>
+<tr>
+<td>volatile-lfu（4.0+）</td>
+<td>带 TTL 的 key</td>
+<td>最不经常使用（LFU）</td>
+<td>长期热点稳定、混用持久化</td>
+</tr>
+<tr>
+<td>allkeys-lfu（4.0+）</td>
+<td>全部 key</td>
+<td>LFU</td>
+<td>纯缓存且热点稳定</td>
+</tr>
+</tbody></table>
+<p>选择策略：<code>maxmemory-policy XXXX</code></p>
+<p>volatile-xxx 只针对带过期时间的 key 淘汰，allkeys-xxx 对所有 key 淘汰。<strong>如果只用 Redis 做缓存，用 allkeys-lru &#x2F; allkeys-lfu</strong>，客户端写缓存时不必携带过期时间；<strong>如果还想用 Redis 的持久化功能，用 volatile-xxx</strong>，这样没设过期时间的永久 key 不会被淘汰。</p>
+<p>LRU（Least Recently Used，最近最少使用）在 Redis 中是近似实现（抽样），LFU（Least Frequently Used，最不经常使用）自 4.0 起提供，带有计数衰减机制；<code>noeviction</code> 作为默认是为了保护数据，而不是”优化缓存”。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    X&#123;&quot;内存超出 maxmemory?&quot;&#125; --&gt;|否| OK[&quot;正常服务&quot;]
+    X --&gt;|是| P&#123;&quot;纯缓存场景?&quot;&#125;
+    P --&gt;|是| AK[&quot;allkeys-lru / allkeys-lfu&quot;]
+    P --&gt;|否| V[&quot;volatile-lru / volatile-ttl / volatile-lfu&quot;]
+    AK --&gt; N[&quot;不设过期时间也可淘汰&quot;]
+    V --&gt; NP[&quot;只淘汰带 TTL 的 key, 永久 key 保留&quot;]
+    X --&gt;|保护数据优先| NV[&quot;noeviction: 拒绝写入, 读与 DEL 可用&quot;]</code></pre>
+
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”Redis 完全是单线程的”**：错。命令执行是单线程，6.0+ 网络 I&#x2F;O 已改多线程；8.x 的 I&#x2F;O 线程又做了重构。单线程的好处是所有数据结构无需加锁，但这不等于整个进程只有一个线程。</li>
+<li>**”AOF 默认开启，<code>everysec</code> 是整体默认行为”**：错。<code>appendonly</code> 默认 <code>no</code>，AOF 默认关闭；<code>everysec</code> 只是开启后 <code>appendfsync</code> 的默认值。</li>
+<li>**”RDB 可以每秒做一次快照”**：不行。每次快照都要把整个内存集写盘，GB 级实例每秒全量写盘不现实；要缩小丢失窗口，应使用 AOF 或混合持久化。</li>
+<li>**”过期删除就是内存淘汰”**：两者触发条件不同。过期删除处理已过期的 key（惰性 + 定期），内存淘汰在超 <code>maxmemory</code> 时连未过期的 key 也会淘汰。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>Redis 快在内存运算 + 单线程命令执行 + I&#x2F;O 多路复用；”单线程”指命令执行，6.0+ 网络 I&#x2F;O 已多线程，单线程让数据结构无需加锁。</li>
+<li>RDB 恢复快但丢数据多，AOF 数据安全但重放慢；混合持久化（4.0+）兼得两者。4.0–6.x 是单文件 + rename 覆盖，7.0+ 是 <code>base.rdb</code> + <code>incr.aof</code> + <code>manifest</code> + 原子替换 manifest。</li>
+<li><code>appendfsync</code> 推荐 <code>everysec</code>；但 AOF 默认关闭，需 <code>appendonly yes</code> 显式开启；7.0+ 查 AOF 要看 <code>appendonlydir/</code> 而不是 <code>cat appendonly.aof</code>。</li>
+<li>淘汰策略：纯缓存用 allkeys-lru&#x2F;lfu，混用持久化用 volatile-xxx；默认 noeviction 是为保护数据，写请求会报 OOM。</li>
+<li>无论哪种策略，都要区分过期删除与内存淘汰，监控内存与 swap，并把集中过期时间打散，避免性能塌方；版本事实以截至 2026-11 为准。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/redis/" rel="tag"># redis</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/06/10/%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3Redi--Redis%E5%9F%BA%E6%9C%AC%E4%BB%8B%E7%BB%8D/" rel="prev" title="Redis 凭什么做缓存首选？五种数据结构 + keys&#x2F;scan 避坑全解">
+                  <i class="fa fa-angle-left"></i> Redis 凭什么做缓存首选？五种数据结构 + keys/scan 避坑全解
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/06/13/MySQL%E8%AF%AD%E6%B3%95%E5%9F%BA%E7%A1%80/" rel="next" title="MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行）">
+                  MySQL 语法速查：20 个高频语句，从建表到事务一次备齐（可运行） <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="分库分表决策路径：从单表瓶颈到拆分代价单表突破千万行、QPS 上千、I&#x2F;O wait 持续高于 10%、连接数接近上限——当监控亮起这些红灯，优化索引和加缓存都只是在延后问题。 先给结论：分库分表是用「分布式复杂度」换「单机容量」，不到迫不得已不要拆。它解决的是单库单表的容量、I&#x2F;O、连接数三大瓶颈，代价是引入一整套分布式难题。本篇先把「什么时候该拆、怎么拆、代价是什么」这条决">
+<meta property="og:type" content="article">
+<meta property="og:title" content="分库分表决策路径：从单表瓶颈到拆分代价">
+<meta property="og:url" content="https://chaasuc.github.io/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E7%90%86%E8%AE%BA%E7%AF%87%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="分库分表决策路径：从单表瓶颈到拆分代价单表突破千万行、QPS 上千、I&#x2F;O wait 持续高于 10%、连接数接近上限——当监控亮起这些红灯，优化索引和加缓存都只是在延后问题。 先给结论：分库分表是用「分布式复杂度」换「单机容量」，不到迫不得已不要拆。它解决的是单库单表的容量、I&#x2F;O、连接数三大瓶颈，代价是引入一整套分布式难题。本篇先把「什么时候该拆、怎么拆、代价是什么」这条决">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20200119164837128.png">
+<meta property="og:image" content="https://chaasuc.github.io/uploads/diagrams/sharding-split-types.svg">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20200119164926806.png">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20200119164947411.jpg">
+<meta property="og:image" content="https://img-blog.csdnimg.cn/20200119165023617.png">
+<meta property="article:published_time" content="2019-07-17T02:34:14.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="分库分表">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://img-blog.csdnimg.cn/20200119164837128.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E7%90%86%E8%AE%BA%E7%AF%87%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E7%90%86%E8%AE%BA%E7%AF%87%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/","path":"2019/07/17/分库分表理论篇——以MySQL为例/","title":"分库分表决策路径：从单表瓶颈到拆分代价"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>分库分表决策路径：从单表瓶颈到拆分代价 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E5%86%B3%E7%AD%96%E8%B7%AF%E5%BE%84%EF%BC%9A%E4%BB%8E%E5%8D%95%E8%A1%A8%E7%93%B6%E9%A2%88%E5%88%B0%E6%8B%86%E5%88%86%E4%BB%A3%E4%BB%B7"><span class="nav-number">1.</span> <span class="nav-text">分库分表决策路径：从单表瓶颈到拆分代价</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E8%83%8C%E6%99%AF%EF%BC%9A%E5%8D%95%E5%BA%93%E5%8D%95%E8%A1%A8%E7%9A%84%E7%93%B6%E9%A2%88%E5%9C%A8%E5%93%AA"><span class="nav-number">1.1.</span> <span class="nav-text">一、背景：单库单表的瓶颈在哪</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%BC%98%E5%8C%96%E6%89%8B%E6%AE%B5%E7%9A%84%E9%80%92%E8%BF%9B%EF%BC%9A%E5%93%AA%E4%B8%AA%E6%89%8B%E6%AE%B5%E8%A7%A3%E5%93%AA%E4%B8%AA%E7%93%B6%E9%A2%88"><span class="nav-number">1.2.</span> <span class="nav-text">二、优化手段的递进：哪个手段解哪个瓶颈</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E4%BB%80%E4%B9%88%E6%98%AF%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8"><span class="nav-number">1.3.</span> <span class="nav-text">三、什么是分库分表</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81%E5%9E%82%E7%9B%B4%E6%8B%86%E5%88%86%EF%BC%88%E6%8C%89%E4%B8%9A%E5%8A%A1-%E5%AD%97%E6%AE%B5%E5%88%87%EF%BC%8C%E5%90%84%E5%BA%93%E8%A1%A8%E7%BB%93%E6%9E%84%E4%B8%8D%E5%90%8C%EF%BC%89"><span class="nav-number">1.3.1.</span> <span class="nav-text">1、垂直拆分（按业务&#x2F;字段切，各库表结构不同）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81%E6%B0%B4%E5%B9%B3%E6%8B%86%E5%88%86%EF%BC%88%E6%8C%89%E6%95%B0%E6%8D%AE%E8%A1%8C%E5%88%87%EF%BC%8C%E5%90%84%E5%BA%93%E8%A1%A8%E7%BB%93%E6%9E%84%E7%9B%B8%E5%90%8C%EF%BC%89"><span class="nav-number">1.3.2.</span> <span class="nav-text">2、水平拆分（按数据行切，各库表结构相同）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81%E5%9E%82%E7%9B%B4%E6%8B%86%E5%88%86-vs-%E6%B0%B4%E5%B9%B3%E6%8B%86%E5%88%86"><span class="nav-number">1.3.3.</span> <span class="nav-text">3、垂直拆分 vs 水平拆分</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4%E3%80%81%E5%9B%9B%E7%A7%8D%E5%88%86%E7%89%87%E7%AD%96%E7%95%A5%E6%80%8E%E4%B9%88%E9%80%89"><span class="nav-number">1.3.4.</span> <span class="nav-text">4、四种分片策略怎么选</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5%E3%80%81%E6%8B%86%E5%88%86%E9%94%AE%E9%80%89%E6%8B%A9%E5%8E%9F%E5%88%99"><span class="nav-number">1.3.5.</span> <span class="nav-text">5、拆分键选择原则</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%94%B6%E7%9B%8A%E4%B8%8E%E4%BB%A3%E4%BB%B7"><span class="nav-number">1.4.</span> <span class="nav-text">四、收益与代价</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E7%90%86%E8%AE%BA%E7%AF%87%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="分库分表决策路径：从单表瓶颈到拆分代价 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          分库分表决策路径：从单表瓶颈到拆分代价
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-07-17 10:34:14" itemprop="dateCreated datePublished" datetime="2019-07-17T10:34:14+08:00">2019-07-17</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/MySQL/" itemprop="url" rel="index"><span itemprop="name">MySQL</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="分库分表决策路径：从单表瓶颈到拆分代价"><a href="#分库分表决策路径：从单表瓶颈到拆分代价" class="headerlink" title="分库分表决策路径：从单表瓶颈到拆分代价"></a>分库分表决策路径：从单表瓶颈到拆分代价</h1><p>单表突破千万行、QPS 上千、I&#x2F;O wait 持续高于 10%、连接数接近上限——当监控亮起这些红灯，优化索引和加缓存都只是在延后问题。</p>
+<p><strong>先给结论</strong>：分库分表是用「分布式复杂度」换「单机容量」，不到迫不得已不要拆。它解决的是单库单表的<strong>容量、I&#x2F;O、连接数</strong>三大瓶颈，代价是引入一整套分布式难题。本篇先把「什么时候该拆、怎么拆、代价是什么」这条决策路径讲清楚。</p>
+<span id="more"></span>
+
+<h2 id="一、背景：单库单表的瓶颈在哪"><a href="#一、背景：单库单表的瓶颈在哪" class="headerlink" title="一、背景：单库单表的瓶颈在哪"></a>一、背景：单库单表的瓶颈在哪</h2><p>当今互联网业务越来越多、数据越来越大。当<strong>单库单表</strong>数据超出数据库支持容量时，数据库的 I&#x2F;O 操作次数越来越多、越来越慢，整体性能急剧下降。</p>
+<p>具体来说，瓶颈集中在三点：</p>
+<ul>
+<li><strong>容量瓶颈</strong>：单机磁盘装不下；</li>
+<li><strong>I&#x2F;O 瓶颈</strong>：数据量增大导致查询扫描的行数增多、I&#x2F;O 次数上升，查询变慢；</li>
+<li><strong>连接数瓶颈</strong>：MySQL 单机连接数有限，高并发下成为天花板。</li>
+</ul>
+<blockquote>
+<p>分库分表不是目的，而是针对上述特定瓶颈的取舍——先优化索引和 SQL、上缓存、做读写分离，这些都解决不了时，才考虑拆分。</p>
+</blockquote>
+<h2 id="二、优化手段的递进：哪个手段解哪个瓶颈"><a href="#二、优化手段的递进：哪个手段解哪个瓶颈" class="headerlink" title="二、优化手段的递进：哪个手段解哪个瓶颈"></a>二、优化手段的递进：哪个手段解哪个瓶颈</h2><p>拆分之前，先按顺序把「便宜」的手段用尽。不同手段缓解的瓶颈各不相同：</p>
+<table>
+<thead>
+<tr>
+<th align="left">优化手段</th>
+<th align="left">主要缓解的瓶颈</th>
+<th align="left">适用信号</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">缓存（Redis 等）</td>
+<td align="left">I&#x2F;O、连接数</td>
+<td align="left">热点数据读多写少，命中率高</td>
+</tr>
+<tr>
+<td align="left">页面静态化</td>
+<td align="left">I&#x2F;O、连接数</td>
+<td align="left">页面内容相对固定、访问集中</td>
+</tr>
+<tr>
+<td align="left">读写分离</td>
+<td align="left">连接数、I&#x2F;O</td>
+<td align="left">读远多于写，可接受主从延迟</td>
+</tr>
+<tr>
+<td align="left">索引与 SQL 优化</td>
+<td align="left">I&#x2F;O</td>
+<td align="left">慢查询、全表扫描、缺索引</td>
+</tr>
+<tr>
+<td align="left">加机器（垂直扩容）</td>
+<td align="left">容量、I&#x2F;O</td>
+<td align="left">短期救急，成本高且有上限</td>
+</tr>
+<tr>
+<td align="left"><strong>分库分表</strong></td>
+<td align="left">容量、I&#x2F;O、连接数</td>
+<td align="left">上述手段都触顶，数据持续膨胀</td>
+</tr>
+</tbody></table>
+<p>整个决策路径可以画成一张图：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;单库单表瓶颈&quot;] --&gt; B[&quot;缓存 / 页面静态化&quot;]
+    A --&gt; C[&quot;读写分离&quot;]
+    A --&gt; D[&quot;索引与 SQL 优化&quot;]
+    B --&gt; E&#123;&quot;还撑得住?&quot;&#125;
+    C --&gt; E
+    D --&gt; E
+    E --&gt;|是| F[&quot;分库分表&quot;]
+    E --&gt;|否| G[&quot;保持单库单表&quot;]</code></pre>
+
+<p>减少数据库访问压力的几种做法：</p>
+<ul>
+<li>使用<strong>缓存</strong>技术，对热点信息缓存，减少数据库访问；</li>
+<li><strong>页面静态化</strong>：由应用预生成 HTML，Nginx 直接返回静态文件（或用 <code>proxy_cache</code> 缓存动态响应），从而绕过应用与数据库；Nginx 本身并不「生成」静态页面。</li>
+<li><strong>读写分离</strong>：互联网业务一般读多写少，读写比例基本 10:1（经验值，视业务而定；订单类场景读远多于写——顾客下单一次却会多次查看）。采用主从架构，主库负责 DML（增删改），从库负责 DQL（查询），一主多从，极大减轻读写压力。</li>
+</ul>
+<p>提升数据库性能：</p>
+<ul>
+<li>加机器（内存、外存）——但数据量大会增加 I&#x2F;O 次数，性能依旧下降，且成本高，不推荐；</li>
+<li>优化数据库<strong>索引</strong>和<strong>语句</strong>；</li>
+<li><strong>分库分表</strong>——打破单库单表，数据分散到多库多表。打个比方：100 万条数据放在 10 个库、每库 10 张表，那么一张表只存约 1 万条，降低单表容量，提升 I&#x2F;O 速率。</li>
+</ul>
+<h2 id="三、什么是分库分表"><a href="#三、什么是分库分表" class="headerlink" title="三、什么是分库分表"></a>三、什么是分库分表</h2><p>分库分表，顾名思义就是拆分数据库和拆分数据表。怎么拆？先看一张电商数据库的 ER 图：</p>
+<p><img src="https://img-blog.csdnimg.cn/20200119164837128.png" alt="电商数据库 ER 图"></p>
+<p>拆分有四个<strong>基本</strong>方向：<strong>垂直拆库、垂直拆表、水平拆库、水平拆表</strong>。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    R[&quot;分库分表&quot;] --&gt; V[&quot;垂直拆分&lt;br/&gt;按列 / 按业务切&quot;]
+    R --&gt; H[&quot;水平拆分&lt;br/&gt;按数据行切&quot;]
+    V --&gt; VDB[&quot;垂直拆库&lt;br/&gt;结构不同&quot;]
+    V --&gt; VT[&quot;垂直拆表&lt;br/&gt;结构不同&quot;]
+    H --&gt; HDB[&quot;水平拆库&lt;br/&gt;结构相同、数据不同&quot;]
+    H --&gt; HT[&quot;水平拆表&lt;br/&gt;结构相同、数据不同&quot;]</code></pre>
+
+<p><img src="/uploads/diagrams/sharding-split-types.svg" alt="四种拆分方式对比"></p>
+<h3 id="1、垂直拆分（按业务-字段切，各库表结构不同）"><a href="#1、垂直拆分（按业务-字段切，各库表结构不同）" class="headerlink" title="1、垂直拆分（按业务&#x2F;字段切，各库表结构不同）"></a>1、垂直拆分（按业务&#x2F;字段切，各库表结构不同）</h3><ul>
+<li><strong>垂直拆库</strong>：按业务拆分，把业务耦合性低的表拆到不同库。比如电商库拆成用户库、商品库、订单库。但并非所有表都能拆——订单表和订单明细表耦合性高，必须放一起。</li>
+<li><strong>垂直拆表</strong>：按字段热点（使用频率）和存储类型拆分。比如商品表，「文字描述」是大字段且查看频率低，可把它拆到另一张表，提升主表查询性能。拆分大字段还有个原因：大字段读取时间长，数据量大时影响 I&#x2F;O 效率。</li>
+</ul>
+<p><img src="https://img-blog.csdnimg.cn/20200119164926806.png" alt="垂直拆表"></p>
+<p><strong>垂直拆分特点</strong>：</p>
+<ul>
+<li>每个库（表）的<strong>结构都不一样</strong>；</li>
+<li><strong>垂直拆表</strong>：拆分后的表共享主键，可靠主键关联；</li>
+<li><strong>垂直拆库</strong>：按业务边界拆，通常通过业务 ID（如 <code>user_id</code>）关联，但并非强制同列；</li>
+<li>每个库（表）的并集是全量数据。</li>
+</ul>
+<h3 id="2、水平拆分（按数据行切，各库表结构相同）"><a href="#2、水平拆分（按数据行切，各库表结构相同）" class="headerlink" title="2、水平拆分（按数据行切，各库表结构相同）"></a>2、水平拆分（按数据行切，各库表结构相同）</h3><ul>
+<li><strong>水平拆库</strong>：把单个数据库的数据拆到多个<strong>相同结构</strong>的数据库；</li>
+<li><strong>水平拆表</strong>：把单表的数据拆到多个<strong>相同结构</strong>的表。</li>
+</ul>
+<p><img src="https://img-blog.csdnimg.cn/20200119164947411.jpg" alt="水平拆分"></p>
+<p>两者合并即完整的分库分表：</p>
+<p><img src="https://img-blog.csdnimg.cn/20200119165023617.png" alt="分库分表合并"></p>
+<p><strong>水平拆分特点</strong>：</p>
+<ul>
+<li>注意：与垂直拆分相反，水平拆分各分片<strong>结构完全相同</strong>——这是与垂直拆分的关键区别；</li>
+<li>每个库（表）的<strong>数据都不同</strong>；</li>
+<li>每个库（表）的并集是全量数据。</li>
+</ul>
+<h3 id="3、垂直拆分-vs-水平拆分"><a href="#3、垂直拆分-vs-水平拆分" class="headerlink" title="3、垂直拆分 vs 水平拆分"></a>3、垂直拆分 vs 水平拆分</h3><table>
+<thead>
+<tr>
+<th align="left">维度</th>
+<th align="left">垂直拆分</th>
+<th align="left">水平拆分</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">拆分依据</td>
+<td align="left">按列 &#x2F; 按业务边界</td>
+<td align="left">按数据行（分片键）</td>
+</tr>
+<tr>
+<td align="left">各片结构</td>
+<td align="left">不同</td>
+<td align="left">相同</td>
+</tr>
+<tr>
+<td align="left">各片数据</td>
+<td align="left">互补，合起来是全量</td>
+<td align="left">不相交，并集是全量</td>
+</tr>
+<tr>
+<td align="left">典型场景</td>
+<td align="left">宽表大字段、业务模块解耦</td>
+<td align="left">单表数据量过大、高并发</td>
+</tr>
+<tr>
+<td align="left">主要代价</td>
+<td align="left">跨片 JOIN、业务改造</td>
+<td align="left">分片键选择、跨片查询、扩容迁移</td>
+</tr>
+</tbody></table>
+<h3 id="4、四种分片策略怎么选"><a href="#4、四种分片策略怎么选" class="headerlink" title="4、四种分片策略怎么选"></a>4、四种分片策略怎么选</h3><p>水平拆分的核心是「按什么规则把行分散开」，常见四种策略：</p>
+<table>
+<thead>
+<tr>
+<th align="left">策略</th>
+<th align="left">数据分布</th>
+<th align="left">扩容迁移成本</th>
+<th align="left">热点风险</th>
+<th align="left">适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">取模（哈希）</td>
+<td align="left">均匀打散</td>
+<td align="left">高：取模基数变化要全量重分布</td>
+<td align="left">低</td>
+<td align="left">写均匀、点查为主</td>
+</tr>
+<tr>
+<td align="left">范围（Range）</td>
+<td align="left">按区间连续</td>
+<td align="left">低：加区间即可</td>
+<td align="left">高：新区间易成热点</td>
+<td align="left">有序 ID、范围查询多</td>
+</tr>
+<tr>
+<td align="left">时间（按月&#x2F;日）</td>
+<td align="left">按时间连续</td>
+<td align="left">低：加时间段</td>
+<td align="left">高：近期数据集中</td>
+<td align="left">日志、流水、账单</td>
+</tr>
+<tr>
+<td align="left">一致性哈希</td>
+<td align="left">虚拟节点环</td>
+<td align="left">低：只迁移相邻节点数据</td>
+<td align="left">低</td>
+<td align="left">节点频繁扩缩容</td>
+</tr>
+</tbody></table>
+<h3 id="5、拆分键选择原则"><a href="#5、拆分键选择原则" class="headerlink" title="5、拆分键选择原则"></a>5、拆分键选择原则</h3><ol>
+<li><strong>高区分度</strong>：取值分布均匀，避免大量数据落到同一片；</li>
+<li><strong>查询条件常命中</strong>：尽量让业务高频 WHERE 条件带上分片键，才能路由到单分片；</li>
+<li><strong>相关数据落同片</strong>：主子表用同一分片键（如 <code>order_id</code>），避免跨片 JOIN；</li>
+<li><strong>避免跨片 JOIN</strong>：无法同片的数据，接受「多次单片查询 + 应用层聚合」的现实。</li>
+</ol>
+<h2 id="四、收益与代价"><a href="#四、收益与代价" class="headerlink" title="四、收益与代价"></a>四、收益与代价</h2><pre><code class="highlight mermaid">flowchart LR
+    C[&quot;分库分表&quot;] --&gt; U1[&quot;突破单机容量&quot;]:::gain
+    C --&gt; U2[&quot;降低 I/O 压力&quot;]:::gain
+    C --&gt; U3[&quot;突破连接数上限&quot;]:::gain
+    C --&gt; D1[&quot;分布式事务&quot;]:::cost
+    C --&gt; D2[&quot;跨库 JOIN 失效&quot;]:::cost
+    C --&gt; D3[&quot;分页排序复杂&quot;]:::cost
+    C --&gt; D4[&quot;全局主键设计&quot;]:::cost
+    C --&gt; D5[&quot;维护成本上升&quot;]:::cost
+    classDef gain fill:#e6f7e6,stroke:#2e7d32
+    classDef cost fill:#fdecea,stroke:#c62828</code></pre>
+
+<p><strong>优点</strong>：</p>
+<ul>
+<li>降低单库单表的存储与访问压力，突破单机瓶颈。</li>
+</ul>
+<p><strong>弊端</strong>（每条补一句机理）：</p>
+<ul>
+<li><strong>维护成本上升</strong>：库表数量翻倍，备份、DDL、监控都要按片操作；</li>
+<li><strong>分布式事务（跨库事务）</strong>：一个业务要执行多条跨库插入语句，本地事务的 ACID 不再跨库生效，出问题难以一致回滚；</li>
+<li><strong>跨库 JOIN 失效</strong>：表分散到不同库（甚至不同实例），数据库层的 JOIN 无法跨库执行，只能拆成多次单库查询再由应用层拼装；</li>
+<li><strong>分页排序复杂</strong>：跨片 <code>ORDER BY</code> 需要在内存里对各片结果做归并；深分页 <code>LIMIT offset, n</code> 会把每片 offset 之前的数据都拉上来，offset 越大越慢；</li>
+<li><strong>COUNT DISTINCT 复杂</strong>：要去重的值分散在各片，需把各片中间结果拉到一层做二次汇聚；</li>
+<li><strong>全局主键需专门设计</strong>：分片后自增 ID 不再全局唯一，需要雪花算法 &#x2F; UUID 等方案，且要保证唯一、趋势递增、不暴露业务量。</li>
+</ul>
+<p><strong>扩容迁移</strong>：取模分片的基数一旦变化（如 2 片扩 4 片），几乎所有数据都要重分布；一致性哈希 &#x2F; 虚拟槽能把迁移量压到相邻节点。工程上常用「双写 → 追平历史数据 → 灰度切读 → 下线旧片」的节奏平滑迁移，避免停服。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「拆了就一定快」</strong>——不一定。分片键选错导致跨片查询，或数据量本就不大，拆分反而因路由、归并、分布式事务变慢。拆分的前提是单机确实触顶。</li>
+<li><strong>「水平拆分后各分片结构也不同」</strong>——错。水平拆分是按行切，各分片结构完全相同、数据互不相同；结构不同是垂直拆分的特征。</li>
+<li><strong>「先拆了再优化」</strong>——顺序反了。应先用尽缓存、静态化、读写分离、索引优化，确认这些手段都无效后再拆，否则是在用一个更复杂的问题替换一个还没解决干净的问题。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>分库分表解决的是单库单表的<strong>容量、I&#x2F;O、连接数</strong>三大瓶颈，本质是用分布式复杂度换单机容量；</li>
+<li>拆分前先试缓存、页面静态化、读写分离、索引优化，别急着拆；</li>
+<li><strong>垂直拆分</strong>：按业务&#x2F;字段切，各库表<strong>结构不同</strong>；<strong>水平拆分</strong>：按数据行切，各库表<strong>结构相同、数据不同</strong>；</li>
+<li>收益是突破单机瓶颈，代价是分布式事务、跨库 JOIN、深分页排序、全局主键与维护成本；</li>
+<li>下一篇进入实战：用 Sharding-JDBC 把这些理论落地为可运行的配置。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8/" rel="tag"># 分库分表</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/07/13/MySQL%E7%B4%A2%E5%BC%95%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3/" rel="prev" title="从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑">
+                  <i class="fa fa-angle-left"></i> 从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/" rel="next" title="跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑">
+                  跑通第一个 Sharding-JDBC Demo：4.x 配置详解与 5.x 迁移避坑 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

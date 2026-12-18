@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑[toc] 一条 SELECT 慢到 3 秒，问题往往不在 SQL 写得糙，而在它走没走索引。可索引为什么偏偏是 B+树，而不是二叉排序树、红黑树、Hash 或 B 树？答案要离开 SQL 层，先看看数据最终躺在磁盘上的样子——这是一条从硬件原理到工程取舍的完整链条。 核心结论（TL;DR）：① 一次磁盘 I&#x2F;O 读一页（操作系统页通常">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑">
+<meta property="og:url" content="https://chaasuc.github.io/2019/07/13/MySQL%E7%B4%A2%E5%BC%95%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑[toc] 一条 SELECT 慢到 3 秒，问题往往不在 SQL 写得糙，而在它走没走索引。可索引为什么偏偏是 B+树，而不是二叉排序树、红黑树、Hash 或 B 树？答案要离开 SQL 层，先看看数据最终躺在磁盘上的样子——这是一条从硬件原理到工程取舍的完整链条。 核心结论（TL;DR）：① 一次磁盘 I&#x2F;O 读一页（操作系统页通常">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328154338796.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328154400203.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328152657703.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328152827971.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328153307233.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210303225244849.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210303225319743.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210303225327950.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210303225341671.png">
+<meta property="article:published_time" content="2019-07-13T10:21:45.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="索引">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328154338796.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/07/13/MySQL%E7%B4%A2%E5%BC%95%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/07/13/MySQL%E7%B4%A2%E5%BC%95%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3/","path":"2019/07/13/MySQL索引深入理解/","title":"从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E%E4%B8%80%E5%9D%97%E7%A3%81%E7%9B%98%E5%88%B0%E4%B8%80%E6%A3%B5-B-%E6%A0%91%EF%BC%9AMySQL-%E7%B4%A2%E5%BC%95%E7%9A%84%E5%BA%95%E5%B1%82%E9%80%BB%E8%BE%91"><span class="nav-number">1.</span> <span class="nav-text">从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E4%BB%80%E4%B9%88%E6%98%AF%E7%B4%A2%E5%BC%95%EF%BC%9F"><span class="nav-number">1.1.</span> <span class="nav-text">一、什么是索引？</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%BA%95%E5%B1%82%E7%9F%A5%E8%AF%86%E9%93%BA%E5%9E%AB%EF%BC%9A%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%BB%84%E6%88%90%E5%8E%9F%E7%90%86"><span class="nav-number">1.2.</span> <span class="nav-text">二、底层知识铺垫：计算机组成原理</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81%E7%A3%81%E7%9B%98%E7%9A%84%E8%AF%BB%E5%8F%96%E5%8E%9F%E7%90%86"><span class="nav-number">1.2.1.</span> <span class="nav-text">1、磁盘的读取原理</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81%E5%86%85%E5%AD%98%E7%9A%84%E8%AF%BB%E5%8F%96%E5%8E%9F%E7%90%86"><span class="nav-number">1.2.2.</span> <span class="nav-text">2、内存的读取原理</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3%E3%80%81%E4%BB%8E%E5%86%85%E5%AD%98%E8%AF%BB%E5%8F%96%E5%88%B0%E7%A3%81%E7%9B%98%E9%A2%84%E8%AF%BB"><span class="nav-number">1.2.3.</span> <span class="nav-text">3、从内存读取到磁盘预读</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%B4%A2%E5%BC%95%E7%9A%84%E6%95%B0%E6%8D%AE%E7%BB%93%E6%9E%84"><span class="nav-number">1.3.</span> <span class="nav-text">三、索引的数据结构</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1%E3%80%81%E4%B8%8D%E7%94%A8%E4%BA%8C%E5%8F%89%E6%8E%92%E5%BA%8F%E6%A0%91%E3%80%81%E7%BA%A2%E9%BB%91%E6%A0%91%E3%80%81Hash%E3%80%81B-%E6%A0%91%E7%9A%84%E5%88%86%E6%9E%90"><span class="nav-number">1.3.1.</span> <span class="nav-text">1、不用二叉排序树、红黑树、Hash、B 树的分析</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2%E3%80%81%E4%BD%BF%E7%94%A8-B-%E6%A0%91%E7%9A%84%E5%8E%9F%E5%9B%A0"><span class="nav-number">1.3.2.</span> <span class="nav-text">2、使用 B+树的原因</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%81%9A%E7%B0%87%E7%B4%A2%E5%BC%95%E5%92%8C%E9%9D%9E%E8%81%9A%E7%B0%87%E7%B4%A2%E5%BC%95"><span class="nav-number">1.4.</span> <span class="nav-text">四、聚簇索引和非聚簇索引</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#MyISAM"><span class="nav-number">1.4.1.</span> <span class="nav-text">MyISAM</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#InnoDB"><span class="nav-number">1.4.2.</span> <span class="nav-text">InnoDB</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81MySQL-8-0-%E7%B4%A2%E5%BC%95%E6%96%B0%E7%89%B9%E6%80%A7%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.5.</span> <span class="nav-text">五、MySQL 8.0 索引新特性（截至 2026-11）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/07/13/MySQL%E7%B4%A2%E5%BC%95%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-07-13 18:21:45" itemprop="dateCreated datePublished" datetime="2019-07-13T18:21:45+08:00">2019-07-13</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/MySQL/" itemprop="url" rel="index"><span itemprop="name">MySQL</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从一块磁盘到一棵-B-树：MySQL-索引的底层逻辑"><a href="#从一块磁盘到一棵-B-树：MySQL-索引的底层逻辑" class="headerlink" title="从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑"></a>从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑</h1><p>[toc]</p>
+<p>一条 <code>SELECT</code> 慢到 3 秒，问题往往不在 SQL 写得糙，而在它走没走索引。可索引为什么偏偏是 B+树，而不是二叉排序树、红黑树、Hash 或 B 树？答案要离开 SQL 层，先看看数据最终躺在磁盘上的样子——这是一条从硬件原理到工程取舍的完整链条。</p>
+<p><strong>核心结论（TL;DR）</strong>：① 一次磁盘 I&#x2F;O 读一页（操作系统页通常 4KB，InnoDB 默认页 16KB）；② B+树非叶子节点只存 key，扇出大、树高通常 3-4 层；③ 叶子节点用双向链表串起来，天然支持范围查询；④ InnoDB 主键即聚簇索引，二级索引要回表。下面逐条论证。</p>
+<span id="more"></span>
+
+<h2 id="一、什么是索引？"><a href="#一、什么是索引？" class="headerlink" title="一、什么是索引？"></a>一、什么是索引？</h2><p>索引是帮助 MySQL 高效获取数据的<strong>排好序</strong>的<strong>数据结构</strong>。</p>
+<h2 id="二、底层知识铺垫：计算机组成原理"><a href="#二、底层知识铺垫：计算机组成原理" class="headerlink" title="二、底层知识铺垫：计算机组成原理"></a>二、底层知识铺垫：计算机组成原理</h2><blockquote>
+<p>有没有想过：① 索引的数据结构为什么不是二叉排序树、红黑树、Hash、B 树，而是 B+树？② 为什么索引能是排好序的？这些问题的答案需要计算机组成原理的知识。</p>
+</blockquote>
+<h3 id="1、磁盘的读取原理"><a href="#1、磁盘的读取原理" class="headerlink" title="1、磁盘的读取原理"></a>1、磁盘的读取原理</h3><ul>
+<li><p>索引存储在文件中，查询索引需要磁盘 I&#x2F;O，而磁盘 I&#x2F;O 包含机械运动，时间消耗巨大。</p>
+</li>
+<li><p>磁盘的机械运动与时间消耗：</p>
+<ul>
+<li>磁盘结构图：</li>
+</ul>
+<p> <img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328154338796.png" alt="磁盘结构" style="zoom:80%;" /> <img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328154400203.png" alt="磁盘读写示意" style="zoom:80%;" /></p>
+<ul>
+<li>概念：<ul>
+<li><strong>磁道</strong>：以盘片中心为圆心，用不同半径划分出的窄圆环区域。</li>
+<li><strong>扇区</strong>：磁道被等分为若干弧段，是磁盘最小的物理存储单元。</li>
+<li><strong>柱面</strong>：上下一串盘片中相同半径的磁道组成的圆柱型环壁。</li>
+</ul>
+</li>
+<li>磁盘读取时间计算：<ul>
+<li><strong>寻道时间</strong>：磁头移动到数据所在磁道的时间，越短 I&#x2F;O 越快，主流磁盘一般在 5ms 以下。</li>
+<li><strong>旋转延迟</strong>：盘片旋转把请求数据所在扇区移到磁头下方的时间，取决于转速。例如 7200 转&#x2F;分钟的硬盘，平均旋转延迟为 1 ÷ (7200 ÷ 60) ÷ 2 ≈ 4.17ms（平均需转半圈）。</li>
+<li><strong>数据传输时间</strong>：传输请求数据的时间，一般零点几毫秒，相对前两项可忽略。</li>
+<li>可见，磁盘 I&#x2F;O 时间主要取决于寻道时间和旋转延迟。</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<h3 id="2、内存的读取原理"><a href="#2、内存的读取原理" class="headerlink" title="2、内存的读取原理"></a>2、内存的读取原理</h3><ul>
+<li>内存的地址：主存基本都是随机读写存储器（RAM），可抽象为存储单元组成的矩阵，每个单元由行、列唯一寻址。</li>
+<li>内存读取原理：系统读取主存时把地址信号放到地址总线上传给主存，主存解析信号定位到指定单元，再把该单元数据放到数据总线上供其他部件读取。内存读取时间只与读取次数呈线性关系，没有机械操作，查询时间短、效率高。</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart LR
+    CPU[&quot;CPU / 请求方&quot;] --&gt;|&quot;地址信号&quot;| AB[&quot;地址总线&quot;]
+    AB --&gt; M[&quot;存储单元矩阵&lt;br/&gt;行地址 × 列地址定位&quot;]
+    M --&gt;|&quot;该单元数据&quot;| DB[&quot;数据总线&quot;]
+    DB --&gt; CPU2[&quot;CPU / 其他部件&quot;]
+    subgraph RAM[&quot;主存 RAM&quot;]
+        M
+    end
+    classDef hl fill:#e8f4ff,stroke:#2b6cb0
+    class M hl</code></pre>
+
+<h3 id="3、从内存读取到磁盘预读"><a href="#3、从内存读取到磁盘预读" class="headerlink" title="3、从内存读取到磁盘预读"></a>3、从内存读取到磁盘预读</h3><ul>
+<li>磁盘存取比主存慢很多，加上机械运动，速度往往是主存的几百分之一。为减少磁盘 I&#x2F;O，磁盘通常不是严格按需读取，而是每次顺序向后预读一定长度的数据放入内存。理论依据是<strong>局部性原理</strong>：当一个数据被用到时，其附近的数据通常也会马上被使用。</li>
+<li>另一个原因：磁盘顺序读取效率很高（<strong>不需要寻道时间</strong>，只需很少的旋转时间），对具有局部性的程序来说，预读能显著提高 I&#x2F;O 效率。</li>
+<li>预读长度一般是<strong>页（page）的整倍数</strong>。页是计算机管理存储器的逻辑块，硬件与操作系统把主存和磁盘分割为连续、等大小的块，主存与磁盘以页为单位交换数据。当数据不在主存时触发缺页异常，系统向磁盘发出读盘信号，磁盘从起始位置向后连续读取一页或几页载入内存。</li>
+</ul>
+<blockquote>
+<p><strong>页大小口径（统一说明）</strong>：操作系统页通常为 <strong>4KB</strong>；InnoDB 页大小默认为 <strong>16KB</strong>，由 <code>innodb_page_size</code> 决定（可配置为 4K &#x2F; 8K &#x2F; 16K &#x2F; 32K &#x2F; 64K）。本文讨论索引节点时，<strong>一个 B+树节点 &#x3D; 一个 InnoDB 页（默认 16KB）</strong>。下文凡提到”一页”均指 InnoDB 页。</p>
+</blockquote>
+<h2 id="三、索引的数据结构"><a href="#三、索引的数据结构" class="headerlink" title="三、索引的数据结构"></a>三、索引的数据结构</h2><blockquote>
+<p>第二部分铺垫的页与预读概念，是理解 B+树的关键。</p>
+</blockquote>
+<h3 id="1、不用二叉排序树、红黑树、Hash、B-树的分析"><a href="#1、不用二叉排序树、红黑树、Hash、B-树的分析" class="headerlink" title="1、不用二叉排序树、红黑树、Hash、B 树的分析"></a>1、不用二叉排序树、红黑树、Hash、B 树的分析</h3><ul>
+<li><p>二叉排序树</p>
+<ul>
+<li>劣势：极端情况下会退化成斜树，时间复杂度降为 O(n)。</li>
+</ul>
+</li>
+<li><p>红黑树</p>
+<ul>
+<li>劣势：红黑树通过自平衡避免了斜树，但本质仍是二叉树——千万级数据树高约 20 层以上，且节点大小无法与 16KB 的页对齐，不能利用顺序预读，磁盘 I&#x2F;O 次数远多于 B+树。</li>
+</ul>
+</li>
+<li><p>Hash</p>
+<ul>
+<li>劣势：Hash 把索引数据映射到地址，等值查询很快，但无法满足 <code>&gt;</code> &#x2F; <code>&lt;</code> 这类范围筛选。MySQL 并非完全没有 Hash 索引：<strong>Memory 引擎支持显式 <code>USING HASH</code> 索引；InnoDB 提供的是自适应哈希索引（Adaptive Hash Index），由引擎自动构建，用户不能显式创建</strong>。</li>
+</ul>
+</li>
+<li><p>B 树（多路查找树）</p>
+<ul>
+<li><p>概念：</p>
+<ul>
+<li><strong>阶 m（order）</strong>：一个节点最多有 m 棵子树、m−1 个关键字；<strong>扇出</strong>（子树指针数）越大，树越矮。</li>
+<li>叶节点具有相同的深度，叶节点的指针为空。</li>
+<li>节点中的 key 从左到右递增排列。</li>
+</ul>
+</li>
+<li><p>优势：二叉树不仅高度高，而且每次查询只有一个元素载入内存，需要多次 I&#x2F;O；B 树一次 I&#x2F;O 可把一个节点（数据库里就是一页）载入内存，扇出大、树高大幅降低，内存处理快且 I&#x2F;O 次数少。</p>
+</li>
+<li><p>数量级推算：一棵阶为 1001 的 B 树（一个节点约 1000 个关键字），高度为 2 时，根节点约 1000 个指针、每个二级节点约 1000 个关键字，约能存储 <strong>100 万</strong>（1000×1000）个关键字；10 亿需要约 3 层。只要让根节点常驻内存，在这棵树上查找一个关键字最多 2 次 I&#x2F;O。（不同资料对”高度”是否计入根节点的口径可能不同，以量级为准。）</p>
+</li>
+<li><p>不足：<strong>为什么不用 B 树？</strong> B 树的非叶子节点也存放 data，一页 16KB 里能塞的 key 显著变少，扇出变小、树变高，I&#x2F;O 次数随之增加；而且范围查询需要在不同层之间来回移动，不如 B+树叶子节点双向链表的顺序扫描高效。</p>
+</li>
+<li><p>图解：</p>
+<p> <img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328152657703.png" alt="B 树结构"></p>
+</li>
+<li><p>节点为何不直接存全部数据：内存与硬盘的数据交互单位是页，如果全部数据超过一页，就会产生多次 I&#x2F;O，降低性能。</p>
+</li>
+</ul>
+</li>
+</ul>
+<h3 id="2、使用-B-树的原因"><a href="#2、使用-B-树的原因" class="headerlink" title="2、使用 B+树的原因"></a>2、使用 B+树的原因</h3><ul>
+<li><p>概念：B+树是 B 树的变形树。</p>
+<ul>
+<li>非叶子节点不存 data，只存 key（索引值），可以增大扇出。</li>
+<li>叶子节点的首尾用指针连接，可顺序访问，提高区间访问性能。</li>
+</ul>
+</li>
+<li><p>优势：B+树非叶子节点只存索引值，一页能放更多 key，扇出更大、树更矮，查询次数与 I&#x2F;O 次数更少。</p>
+</li>
+<li><p>图解：</p>
+<p> <img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328152827971.png" alt="B+树结构"></p>
+</li>
+<li><p>B 树 vs B+树：</p>
+<table>
+<thead>
+<tr>
+<th align="left">对比项</th>
+<th align="left">B 树</th>
+<th align="left">B+树</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">data 存放位置</td>
+<td align="left">每个节点都存</td>
+<td align="left">只在叶子节点存</td>
+</tr>
+<tr>
+<td align="left">非叶节点</td>
+<td align="left">存 key + data</td>
+<td align="left">只存 key</td>
+</tr>
+<tr>
+<td align="left">扇出（同样页大小）</td>
+<td align="left">小</td>
+<td align="left">大</td>
+</tr>
+<tr>
+<td align="left">树高</td>
+<td align="left">较高</td>
+<td align="left">较矮（通常 3-4 层）</td>
+</tr>
+<tr>
+<td align="left">范围查询</td>
+<td align="left">需跨层回溯</td>
+<td align="left">叶子双向链表顺序扫描</td>
+</tr>
+<tr>
+<td align="left">单点查询</td>
+<td align="left">可能在非叶命中</td>
+<td align="left">必须到叶子</td>
+</tr>
+</tbody></table>
+</li>
+<li><p>B+树查找过程（以查找 key &#x3D; 37 为例）：</p>
+</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart TD
+    Q[&quot;查找 key = 37&quot;] --&gt; ROOT[&quot;根节点&lt;br/&gt;key: 10, 20, 30&lt;br/&gt;37 大于 30 → 走最右指针&quot;]
+    ROOT --&gt; IN[&quot;内部节点&lt;br/&gt;key: 30, 40, 50&lt;br/&gt;30 ≤ 37 小于 40 → 走中间指针&quot;]
+    IN --&gt; LEAF[&quot;叶子节点&lt;br/&gt;key: 31, 37, 39&lt;br/&gt;命中 37 → 取出 data&quot;]
+    LEAF --&gt; RES[&quot;通常 3-4 次 I/O 即可定位&quot;]</code></pre>
+
+<ul>
+<li>B+Tree 索引的性能分析：<ul>
+<li>一般用磁盘 I&#x2F;O 次数评价索引结构优劣。</li>
+<li>预读：磁盘顺序向后读取页的整数倍放入内存。</li>
+<li>局部性原理：一个数据被用到，其附近数据通常也马上被使用。</li>
+<li>B+Tree 节点大小设为一个页，新建节点直接申请一页空间，保证一个节点物理上存储在一页里，载入节点只需一次 I&#x2F;O。</li>
+<li>量化推算：按 InnoDB 页 16KB、主键 BIGINT 8 字节 + 指针约 6 字节计算，非叶节点每页约可放 1000+ 个 key；因此 <strong>3 层 B+树即可索引约 10 亿行</strong>，且根节点常驻内存， Point Query 通常只需 2-3 次 I&#x2F;O。</li>
+<li>B+Tree 的扇出一般超过 100，树高 h 很小，通常为 3-4 层（是否计入根节点口径不同，有的资料记为 2-3 层）。</li>
+</ul>
+</li>
+</ul>
+<h2 id="四、聚簇索引和非聚簇索引"><a href="#四、聚簇索引和非聚簇索引" class="headerlink" title="四、聚簇索引和非聚簇索引"></a>四、聚簇索引和非聚簇索引</h2><ul>
+<li>聚簇索引：将数据存储与索引放在一起，找到索引也就找到了数据。</li>
+<li>非聚簇索引：将数据存储与索引分开放置，索引叶子存的是指向数据的指针或主键值。</li>
+</ul>
+<h3 id="MyISAM"><a href="#MyISAM" class="headerlink" title="MyISAM"></a>MyISAM</h3><ul>
+<li><p>主键索引数据结构：</p>
+<p> <img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20220328153307233.png" alt="MyISAM 主键索引"></p>
+</li>
+<li><p>辅助索引数据结构：</p>
+<p> <img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210303225244849.png" alt="MyISAM 辅助索引"></p>
+</li>
+</ul>
+<h3 id="InnoDB"><a href="#InnoDB" class="headerlink" title="InnoDB"></a>InnoDB</h3><ul>
+<li><p>主键索引数据结构：</p>
+<p> <img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210303225319743.png" alt="InnoDB 主键索引"></p>
+</li>
+<li><p>辅助索引数据结构：</p>
+<p> <img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210303225327950.png" alt="InnoDB 辅助索引"></p>
+</li>
+<li><p>回表路径（高亮二次查找与覆盖索引的短路）：</p>
+</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart TD
+    Q[&quot;WHERE name = &#x27;Alice&#x27;&quot;] --&gt; S[&quot;二级索引 B+树&lt;br/&gt;叶子: name + 主键值&quot;]
+    S --&gt;|&quot;取到主键 id = 18&quot;| C[&quot;聚簇索引 B+树&lt;br/&gt;叶子: 整行数据&quot;]
+    C --&gt; ROW[&quot;返回完整行&quot;]
+    S -.-&gt;|&quot;覆盖索引: 所需列都在二级索引, 到此为止&quot;| ROW</code></pre>
+
+<ul>
+<li><p>四类对比：</p>
+<table>
+<thead>
+<tr>
+<th align="left">对比项</th>
+<th align="left">聚簇索引</th>
+<th align="left">非聚簇索引（二级&#x2F;辅助索引）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">叶子节点存什么</td>
+<td align="left">整行数据</td>
+<td align="left">主键值</td>
+</tr>
+<tr>
+<td align="left">是否回表</td>
+<td align="left">不需要</td>
+<td align="left">需要（覆盖索引除外）</td>
+</tr>
+<tr>
+<td align="left">每张表数量</td>
+<td align="left">只能一个</td>
+<td align="left">可多个</td>
+</tr>
+<tr>
+<td align="left">InnoDB 中对应</td>
+<td align="left">主键索引</td>
+<td align="left">二级索引</td>
+</tr>
+</tbody></table>
+<table>
+<thead>
+<tr>
+<th align="left">对比项</th>
+<th align="left">MyISAM</th>
+<th align="left">InnoDB</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">主键索引叶子</td>
+<td align="left">数据文件地址</td>
+<td align="left">整行数据</td>
+</tr>
+<tr>
+<td align="left">辅助索引叶子</td>
+<td align="left">数据文件地址</td>
+<td align="left">主键值</td>
+</tr>
+<tr>
+<td align="left">数据与索引</td>
+<td align="left">分开存储</td>
+<td align="left">聚簇存储</td>
+</tr>
+</tbody></table>
+</li>
+<li><p>InnoDB 索引的常见设计问题：</p>
+<ul>
+<li><p><strong>为什么二级索引叶子节点存主键值？</strong> 若辅助索引叶子也存数据，插入、修改、删除时主键索引和辅助索引要维护两份数据，既带来数据一致性问题，又增大存储空间。</p>
+</li>
+<li><p><strong>为什么 InnoDB 表必须有主键？</strong> InnoDB 的数据文件本身就是按 B+Tree 组织的索引结构文件（聚簇索引）。没有显式主键时，InnoDB 选择一个非空且唯一的列作为主键；若没有这样的列，则隐式生成一个 6 字节的 ROWID 作为主键，是整型递增的。</p>
+</li>
+<li><p><strong>为什么不用 UUID 而用自增整型 id？</strong> UUID 按字符逐个比较，比整数慢；UUID 占用空间更大；自增 id 顺序插入到叶子节点末尾，而 UUID 插入位置随机，容易导致节点分裂，进而引发上层节点连锁分裂。</p>
+</li>
+<li><p><strong>联合索引的底层结构？</strong> 与单列索引类似，只是索引包含多个字段。查找时先比较第一个字段，相同时再比较第二个，依此类推——这就是最左前缀原理的由来。</p>
+<p> <img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210303225341671.png" alt="联合索引结构"></p>
+</li>
+</ul>
+</li>
+</ul>
+<h2 id="五、MySQL-8-0-索引新特性（截至-2026-11）"><a href="#五、MySQL-8-0-索引新特性（截至-2026-11）" class="headerlink" title="五、MySQL 8.0 索引新特性（截至 2026-11）"></a>五、MySQL 8.0 索引新特性（截至 2026-11）</h2><p>以下特性都是优化器与存储层的增强，<strong>不改变 B+树的底层结构</strong>：</p>
+<table>
+<thead>
+<tr>
+<th align="left">版本</th>
+<th align="left">特性</th>
+<th align="left">说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">MySQL 5.7</td>
+<td align="left"><code>DESC</code> 被静默忽略</td>
+<td align="left">索引仍按升序存储，混合排序只能 <code>filesort</code></td>
+</tr>
+<tr>
+<td align="left">MySQL 8.0.0</td>
+<td align="left">不可见索引（Invisible Index）</td>
+<td align="left"><code>ALTER INDEX ... INVISIBLE</code> 做索引”软删除”，验证无影响后再真正删除</td>
+</tr>
+<tr>
+<td align="left">MySQL 8.0.0</td>
+<td align="left">真正的降序索引</td>
+<td align="left">混合 <code>ASC</code>&#x2F;<code>DESC</code> 的 <code>ORDER BY</code> 可走索引，避免 <code>filesort</code></td>
+</tr>
+<tr>
+<td align="left">MySQL 8.0.0</td>
+<td align="left">直方图统计</td>
+<td align="left"><code>ANALYZE TABLE ... UPDATE HISTOGRAM</code> 改善优化器基数估算</td>
+</tr>
+<tr>
+<td align="left">MySQL 8.0.13</td>
+<td align="left">函数索引</td>
+<td align="left"><code>CREATE INDEX idx ON t((LOWER(email)))</code>，让带函数的条件也能用索引</td>
+</tr>
+<tr>
+<td align="left">MySQL 8.0.13</td>
+<td align="left">索引跳跃扫描（Index Skip Scan）</td>
+<td align="left">联合索引非首列无等值条件时也可能利用索引</td>
+</tr>
+<tr>
+<td align="left">MySQL 8.0.17</td>
+<td align="left">多值索引（Multi-Valued Index）</td>
+<td align="left">为 JSON 数组建立索引，加速 <code>MEMBER OF</code> 等查询</td>
+</tr>
+<tr>
+<td align="left">MySQL 8.0.27</td>
+<td align="left">并行 DDL</td>
+<td align="left"><code>innodb_ddl_threads</code> 等参数加速建索引</td>
+</tr>
+<tr>
+<td align="left">MySQL 9.x</td>
+<td align="left">索引层具体新增&#x2F;变更</td>
+<td align="left"><strong>待核实</strong>（未查到权威条目，不臆断）</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>实战提示：用 <code>EXPLAIN</code> 看 <code>type</code> 与 <code>Extra</code> 判断是否走索引——<code>type = ref/range</code> 通常走了索引，<code>Extra = Using filesort</code> 说明排序没用上索引；页分裂可通过 <code>SHOW ENGINE INNODB STATUS</code> 与 <code>information_schema.INNODB_METRICS</code> 观察。</p>
+</blockquote>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”树高越低越好，2 层就能存 10 亿”**——数量级错误。阶约 1000 的 B 树高 2 层约存 100 万，10 亿需要约 3 层。</li>
+<li>**”页就是 4KB”**——混淆了操作系统页与 InnoDB 页。OS 页通常 4KB，InnoDB 默认 16KB，<code>innodb_page_size</code> 可配 4K&#x2F;8K&#x2F;16K&#x2F;32K&#x2F;64K。</li>
+<li>**”度就是节点存的数据个数”**——不严谨。B&#x2F;B+树中通常说”阶 m”：一个节点最多 m 棵子树、m−1 个关键字；扇出越大树越矮。</li>
+<li>**”InnoDB 的 Hash 索引可以手动创建”**——不能。InnoDB 提供的是自适应哈希索引，由引擎自动维护；只有 Memory 引擎支持显式 <code>USING HASH</code>。</li>
+<li>**”8.0 的降序索引&#x2F;函数索引改变了 B+树”**——没有。它们只是优化器&#x2F;存储层增强，底层仍是 B+树。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>索引是帮助 MySQL 高效获取数据的排好序的数据结构；一次 I&#x2F;O 读一页（OS 页 4KB，InnoDB 页默认 16KB）。</li>
+<li>不用二叉排序树&#x2F;红黑树（斜树或树高过大）、不用 Hash（不支持范围查询）、不用 B 树（非叶存 data 导致扇出小、范围查询需回溯），最终选择 <strong>B+树</strong>：非叶只存 key、扇出大、树矮，叶子双向链表支持范围查询。</li>
+<li>B+树节点对齐一个页（默认 16KB），树高通常 3-4 层（口径不同也有 2-3 层的说法），按 16KB 页与 BIGINT 主键估算，3 层可索引约 10 亿行。</li>
+<li>InnoDB 主键即聚簇索引，叶子存整行数据；二级索引叶子存主键值，查询需回表，覆盖索引可免回表。</li>
+<li>截至 2026-11，MySQL 8.0.0&#x2F;8.0.13&#x2F;8.0.17&#x2F;8.0.27 依次引入不可见&#x2F;降序索引、函数索引与跳跃扫描、多值索引、并行 DDL；9.x 索引变更<strong>待核实</strong>。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E7%B4%A2%E5%BC%95/" rel="tag"># 索引</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/07/05/Java8%20Lambda%E8%A1%A8%E8%BE%BE%E5%BC%8F%E3%80%81%E6%96%B9%E6%B3%95%E5%BC%95%E7%94%A8%E3%80%81%E5%87%BD%E6%95%B0%E6%8E%A5%E5%8F%A3/" rel="prev" title="从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照">
+                  <i class="fa fa-angle-left"></i> 从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/07/17/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E7%90%86%E8%AE%BA%E7%AF%87%E2%80%94%E2%80%94%E4%BB%A5MySQL%E4%B8%BA%E4%BE%8B/" rel="next" title="分库分表决策路径：从单表瓶颈到拆分代价">
+                  分库分表决策路径：从单表瓶颈到拆分代价 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

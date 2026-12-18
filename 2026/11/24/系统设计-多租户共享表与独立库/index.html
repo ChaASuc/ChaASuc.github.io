@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测租户从 50 涨到 5000 时，”加一列”的代价明显分化：共享表一次 ALTER 就完事，每租户独立表却要重复几千次。本文用一组 120 万行的实测数据把查询、加列、迁出、隔离四个维度摊开对比；标题里的”7–10 分钟”是按单表实测耗时乘以 5000 的推算，不是真跑了 5000 次 ALTER；”吵闹邻居”那段">
+<meta property="og:type" content="article">
+<meta property="og:title" content="5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%9A%E7%A7%9F%E6%88%B7%E5%85%B1%E4%BA%AB%E8%A1%A8%E4%B8%8E%E7%8B%AC%E7%AB%8B%E5%BA%93/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测租户从 50 涨到 5000 时，”加一列”的代价明显分化：共享表一次 ALTER 就完事，每租户独立表却要重复几千次。本文用一组 120 万行的实测数据把查询、加列、迁出、隔离四个维度摊开对比；标题里的”7–10 分钟”是按单表实测耗时乘以 5000 的推算，不是真跑了 5000 次 ALTER；”吵闹邻居”那段">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="多租户">
+<meta property="article:tag" content="数据库设计">
+<meta property="article:tag" content="SaaS">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%9A%E7%A7%9F%E6%88%B7%E5%85%B1%E4%BA%AB%E8%A1%A8%E4%B8%8E%E7%8B%AC%E7%AB%8B%E5%BA%93/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%9A%E7%A7%9F%E6%88%B7%E5%85%B1%E4%BA%AB%E8%A1%A8%E4%B8%8E%E7%8B%AC%E7%AB%8B%E5%BA%93/","path":"2026/11/24/系统设计-多租户共享表与独立库/","title":"5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#5000-%E5%BC%A0%E8%A1%A8%E5%8A%A0%E4%B8%80%E5%88%97%E8%A6%81-7%E2%80%9310-%E5%88%86%E9%92%9F%EF%BC%9A%E5%A4%9A%E7%A7%9F%E6%88%B7-SaaS-%E7%9A%84%E5%85%B1%E4%BA%AB%E8%A1%A8-vs-%E7%8B%AC%E7%AB%8B%E5%BA%93%E5%AE%9E%E6%B5%8B"><span class="nav-number">1.</span> <span class="nav-text">5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F"><span class="nav-number">1.1.</span> <span class="nav-text">场景与约束</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%88%E6%8A%8A%E9%87%8F%E7%BA%A7%E6%91%86%E5%87%BA%E6%9D%A5%EF%BC%9A%E5%93%AA%E4%BA%9B%E6%98%AF%E5%AE%9E%E6%B5%8B%EF%BC%8C%E5%93%AA%E4%BA%9B%E6%98%AF%E6%8E%A8%E7%AE%97"><span class="nav-number">1.2.</span> <span class="nav-text">先把量级摆出来：哪些是实测，哪些是推算</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%B8%80%E5%BC%A0%E8%A1%A8-vs-5000-%E5%BC%A0%E8%A1%A8"><span class="nav-number">1.3.</span> <span class="nav-text">方案对比：一张表 vs 5000 张表</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%A8%E8%8D%90%E6%9E%B6%E6%9E%84%E4%B8%8E%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0"><span class="nav-number">1.4.</span> <span class="nav-text">推荐架构与关键实现</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%B4%A2%E5%BC%95%EF%BC%9Atenant-id-%E5%BF%85%E9%A1%BB%E6%89%93%E5%A4%B4"><span class="nav-number">1.4.1.</span> <span class="nav-text">索引：tenant_id 必须打头</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%BC%BA%E5%88%B6%E7%A7%9F%E6%88%B7%E6%9D%A1%E4%BB%B6%EF%BC%9A%E6%A1%86%E6%9E%B6%E5%B1%82-%E6%95%B0%E6%8D%AE%E5%BA%93%E5%B1%82%E4%B8%A4%E9%81%93%E9%98%B2%E7%BA%BF"><span class="nav-number">1.4.2.</span> <span class="nav-text">强制租户条件：框架层 + 数据库层两道防线</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#DDL%EF%BC%9AMySQL-8-0-INSTANT-%E5%8A%A0%E5%88%97%E7%9A%84%E9%80%82%E7%94%A8%E6%9D%A1%E4%BB%B6"><span class="nav-number">1.4.3.</span> <span class="nav-text">DDL：MySQL 8.0 INSTANT 加列的适用条件</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#table-open-cache-%E4%B8%8E%E8%BF%9E%E6%8E%A5%E6%95%B0"><span class="nav-number">1.4.4.</span> <span class="nav-text">table_open_cache 与连接数</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%AE%9E%E6%B5%8B%E6%95%B0%E6%8D%AE%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.5.</span> <span class="nav-text">实测数据与边界</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#A-%C2%B7-%E7%B4%A2%E5%BC%95%E5%AF%B9%E6%AF%94%EF%BC%88%E7%BB%93%E6%9E%9C%E7%A8%B3%E5%AE%9A%EF%BC%89"><span class="nav-number">1.5.1.</span> <span class="nav-text">A · 索引对比（结果稳定）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#B-%C2%B7-%E5%90%B5%E9%97%B9%E9%82%BB%E5%B1%85%EF%BC%9A%E8%BF%99%E4%B8%80%E6%AE%B5%E4%B8%8D%E8%83%BD%E4%B8%8B%E7%BB%93%E8%AE%BA"><span class="nav-number">1.5.2.</span> <span class="nav-text">B · 吵闹邻居：这一段不能下结论</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#C-%C2%B7-%E7%A7%9F%E6%88%B7%E8%BF%81%E5%87%BA-%E6%B3%A8%E9%94%80%EF%BC%8820-%E4%B8%87%E8%A1%8C%E5%A4%A7%E7%A7%9F%E6%88%B7%EF%BC%89"><span class="nav-number">1.5.3.</span> <span class="nav-text">C · 租户迁出 &#x2F; 注销（20 万行大租户）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#D-%C2%B7-5000-%E5%BC%A0%E7%8B%AC%E7%AB%8B%E8%A1%A8"><span class="nav-number">1.5.4.</span> <span class="nav-text">D · 5000 张独立表</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#E-%C2%B7-%E6%BC%8F%E5%86%99-tenant-id-%E6%9D%A1%E4%BB%B6"><span class="nav-number">1.5.5.</span> <span class="nav-text">E · 漏写 tenant_id 条件</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%9A%E7%A7%9F%E6%88%B7%E5%85%B1%E4%BA%AB%E8%A1%A8%E4%B8%8E%E7%8B%AC%E7%AB%8B%E5%BA%93/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="5000-张表加一列要-7–10-分钟：多租户-SaaS-的共享表-vs-独立库实测"><a href="#5000-张表加一列要-7–10-分钟：多租户-SaaS-的共享表-vs-独立库实测" class="headerlink" title="5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测"></a>5000 张表加一列要 7–10 分钟：多租户 SaaS 的共享表 vs 独立库实测</h1><p>租户从 50 涨到 5000 时，”加一列”的代价明显分化：共享表一次 <code>ALTER</code> 就完事，每租户独立表却要重复几千次。本文用一组 120 万行的实测数据把查询、加列、迁出、隔离四个维度摊开对比；标题里的”7–10 分钟”是按单表实测耗时乘以 5000 的<strong>推算</strong>，不是真跑了 5000 次 <code>ALTER</code>；”吵闹邻居”那段实验两次数字完全相反，我<strong>没有得出结论</strong>，原文照录。</p>
+<span id="more"></span>
+
+<h2 id="场景与约束"><a href="#场景与约束" class="headerlink" title="场景与约束"></a>场景与约束</h2><p>题面是典型的多租户 SaaS：租户数从 50 增长到 5000，其中 3 个大租户占据约一半数据。候选方案有三条路：</p>
+<ul>
+<li>**共享表 + <code>tenant_id</code>**：所有租户共用一张表，索引以 <code>tenant_id</code> 打头；</li>
+<li><strong>大租户拆出、小租户共享</strong>：大租户用独立表 &#x2F; 独立库 &#x2F; 分区，长尾留在共享表；</li>
+<li><strong>每租户独立库（或最轻量的每租户一张表）</strong>：靠库表本身做物理隔离。</li>
+</ul>
+<p>真正的约束有四点：<strong>查询延迟</strong>（小租户不能被大租户拖累）、<strong>发版成本</strong>（加列要做 N 次还是 1 次）、<strong>租户迁出 &#x2F; 注销</strong>（DELETE 还是 DROP）、<strong>隔离可靠性</strong>（漏写 <code>tenant_id</code> 是不是就等于泄露）。</p>
+<p>实验数据是这样构造的：共 120 万行，3 个大租户各 20 万行，其余 4,997 个租户平均 120 行。做了两次完整运行，A、C、D、E 段数字基本一致，只有 B 段两次不同——后文会原样说明为什么。</p>
+<p>按租户规模和数据倾斜程度，选型路径可以这样判断：</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;租户规模与数据分布&quot;] --&gt; B&#123;&quot;少数大租户是否占大部分数据?&quot;&#125;
+  B --&gt;|&quot;是&quot;| C[&quot;共享表 + tenant_id 打头联合索引&quot;]
+  C --&gt; D[&quot;大租户拆出: 独立表 / 独立库 / 分区&quot;]
+  B --&gt;|&quot;否, 长尾为主&quot;| E&#123;&quot;合规要求物理隔离?&quot;&#125;
+  E --&gt;|&quot;否&quot;| F[&quot;共享表 + 框架层强制租户条件&quot;]
+  E --&gt;|&quot;是&quot;| G[&quot;独立库, 接受 DDL 乘以 N 的运维成本&quot;]
+  F --&gt; H[&quot;数据库层兜底: RLS 或视图加触发器&quot;]
+  G --&gt; H
+  classDef ok fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef warn fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class C,F,H ok;
+  class D,G warn;</code></pre>
+
+<h2 id="先把量级摆出来：哪些是实测，哪些是推算"><a href="#先把量级摆出来：哪些是实测，哪些是推算" class="headerlink" title="先把量级摆出来：哪些是实测，哪些是推算"></a>先把量级摆出来：哪些是实测，哪些是推算</h2><p>系统设计题里最容易翻车的，是把推算当成实测写进 SLA。这份素材里的数字性质如下，后文逐项对应：</p>
+<table>
+<thead>
+<tr>
+<th>数字</th>
+<th>性质</th>
+<th>条件 &#x2F; 口径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>小租户查询中位 249 ms（最大 2.2 s）</td>
+<td>【实测】</td>
+<td>120 万行、只有 <code>created_at</code> 单列索引、查最近 20 条</td>
+</tr>
+<tr>
+<td>小租户查询中位 1.6 ms</td>
+<td>【实测】</td>
+<td>同上数据，换成 <code>(tenant_id, created_at)</code> 联合索引</td>
+</tr>
+<tr>
+<td>建 5000 张空表 758 秒（152 ms&#x2F;张）</td>
+<td>【实测】</td>
+<td><code>table_open_cache = 4000</code></td>
+</tr>
+<tr>
+<td>单表 <code>ALTER</code> 加一列 86–116 ms</td>
+<td>【实测】</td>
+<td>空表，单表口径</td>
+</tr>
+<tr>
+<td>5000 张表加列约 7.2–9.7 分钟</td>
+<td>【推算】</td>
+<td>由上一行单表耗时 × 5000 得来，<strong>没有真跑 5000 次</strong></td>
+</tr>
+<tr>
+<td>共享表（100 万行）加一列 0.1–0.2 秒</td>
+<td>【实测】</td>
+<td>MySQL 8.0 的 INSTANT 加列，一次</td>
+</tr>
+<tr>
+<td>注销大租户 DELETE 48.6 秒 &#x2F; DROP 0.19–0.42 秒</td>
+<td>【实测】</td>
+<td>20 万行大租户</td>
+</tr>
+<tr>
+<td>3 个大租户占一半数据、4997 个小租户平均 120 行</td>
+<td>【假设】</td>
+<td>实验构造的数据分布，不是任何真实客户的画像</td>
+</tr>
+</tbody></table>
+<h2 id="方案对比：一张表-vs-5000-张表"><a href="#方案对比：一张表-vs-5000-张表" class="headerlink" title="方案对比：一张表 vs 5000 张表"></a>方案对比：一张表 vs 5000 张表</h2><p>先把结论表放出来，细节在后面拆：</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>共享表（带租户打头索引）</th>
+<th>5000 个独立表</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>新增租户</td>
+<td>插一行</td>
+<td>建表 152 ms【实测】</td>
+</tr>
+<tr>
+<td>发版加一列</td>
+<td>0.2 s（一次）【实测】</td>
+<td>约 7.2–9.7 分钟（5000 次）【推算】</td>
+</tr>
+<tr>
+<td>注销大租户</td>
+<td>DELETE 48 s【实测】</td>
+<td>DROP 0.2–0.4 s【实测】</td>
+</tr>
+<tr>
+<td>隔离</td>
+<td>靠每条 SQL 带条件（漏写即泄露）</td>
+<td>靠库表本身</td>
+</tr>
+</tbody></table>
+<p>这张表的重点是<strong>成本结构不同</strong>：共享表把成本摊在每一次查询上（必须永远记得带租户条件），独立表把成本摊在每一次运维操作上（建表、发版、连接池）。租户数到 5000 时，后者那条曲线会变得非常陡。</p>
+<h2 id="推荐架构与关键实现"><a href="#推荐架构与关键实现" class="headerlink" title="推荐架构与关键实现"></a>推荐架构与关键实现</h2><h3 id="索引：tenant-id-必须打头"><a href="#索引：tenant-id-必须打头" class="headerlink" title="索引：tenant_id 必须打头"></a>索引：<code>tenant_id</code> 必须打头</h3><p>共享表的关键在索引顺序，光加 <code>tenant_id</code> 字段不够。推荐 <code>(tenant_id, created_at)</code> 联合索引，让每个查询先按租户定位，再在租户内部按时间取数。原因在实测数据里很清楚：</p>
+<pre><code class="highlight mermaid">flowchart LR
+  subgraph S1[&quot;只有 created_at 索引&quot;]
+    direction TB
+    Q1[&quot;小租户查最近 20 条&quot;] --&gt; S1A[&quot;沿时间索引倒序扫描&quot;]
+    S1A --&gt; S1B[&quot;每条索引项回表判断 tenant_id&quot;]
+    S1B --&gt; S1C[&quot;约 20 万个索引项 · 大量随机回表&quot;]
+    S1C --&gt; R1[&quot;中位 249 ms · 最大 2.2 s&quot;]
+  end
+  subgraph S2[&quot;(tenant_id, created_at) 联合索引&quot;]
+    direction TB
+    Q2[&quot;同样的查询&quot;] --&gt; S2A[&quot;先按 tenant_id 精确定位&quot;]
+    S2A --&gt; S2B[&quot;在时间范围内顺序取 20 行&quot;]
+    S2B --&gt; R2[&quot;中位 1.6 ms&quot;]
+  end
+  classDef bad fill:#ffebee,stroke:#c62828,color:#b71c1c;
+  classDef good fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  class S1A,S1B,S1C,R1 bad;
+  class S2A,S2B,R2 good;</code></pre>
+
+<p>没有租户打头的索引时，大租户反而快（1.5 ms）、小租户很慢（249 ms）。优化器沿时间索引倒着扫，一边扫一边回表判断租户。大租户占数据约 1&#x2F;6，很快凑够 20 行；小租户占 1&#x2F;10000，数据又打散存放，期望要扫掉约 <code>20 ÷ (1/10000) = 20 万；20 万 ÷ 120 万 ≈ 1/6</code> 的索引项（约 20 万个），<strong>每一项都要回表一次主键</strong>——慢在大量随机回表，不是”扫完了整张表”。此时 <code>EXPLAIN</code> 估计的 <code>rows≈20</code> 完全不可信：MySQL 官方对 <code>rows</code> 的定义是**”估计需要检查的行数”**（<code>Estimate of rows to be examined</code>），带 <code>LIMIT 20</code> 时优化器按”凑够 20 行即可停”来估，所以 <code>rows≈20</code> 并不代表只扫了 20 行——实测扫了约 20 万个索引项并逐项回表，这才是它低估的原因。</p>
+<h3 id="强制租户条件：框架层-数据库层两道防线"><a href="#强制租户条件：框架层-数据库层两道防线" class="headerlink" title="强制租户条件：框架层 + 数据库层两道防线"></a>强制租户条件：框架层 + 数据库层两道防线</h3><p>共享表最大的风险是漏写条件。多个工程实践给出的共识是：<strong>框架层自动拼接是第一道，数据库层策略是第二道</strong>。Hibernate 的 <code>@TenantId</code> &#x2F; <code>@Filter</code> 能在 ORM 层自动追加 <code>tenant_id</code>，但不覆盖 native query；MyBatis-Plus 的 <code>TenantLineInnerInterceptor</code> 可改写走 MyBatis 执行链的自定义 SQL（多表需按规范加别名，INSERT 需配合自动填充），不能一概说”对原生 SQL 无效”；真正绕过 MyBatis 的 JdbcTemplate &#x2F; 原生 JDBC、报表批处理仍是漏点，这些也是最常见的泄露点。（联网核查：MyBatis-Plus 官方多租户插件文档；Hibernate 过滤器不覆盖 native query。）</p>
+<p>因此应再加一层兜底：PostgreSQL 可用行级安全（Row-Level Security, RLS），<code>ALTER TABLE ... ENABLE ROW LEVEL SECURITY</code> 配合 <code>FORCE ROW LEVEL SECURITY</code>，策略写成 <code>tenant_id = current_setting(&#39;app.tenant&#39;)</code>，应用从连接池取连接时写入会话变量并在归还时清理。MySQL 截至 8.0 没有原生 RLS，常见替代是视图 + 触发器，或引入具备多租户 SQL 改写能力的代理层（如 ShardingSphere）。这些属于<strong>外部实践核查</strong>，不是本文实测。</p>
+<p>ThreadLocal 类上下文还有两个坑：请求结束必须在 <code>finally</code> 里清理，否则线程池复用会让下一个请求继承上一个租户的 ID；异步边界（<code>@Async</code>、消息队列、定时任务）不会自动传播上下文，需要显式传递。发版时应有一条固定的隔离测试：在租户 A 的上下文里，任何路径都读不到租户 B 的数据，新增原生 SQL 时这条测试必须能失败。</p>
+<h3 id="DDL：MySQL-8-0-INSTANT-加列的适用条件"><a href="#DDL：MySQL-8-0-INSTANT-加列的适用条件" class="headerlink" title="DDL：MySQL 8.0 INSTANT 加列的适用条件"></a>DDL：MySQL 8.0 INSTANT 加列的适用条件</h3><p>共享表加列之所以能到 0.1–0.2 秒，靠的是 MySQL 8.0 的 <code>ALGORITHM=INSTANT</code>：只改元数据、不动行数据，所以耗时与表行数无关。（联网核查，以下为官方&#x2F;官方博客口径，截至 2026-11）：</p>
+<ul>
+<li>8.0.12 起支持 INSTANT 加列，但<strong>只能加到表尾</strong>；</li>
+<li>8.0.29 起支持在任意位置 <code>ADD COLUMN</code> &#x2F; <code>DROP COLUMN</code>，同样只改元数据；官方明确”1 行表与 1 亿行表的加列耗时相同”；</li>
+<li>ADD COLUMN 默认 INSTANT 自 8.0.12 起（之前为 INPLACE）、DROP COLUMN 自 8.0.29 起（之前为 INPLACE）；</li>
+<li><strong>限制</strong>：不能与不支持 INSTANT 的其他 <code>ALTER</code> 动作写在同一个语句里；不支持 <code>ROW_FORMAT=COMPRESSED</code> 的表、含 FULLTEXT 索引的表、临时表、数据字典表空间中的表；8.0.29 起 INSTANT 加列会校验行大小，超限报 <code>ERROR 4092 (HY000)</code>；8.0.29 之前不在 DDL 时校验，但在 DML 写入时仍校验；<code>LOCK</code> 子句只允许 <code>DEFAULT</code>。</li>
+</ul>
+<p>0.1–0.2 秒这个数字成立的前提是”一次干净的、只加列的 ALTER”。一旦发版脚本把加列和改索引、改列类型混在一条 <code>ALTER</code> 里，就会退化成 INPLACE 甚至 COPY，耗时重新与数据量挂钩。<strong>这是机制核查 + 单次实测，不构成对所有表结构的保证。</strong></p>
+<h3 id="table-open-cache-与连接数"><a href="#table-open-cache-与连接数" class="headerlink" title="table_open_cache 与连接数"></a><code>table_open_cache</code> 与连接数</h3><p>独立表方案里，<code>table_open_cache = 4000</code> 是实验设定，而 MySQL 8.0 的默认值恰好也是 4000（联网核查）。判断缓存是否够用的指标是：<code>Open_tables</code> 长期贴近上限说明正在淘汰，<code>Opened_tables</code> 快速增长说明频繁未命中；调大时还要同步检查 <code>open_files_limit</code> 和操作系统的文件描述符上限，否则缓存开不下去。高并发下可用 <code>table_open_cache_instances</code> 分片降低互斥争用。素材里”随机访问 300 张空表的 <code>COUNT</code> 中位 4.8 ms、P99 37 ms”就包含了表缓存未命中的开销——这是<strong>实测</strong>，但只代表该环境，不能外推为生产 SLA。</p>
+<h2 id="实测数据与边界"><a href="#实测数据与边界" class="headerlink" title="实测数据与边界"></a>实测数据与边界</h2><h3 id="A-·-索引对比（结果稳定）"><a href="#A-·-索引对比（结果稳定）" class="headerlink" title="A · 索引对比（结果稳定）"></a>A · 索引对比（结果稳定）</h3><table>
+<thead>
+<tr>
+<th>表</th>
+<th>小租户（120 行）中位</th>
+<th>大租户（20 万行）中位</th>
+<th>执行计划</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>只有 <code>created_at</code> 单列索引</td>
+<td><strong>249 ms</strong>（最大 2.2 s）</td>
+<td>1.5 ms</td>
+<td><code>type=index key=idx_created rows≈20</code></td>
+</tr>
+<tr>
+<td><code>(tenant_id, created_at)</code> 联合索引</td>
+<td>1.6 ms</td>
+<td>1.6 ms</td>
+<td><code>type=ref key=idx_tenant_created</code></td>
+</tr>
+</tbody></table>
+<p>两次运行的这一组数字基本一致。结论很直接：两份数据相同，差别只在索引顺序。</p>
+<h3 id="B-·-吵闹邻居：这一段不能下结论"><a href="#B-·-吵闹邻居：这一段不能下结论" class="headerlink" title="B · 吵闹邻居：这一段不能下结论"></a>B · 吵闹邻居：这一段不能下结论</h3><p>大租户用 4 个线程跑全量统计时，小租户点查的延迟如下：</p>
+<ul>
+<li>第二次运行：无干扰 P50 15.9 &#x2F; P99 83 ms，有干扰 P50 13.1 &#x2F; P99 26.8 ms；</li>
+<li>第一次运行（没有预热）：无干扰 P50 41 ms，有干扰 P50 3.3 ms。</li>
+</ul>
+<p><strong>两次的数字完全不同，而且”有干扰”都比”无干扰”更快</strong>，说明测到的主要是缓存预热过程，不是干扰。表约 300 MB、缓冲池只有 128 MB，而我只用 5 秒随机小租户查询做预热；”有干扰”总是排在”无干扰”后面测，缓存还在继续变热。此外 InnoDB 对全表扫描使用 midpoint 插入（<code>innodb_old_blocks_time</code>），本来就不容易把热页挤出去。</p>
+<p>所以这组实验<strong>既没有观察到吵闹邻居，也不能证明它不存在</strong>。要真正测出来，需要先顺序预热全部小租户、交替多轮测量，并且覆盖写入争用和连接池耗尽。谁把这段数字写成”大租户统计不影响小租户”或”影响高达 X 倍”，都是超出数据的结论。</p>
+<h3 id="C-·-租户迁出-注销（20-万行大租户）"><a href="#C-·-租户迁出-注销（20-万行大租户）" class="headerlink" title="C · 租户迁出 &#x2F; 注销（20 万行大租户）"></a>C · 租户迁出 &#x2F; 注销（20 万行大租户）</h3><p>共享表 <code>DELETE</code> 一个大租户 48.6 秒（另一次 48.1 秒）；把大租户 1 整体拷到独立表 64.9 秒；独立表注销（<code>DROP TABLE</code>）0.19–0.42 秒。注销场景下独立表更快。但素材明确注明：”产生 binlog、长事务、锁行”只是原理说明，<strong>没有测 binlog 体积和锁等待</strong>，不能把原理当成观测结果。</p>
+<h3 id="D-·-5000-张独立表"><a href="#D-·-5000-张独立表" class="headerlink" title="D · 5000 张独立表"></a>D · 5000 张独立表</h3><ul>
+<li>建 5000 张空表 <strong>758 秒</strong>（平均 152 ms&#x2F;张，实测）；</li>
+<li>单表 <code>ALTER</code> 加一列 86–116 ms&#x2F;张（实测）→ 推算 5000 张约 <strong>7.2–9.7 分钟</strong>；</li>
+<li>共享表（100 万行）加一列 <strong>0.1–0.2 秒</strong>，一次（实测）；</li>
+<li>随机访问 300 张空表的 <code>COUNT</code>：中位 4.8 ms、P99 37 ms（实测，含表缓存未命中）。</li>
+</ul>
+<p>注意：7.2–9.7 分钟是推算值，真实发版还要算上脚本串行&#x2F;并行、元数据锁、失败重试和发版窗口，通常只会更慢。</p>
+<h3 id="E-·-漏写-tenant-id-条件"><a href="#E-·-漏写-tenant-id-条件" class="headerlink" title="E · 漏写 tenant_id 条件"></a>E · 漏写 <code>tenant_id</code> 条件</h3><p>一个只写了 <code>amount &gt; 900</code>、漏写租户条件的查询，命中了 <strong>4,999 个不同租户</strong>的数据。这就是共享表的成本：隔离靠每一条 SQL 都写对，库表结构本身不提供这层保护。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+  participant U as 用户请求
+  participant App as 业务代码
+  participant DB as 共享表
+  U-&gt;&gt;App: 查询 amount &gt; 900
+  App-&gt;&gt;DB: SELECT ... WHERE amount &gt; 900
+  Note over DB: 漏写 tenant_id = ?
+  DB--&gt;&gt;App: 命中 4999 个不同租户的数据
+  App--&gt;&gt;U: 跨租户数据泄露</code></pre>
+
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”小租户慢是因为表太大”**——错。249 ms 的根源是没有租户打头索引导致的大量随机回表；加上联合索引后同一份数据降到 1.6 ms，大租户也是 1.6 ms。</li>
+<li><strong>“<code>EXPLAIN</code> 说 rows≈20，所以只扫了 20 行”<strong>——错。<code>rows</code> 是优化器</strong>估计需要检查的行数</strong>（官方原文 <code>Estimate of rows to be examined</code>），不是返回行数；带 <code>LIMIT 20</code> 时它按”凑够 20 行即可停”来估，所以本例实际扫了约 20 万个索引项并逐项回表，<code>rows</code> 严重低估。真正参与下一步连接的结果数是 <code>rows × filtered</code>。</li>
+<li>**”大租户跑批时小租户变快，说明干扰不存在”**——错。两次运行数字相反，且”有干扰”总在后面测，测到的是缓存预热。既不能说有影响，也不能说没影响。</li>
+<li>**”MySQL 8.0 加列都是秒回”**——只对满足条件的纯 <code>INSTANT ADD COLUMN</code> 成立；混进其他 DDL 动作、压缩表、FULLTEXT 表、临时表都会失去这个特性。</li>
+<li>**”每租户独立表天然安全，所以更好”**——隔离确实更强，但 5000 个租户意味着 5000 次建表和发版，连接数、缓存、迁移脚本全部要按 N 倍设计。</li>
+<li>**”框架自动加了租户条件就万事大吉”**——原生 SQL、报表、批处理、缓存 key 都是漏点；数据库层兜底和发版隔离测试不能省。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><strong>查询侧</strong>：共享表必须建 <code>(tenant_id, created_at)</code> 这类以 <code>tenant_id</code> 打头的联合索引；否则小租户会因大量随机回表退化到 249 ms，而 <code>EXPLAIN</code> 的 <code>rows</code> 会误导你。</li>
+<li><strong>运维侧</strong>：5000 个独立表的建表耗时 758 秒（实测），加列 7.2–9.7 分钟（由单表 86–116 ms 推算），共享表加列只要 0.1–0.2 秒（实测，MySQL 8.0 INSTANT）；这三组数字是选型时的主要成本依据。</li>
+<li><strong>注销侧</strong>：20 万行大租户在共享表里 DELETE 要 48 秒，独立表 DROP 只要 0.2–0.4 秒；大租户拆出去既解决隔离也解决注销。</li>
+<li><strong>未测到的部分</strong>：吵闹邻居实验两次数字相反、测的主要是缓存预热，不能下任何结论；binlog 与锁等待没有测；<code>EXPLAIN</code> 之外的执行细节和 5000 次真实发版也没有测。</li>
+<li><strong>落地组合</strong>：长尾走共享表 + 租户打头索引 + 框架强制条件 + 数据库层兜底（RLS &#x2F; 视图触发器 &#x2F; 代理），大租户拆独立表或分区；再加一条每次发版必跑的跨租户隔离测试。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E5%A4%9A%E7%A7%9F%E6%88%B7/" rel="tag"># 多租户</a>
+              <a href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93%E8%AE%BE%E8%AE%A1/" rel="tag"># 数据库设计</a>
+              <a href="/tags/SaaS/" rel="tag"># SaaS</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%9A%E7%A7%9F%E6%88%B7ChatBot/" rel="prev" title="2000 QPS 多租户 ChatBot：隔离、限流与成本怎么设计">
+                  <i class="fa fa-angle-left"></i> 2000 QPS 多租户 ChatBot：隔离、限流与成本怎么设计
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%9B%9B%E9%81%93%E9%A2%98%E5%BC%80%E9%A2%98%E9%A1%BA%E5%BA%8F/" rel="next" title="短链、秒杀、通知、文档入库：四道系统设计题的开题顺序">
+                  短链、秒杀、通知、文档入库：四道系统设计题的开题顺序 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

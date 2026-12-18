@@ -1,0 +1,595 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流死锁发生时 top -H 里所有线程都是 S（睡眠）、CPU 99.5% 空闲，请求全卡在锁上；可 dump 末尾那句 Found one Java-level deadlock 只认有「持有者」的锁。两个线程用 CountDownLatch（计数闭锁）互相等，死锁报告次数是 0；线程池饥饿时">
+<meta property="og:type" content="article">
+<meta property="og:title" content="死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AD%BB%E9%94%81%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%A5%A5%E9%A5%BF/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流死锁发生时 top -H 里所有线程都是 S（睡眠）、CPU 99.5% 空闲，请求全卡在锁上；可 dump 末尾那句 Found one Java-level deadlock 只认有「持有者」的锁。两个线程用 CountDownLatch（计数闭锁）互相等，死锁报告次数是 0；线程池饥饿时">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="线程池">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="JDK 21">
+<meta property="article:tag" content="线程栈">
+<meta property="article:tag" content="死锁">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AD%BB%E9%94%81%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%A5%A5%E9%A5%BF/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AD%BB%E9%94%81%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%A5%A5%E9%A5%BF/","path":"2026/12/14/JVM故障排查-死锁与线程池饥饿/","title":"死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E6%AD%BB%E9%94%81%E6%8A%A5%E5%91%8A-0-%E6%AC%A1%E4%B9%9F%E4%BC%9A%E5%8D%A1%E6%AD%BB%EF%BC%9A%E4%BB%8E-404ms-%E4%BA%92%E7%AD%89%E5%88%B0-4-%E4%B8%AA%E4%BB%BB%E5%8A%A1%E5%85%A8%E8%B6%85%E6%97%B6%EF%BC%8C%E7%BA%BF%E7%A8%8B%E5%8D%A1%E4%BD%8F%E7%B1%BB%E6%95%85%E9%9A%9C%E7%9A%84-dump-%E5%88%A4%E8%AF%BB%E5%88%86%E6%B5%81"><span class="nav-number">1.</span> <span class="nav-text">死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%8E%B0%E8%B1%A1%EF%BC%9ACPU-%E7%A9%BA%E7%9D%80%EF%BC%8C%E7%BA%BF%E7%A8%8B%E5%8D%B4%E5%85%A8%E5%9C%A8%E7%9D%A1"><span class="nav-number">1.1.</span> <span class="nav-text">现象：CPU 空着，线程却全在睡</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E7%95%99%E7%8E%B0%E5%9C%BA%EF%BC%8C%E5%86%8D%E6%91%98%E6%B5%81%E9%87%8F"><span class="nav-number">1.2.</span> <span class="nav-text">止损：先留现场，再摘流量</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%92%E6%9F%A5%EF%BC%9Adump-%E7%9A%84%E4%BA%94%E8%B7%AF%E5%88%86%E6%B5%81"><span class="nav-number">1.3.</span> <span class="nav-text">排查：dump 的五路分流</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-%E6%AD%BB%E9%94%81%E6%8A%A5%E5%91%8A%E5%8F%AF%E8%A7%81%EF%BC%9A%E6%9C%89%E3%80%8C%E6%8C%81%E6%9C%89%E8%80%85%E3%80%8D%E7%9A%84%E9%94%81"><span class="nav-number">1.3.1.</span> <span class="nav-text">1. 死锁报告可见：有「持有者」的锁</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-%E4%BA%92%E7%AD%89%E4%BD%86%E6%8A%A5%E5%91%8A%E4%B8%BA-0%EF%BC%9ACountDownLatch"><span class="nav-number">1.3.2.</span> <span class="nav-text">2. 互等但报告为 0：CountDownLatch</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-%E5%A4%A7%E9%87%8F-BLOCKED%EF%BC%9A%E9%94%81%E7%AB%9E%E4%BA%89%EF%BC%8C%E4%B8%8D%E6%98%AF%E6%AD%BB%E9%94%81"><span class="nav-number">1.3.3.</span> <span class="nav-text">3. 大量 BLOCKED：锁竞争，不是死锁</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%A5%A5%E9%A5%BF%EF%BC%9A%E6%B1%A0%E7%BA%BF%E7%A8%8B%E9%83%BD%E5%9C%A8%E7%AD%89%E6%A0%88%E9%87%8C%E7%9A%84-Future"><span class="nav-number">1.3.4.</span> <span class="nav-text">4. 线程池饥饿：池线程都在等栈里的 Future</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-IO-%E9%98%BB%E5%A1%9E%EF%BC%9ARUNNABLE-%E4%BD%86-CPU-%E4%B8%BA-0"><span class="nav-number">1.3.5.</span> <span class="nav-text">5. IO 阻塞：RUNNABLE 但 CPU 为 0</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%80%90%E6%9D%A1%E4%BF%AE%E6%B3%95%EF%BC%9A%E6%AF%8F%E7%B1%BB%E5%8D%A1%E4%BD%8F%E5%AF%B9%E5%BA%94%E4%B8%80%E6%8B%9B"><span class="nav-number">1.4.</span> <span class="nav-text">逐条修法：每类卡住对应一招</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%89%8D%E5%90%8E%E9%AA%8C%E8%AF%81%EF%BC%9A404-ms-%E4%B8%8E-4-0-%E7%9A%84%E5%AF%B9%E7%85%A7"><span class="nav-number">1.5.</span> <span class="nav-text">前后验证：404 ms 与 4:0 的对照</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AD%BB%E9%94%81%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%A5%A5%E9%A5%BF/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-14 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-14T00:00:00+08:00">2026-12-14</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="死锁报告-0-次也会卡死：从-404ms-互等到-4-个任务全超时，线程卡住类故障的-dump-判读分流"><a href="#死锁报告-0-次也会卡死：从-404ms-互等到-4-个任务全超时，线程卡住类故障的-dump-判读分流" class="headerlink" title="死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流"></a>死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流</h1><p>死锁发生时 <code>top -H</code> 里所有线程都是 <code>S</code>（睡眠）、CPU 99.5% 空闲，请求全卡在锁上；可 dump 末尾那句 <code>Found one Java-level deadlock</code> 只认有「持有者」的锁。两个线程用 <code>CountDownLatch</code>（计数闭锁）互相等，死锁报告次数是 0；线程池饥饿时 4 个外层任务全部超时（成功 0、超时 4），报告还是 0。我把 42 号素材里的这几组实测复现重新走了一遍，把「卡住」分成五路 dump 判读，和 <a href="/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CPU%E6%BB%A1%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%A0%88/">《JVM故障排查-CPU满与线程栈》</a> 凑成一套。</p>
+<span id="more"></span>
+
+<h2 id="现象：CPU-空着，线程却全在睡"><a href="#现象：CPU-空着，线程却全在睡" class="headerlink" title="现象：CPU 空着，线程却全在睡"></a>现象：CPU 空着，线程却全在睡</h2><p>我遇到的是两类「卡住」，外观不同但都表现为请求超时：</p>
+<ul>
+<li><strong>死锁（deadlock）</strong>：【实测】死锁发生时 <code>top -H</code> 里所有线程都是 <code>S</code>，CPU 99.5% 空闲——不是死循环，是在等一把永远拿不到的锁。线上新请求会不断卡在同一把锁上，Tomcat 线程数涨到上限（【经验值】，本次只抓了一次快照）。</li>
+<li><strong>线程池饥饿（thread pool starvation）</strong>：【实测】4 个外层任务全部超时，成功 0、超时 4；线程池看着满了，但线程 dump（thread dump）里 <code>Found one Java-level deadlock</code> 出现次数为 0。</li>
+</ul>
+<p>这两类的共同点是 CPU 低、线程不动，和前面那篇 CPU 打满一个核正好反过来；区别只在 dump 里怎么读。</p>
+<h2 id="止损：先留现场，再摘流量"><a href="#止损：先留现场，再摘流量" class="headerlink" title="止损：先留现场，再摘流量"></a>止损：先留现场，再摘流量</h2><p>两类的第一动作一样：<strong>先抓线程 dump 保存</strong>。有 <code>jstack</code> 时执行 <code>jstack &lt;pid&gt; &gt; dump.txt</code>；精简镜像（如 <code>apache/kafka:3.8.0</code> 自带的 Temurin JRE 21）里既没有 <code>jstack</code> 也没有 <code>jcmd</code>，用 <code>kill -3 &lt;pid&gt;</code>，dump 会写到进程的标准输出（容器日志或重定向日志）里。重启会让现场全部消失，事后只能猜根因。</p>
+<p>抓完 dump 再分流：</p>
+<ol>
+<li><strong>死锁</strong>：摘掉出问题的实例的流量，重启恢复。死锁不会自己解开，<strong>重启是唯一的快速恢复手段</strong>。</li>
+<li><strong>线程池饥饿</strong>：限流或降级这类调用，避免排队雪崩。重启或临时扩大线程池只是缓解——线程数大于同时存在的外层任务数时才暂时不饥饿，本质没改，流量一大就再发生【经验值】。</li>
+</ol>
+<h2 id="排查：dump-的五路分流"><a href="#排查：dump-的五路分流" class="headerlink" title="排查：dump 的五路分流"></a>排查：dump 的五路分流</h2><p>先记住一个总原则：<strong>dump 里没有死锁报告，不等于线程没在互相等</strong>。我按 dump 末尾和线程栈顶把「卡住」拆成五路：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;请求卡住 / 接口超时&quot;] --&gt; B[&quot;先抓线程 dump 再止损&quot;]
+    B --&gt; C&#123;&quot;dump 末尾有死锁报告?&quot;&#125;
+    C --&gt;|&quot;有 Found one Java-level deadlock&quot;| D[&quot;死锁报告可见&lt;br/&gt;synchronized 或 ReentrantLock 交叉加锁&lt;br/&gt;实测 findDeadlockedThreads 返回 2&quot;]
+    C --&gt;|&quot;报告 0 次&quot;| E&#123;&quot;看线程状态与栈顶&quot;&#125;
+    E --&gt;|&quot;WAITING parking&lt;br/&gt;parking to wait for CountDownLatch$Sync&quot;| F[&quot;互等但报告为 0&lt;br/&gt;按对象地址找释放方&quot;]
+    E --&gt;|&quot;大量 BLOCKED 同一把锁&quot;| G[&quot;锁竞争&lt;br/&gt;持有者做慢操作&lt;br/&gt;不是死锁&quot;]
+    E --&gt;|&quot;TIMED_WAITING parking&lt;br/&gt;栈顶 FutureTask.get&quot;| H[&quot;线程池饥饿&lt;br/&gt;外层等同一池的子任务&lt;br/&gt;实测 4 超时成功 0&quot;]
+    E --&gt;|&quot;RUNNABLE 但 CPU 0&lt;br/&gt;栈顶 socketRead0&quot;| I[&quot;IO 阻塞&lt;br/&gt;查下游与超时设置&quot;]</code></pre>
+
+<h3 id="1-死锁报告可见：有「持有者」的锁"><a href="#1-死锁报告可见：有「持有者」的锁" class="headerlink" title="1. 死锁报告可见：有「持有者」的锁"></a>1. 死锁报告可见：有「持有者」的锁</h3><p>【实测】<code>synchronized</code>（内部锁）交叉加锁时，dump 末尾直接打印：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">Found one Java-level deadlock:</span><br><span class="line">&quot;order-pay&quot;:    waiting to lock monitor ... which is held by &quot;order-refund&quot;</span><br><span class="line">&quot;order-refund&quot;: waiting to lock monitor ... which is held by &quot;order-pay&quot;</span><br></pre></td></tr></table></figure>
+
+<p>还带两个线程的栈和 <code>- waiting to lock &lt;0x…&gt;</code> &#x2F; <code>- locked &lt;0x…&gt;</code> 的行，直接定位到交叉加锁的两行代码。【实测】<code>ReentrantLock</code>（可重入锁）交叉加锁也会报告，写法是 <code>waiting for ownable synchronizer ..., (a java.util.concurrent.locks.ReentrantLock$NonfairSync), which is held by &quot;lock-refund&quot;</code>。</p>
+<p>为什么这两类会被报告？【版本事实，核查于 2026-12-13】Oracle 官方 JDK 21 的 <code>ThreadMXBean</code>（线程管理接口）Javadoc 写明：<code>findDeadlockedThreads()</code> 查找因等待 object monitor 或 ownable synchronizer（可持有同步器，基于 <code>AbstractOwnableSynchronizer</code>，<code>ReentrantLock</code> 就是）而陷入死锁环的平台线程（platform thread），无死锁时返回 <code>null</code>；该方法自 Java 1.6 起提供，而 <code>findMonitorDeadlockedThreads()</code> 只查 object monitor。官方文档：<a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/21/docs/api/java.management/java/lang/management/ThreadMXBean.html">https://docs.oracle.com/en/java/javase/21/docs/api/java.management/java/lang/management/ThreadMXBean.html</a></p>
+<p>代码里也可以检测：<code>ThreadMXBean.findDeadlockedThreads()</code> 返回非空即死锁，<strong>【实测】返回 2 个线程</strong>，可做成定时自检并告警。</p>
+<h3 id="2-互等但报告为-0：CountDownLatch"><a href="#2-互等但报告为-0：CountDownLatch" class="headerlink" title="2. 互等但报告为 0：CountDownLatch"></a>2. 互等但报告为 0：<code>CountDownLatch</code></h3><p>【实测】两个线程用 <code>CountDownLatch</code> 互相等对方（A 等 B 释放、B 等 A 释放），dump 里死锁报告次数为 0，两个线程都是 <code>WAITING (parking)</code>、<code>parking to wait for &lt;…&gt; (a java.util.concurrent.CountDownLatch$Sync)</code>。</p>
+<p>【分析】官方语义能解释原因：<code>CountDownLatch$Sync</code> 是共享同步器，没有「独占持有者」，也不构成 object monitor 的持有环，所以不在 <code>findDeadlockedThreads()</code> 的检测范围里；这句是据此作的推论，不是官方逐字结论。我按 <code>parking to wait for &lt;对象&gt;</code> 的对象地址，自己去找谁会释放它（【经验值，除 CountDownLatch 外未测】：<code>Semaphore</code>、<code>wait/notify</code>、<code>Future</code> 互等、数据库行锁、分布式锁也都不在报告里）。另外【版本事实，核查于 2026-12-13】<code>findDeadlockedThreads()</code> 只覆盖平台线程，<strong>包含虚拟线程（virtual thread）的环查不到</strong>。</p>
+<h3 id="3-大量-BLOCKED：锁竞争，不是死锁"><a href="#3-大量-BLOCKED：锁竞争，不是死锁" class="headerlink" title="3. 大量 BLOCKED：锁竞争，不是死锁"></a>3. 大量 <code>BLOCKED</code>：锁竞争，不是死锁</h3><p>【经验值】大量线程 <code>BLOCKED</code> 在同一把锁上、持有者在锁里做慢操作（远程调用、同步写日志），这是锁竞争，不是死锁——锁最终会释放，只是慢。判读要点是看这把锁的持有者在干什么，而不是数死锁报告。（本次未单独复现，素材引用的 37 号文件 Q116 有实测。）</p>
+<h3 id="4-线程池饥饿：池线程都在等栈里的-Future"><a href="#4-线程池饥饿：池线程都在等栈里的-Future" class="headerlink" title="4. 线程池饥饿：池线程都在等栈里的 Future"></a>4. 线程池饥饿：池线程都在等栈里的 <code>Future</code></h3><p>【实测】dump 没有死锁报告，但池里 2 个线程（<code>pool-1-thread-1</code>、<code>pool-1-thread-2</code>）都是 <code>TIMED_WAITING (parking)</code>，栈是：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">at java.util.concurrent.FutureTask.get</span><br><span class="line">at JvmIncidents.lambda$starve$13(...)      ← 池里的任务代码在同步等一个 Future</span><br></pre></td></tr></table></figure>
+
+<p>这些线程<strong>在等同一个池里的子任务</strong>：外层任务占住了线程，子任务排在队列里等线程，永远等不到，直到超时。没有「锁」，JVM 不会报告，只能从栈里看出来【实测】。配合监控看：活跃线程数 &#x3D; 最大线程数、队列长度持续上升、任务耗时≈超时时间（【经验值】，本次没有测队列长度）。</p>
+<p>抓 dump 的时机很关键：【实测】实验里是 <code>get(2s)</code>，可抓的窗口约 0-4 秒，我在第 1 秒抓到（<code>elapsed=1.32s</code>）；超时之后池线程会空闲，dump 里什么都看不出来。线上如果写的是不带超时的 <code>get()</code>，线程会<strong>永久</strong> <code>WAITING</code>，比实验更糟【推算】。</p>
+<h3 id="5-IO-阻塞：RUNNABLE-但-CPU-为-0"><a href="#5-IO-阻塞：RUNNABLE-但-CPU-为-0" class="headerlink" title="5. IO 阻塞：RUNNABLE 但 CPU 为 0"></a>5. IO 阻塞：<code>RUNNABLE</code> 但 CPU 为 0</h3><p>【经验值】线程在等 IO（input&#x2F;output，输入&#x2F;输出）而不是锁：栈顶是 <code>socketRead0</code>、状态 <code>RUNNABLE</code>、但 CPU 是 0 → 卡在网络读上，去查下游和超时设置。（42 号素材未测这个场景，这里只作为判读经验。）</p>
+<h2 id="逐条修法：每类卡住对应一招"><a href="#逐条修法：每类卡住对应一招" class="headerlink" title="逐条修法：每类卡住对应一招"></a>逐条修法：每类卡住对应一招</h2><table>
+<thead>
+<tr>
+<th>问题（证据）</th>
+<th>修法</th>
+<th>边界</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>synchronized</code> &#x2F; <code>ReentrantLock</code> 交叉加锁死锁【实测】</td>
+<td>统一所有代码路径的加锁顺序（永远先 A 后 B）</td>
+<td>评审重点看嵌套 <code>synchronized</code> &#x2F; <code>lock()</code></td>
+</tr>
+<tr>
+<td>无限 <code>lock()</code> 拿不到就死等【实测】</td>
+<td>换成 <code>tryLock(1, SECONDS)</code> 带超时，拿不到就放弃并报警</td>
+<td>放弃分支要有明确处理，别吞掉</td>
+</tr>
+<tr>
+<td><code>CountDownLatch</code> 等互等【实测】</td>
+<td>拆掉环路，别让 A、B 互等；能用单把锁、不可变对象或无锁结构就不用多把锁</td>
+<td>报告为 0，<code>ThreadMXBean</code> 定时检测补不上这类，得自己监控长时间 <code>WAITING</code> 在同一对象上</td>
+</tr>
+<tr>
+<td>大量 <code>BLOCKED</code> 锁竞争【经验值】</td>
+<td>把持有者锁里的慢操作（远程调用、同步写日志）挪出临界区</td>
+<td>本次未实测</td>
+</tr>
+<tr>
+<td>线程池饥饿【实测】</td>
+<td>外层任务和被它等待的子任务用<strong>不同的线程池</strong>（舱壁隔离，bulkhead isolation）；或改成 <code>CompletableFuture.thenCompose</code> 的非阻塞组合，不在池线程里同步等待</td>
+<td>禁止在池线程里同步等待同一个池的任务</td>
+</tr>
+</tbody></table>
+<p>线程池饥饿的两种修法差别，画出来更清楚：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    subgraph S1[&quot;修复前：共用一个池&quot;]
+        A1[&quot;外层任务占住线程&quot;] --&gt; A2[&quot;同步 get 子任务&quot;]
+        A2 --&gt; A3[&quot;子任务排队等线程&lt;br/&gt;成功 0 超时 4&quot;]
+    end
+    subgraph S2[&quot;修复后：舱壁隔离&quot;]
+        B1[&quot;外层池&quot;] --&gt; B2[&quot;提交到子任务池&quot;]
+        B2 --&gt; B3[&quot;子任务独立执行&lt;br/&gt;成功 4 超时 0&quot;]
+    end</code></pre>
+
+<h2 id="前后验证：404-ms-与-4-0-的对照"><a href="#前后验证：404-ms-与-4-0-的对照" class="headerlink" title="前后验证：404 ms 与 4:0 的对照"></a>前后验证：404 ms 与 4:0 的对照</h2><p>死锁【实测】：修复前两个线程互相等待、永不结束；修复后两个线程都完成，耗时 404 ms（两段各 200 ms 的串行等待，符合预期）。</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>修复前【实测】</th>
+<th>修复后【实测】</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>死锁（两线程互等）</td>
+<td>互相等待、永不结束</td>
+<td>两线程均完成，404 ms（两段各 200 ms 串行）</td>
+</tr>
+<tr>
+<td>线程池饥饿（4 个外层任务，同一池 2 线程）</td>
+<td>成功 0、超时 4</td>
+<td>换不同线程池后成功 4、超时 0</td>
+</tr>
+</tbody></table>
+<p>数字是本机单次小规模实验，讲的是判读方法和量级，不外推生产 SLA。</p>
+<h2 id="防复发"><a href="#防复发" class="headerlink" title="防复发"></a>防复发</h2><ul>
+<li>规定多把锁的获取顺序，评审时重点看嵌套 <code>synchronized</code> &#x2F; <code>lock()</code>；</li>
+<li>所有 <code>lock()</code> 改成 <code>tryLock(timeout)</code>；</li>
+<li>上线 <code>ThreadMXBean</code> 定时死锁检测并告警；</li>
+<li>线程长时间 <code>WAITING</code> 在同一个对象上也要有监控（这条专门覆盖死锁报告为 0 的互等）；</li>
+<li>规范：禁止在池线程里同步等待同一个池的任务；线程池监控活跃数、队列长度、拒绝次数，<code>active == max &amp;&amp; queue &gt; 0</code> 持续一段时间就告警；</li>
+<li>对外部依赖的调用使用独立线程池并设置超时；压测时单独压一次「下游变慢」的场景；</li>
+<li>能用单把锁、不可变对象或无锁结构的地方，不用多把锁。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「dump 没报死锁，线程就没互相等」</strong> —— 错。<code>CountDownLatch</code> 互等、线程池饥饿都是报告 0 次；前者靠 <code>parking to wait for &lt;对象&gt;</code> 找释放方，后者靠栈顶 <code>FutureTask.get</code> + <code>lambda$starve$13</code> 认出来。</li>
+<li><strong>「我那个 <code>deadlock-fixed</code> 证明 <code>tryLock</code> 有效」</strong> —— 我踩过的坑：这次改动一次改了三样（锁类型从 <code>synchronized</code> 换成 <code>ReentrantLock</code>、统一加锁顺序、加 <code>tryLock</code> 超时），而且 <code>tryLock</code> 放弃的分支在实验里根本没走到。所以「修复有效」主要体现在<strong>统一加锁顺序</strong>，不能把功劳记在 <code>tryLock</code> 上。</li>
+<li><strong>「超时之后再抓 dump 也一样」</strong> —— 线程池饥饿的 dump 要在卡住时抓。我第一次等了 12 秒才抓，任务已超时、池线程空闲，dump 什么都看不出来。</li>
+<li><strong>「CPU 不高就没事」</strong> —— 死锁和饥饿都是 CPU 低、线程全在睡；真正危险的是请求不通。先看线程状态和栈顶，别只看 CPU 曲线。</li>
+<li><strong>边界与未测项【待核实】</strong> —— 42 号未测 IO 阻塞场景（<code>socketRead0</code>）、未测 JFR &#x2F; async-profiler &#x2F; Arthas；上面所有数字是本机单次小规模实验，不外推生产 SLA。JDK 8 &#x2F; 11 &#x2F; 17 上这几类卡住的 dump 格式、<code>Semaphore</code> &#x2F; <code>wait-notify</code> &#x2F; <code>Future</code> 互等、数据库行锁、分布式锁、虚拟线程 pinning 都没测，遇到时以实际 dump 为准。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>卡住类故障先抓 dump 再止损；<code>top -H</code> 里 CPU 全低、线程全 <code>S</code>，优先怀疑锁等待而非死循环。</li>
+<li>dump 末尾有 <code>Found one Java-level deadlock</code>，就是有「持有者」的锁死锁：<code>synchronized</code> 与 <code>ReentrantLock</code> 交叉加锁都会在末尾报告，<code>findDeadlockedThreads()</code> 实测返回 2 个线程。</li>
+<li>报告为 0 也不安全：<code>CountDownLatch</code> 互等是 <code>WAITING (parking)</code> + <code>parking to wait for &lt;…&gt;</code>，线程池饥饿是 <code>TIMED_WAITING (parking)</code> + 栈顶 <code>FutureTask.get</code> + <code>lambda$starve$13</code>，都要靠栈自己认。</li>
+<li>修法分两类：死锁靠统一加锁顺序 + <code>tryLock(timeout)</code> + 定时 <code>ThreadMXBean</code> 检测；饥饿靠舱壁隔离（不同线程池）或 <code>CompletableFuture.thenCompose</code> 非阻塞组合。</li>
+<li>前后对比：死锁修复后 404 ms 完成；饥饿换池后从成功 0 &#x2F; 超时 4 变成成功 4 &#x2F; 超时 0。数字是单机小规模实测，不外推生产 SLA；<code>findDeadlockedThreads()</code> 的官方语义核查于 2026-12-13。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E7%BA%BF%E7%A8%8B%E6%B1%A0/" rel="tag"># 线程池</a>
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/JDK-21/" rel="tag"># JDK 21</a>
+              <a href="/tags/%E7%BA%BF%E7%A8%8B%E6%A0%88/" rel="tag"># 线程栈</a>
+              <a href="/tags/%E6%AD%BB%E9%94%81/" rel="tag"># 死锁</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E8%99%9A%E6%8B%9F%E7%BA%BF%E7%A8%8B%E9%92%89%E4%BD%8F%E4%B8%8EJSON-dump/" rel="prev" title="jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查">
+                  <i class="fa fa-angle-left"></i> jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%BA%BF%E7%A8%8B%E6%B3%84%E6%BC%8F%E7%BA%BF%E7%A8%8B%E6%B1%A0%E4%B8%8D%E5%85%B3%E9%97%AD/" rel="next" title="430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319">
+                  430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

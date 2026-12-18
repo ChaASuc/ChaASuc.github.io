@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战明明 java -jar 跑得好好的，SSH 一关服务就没了——这是 Spring Boot 部署最常踩的坑。本文从打包讲到 nohup 日志重定向，最后给出生产可用的 systemd 托管方案。所有命令按”复制即能跑”逐条核对，顺带修掉三类照做即失败的错误：JAR 名前后矛盾、User&#x3D;">
+<meta property="og:type" content="article">
+<meta property="og:title" content="关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战">
+<meta property="og:url" content="https://chaasuc.github.io/2019/02/28/SpringBoot%E9%83%A8%E7%BD%B2-Centos7-X/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战明明 java -jar 跑得好好的，SSH 一关服务就没了——这是 Spring Boot 部署最常踩的坑。本文从打包讲到 nohup 日志重定向，最后给出生产可用的 systemd 托管方案。所有命令按”复制即能跑”逐条核对，顺带修掉三类照做即失败的错误：JAR 名前后矛盾、User&#x3D;">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210228201334574.png">
+<meta property="article:published_time" content="2019-02-28T12:22:26.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Linux">
+<meta property="article:tag" content="SpringBoot">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210228201334574.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/02/28/SpringBoot%E9%83%A8%E7%BD%B2-Centos7-X/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/02/28/SpringBoot%E9%83%A8%E7%BD%B2-Centos7-X/","path":"2019/02/28/SpringBoot部署-Centos7-X/","title":"关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%85%B3%E6%8E%89%E7%BB%88%E7%AB%AF%E6%9C%8D%E5%8A%A1%E5%B0%B1%E5%81%9C%EF%BC%9FSpring-Boot-%E9%83%A8%E7%BD%B2-CentOS-7%EF%BC%9Anohup-%E4%B8%8E-systemd-%E4%B8%A4%E7%A7%8D%E6%89%98%E7%AE%A1%E5%AE%9E%E6%88%98"><span class="nav-number">1.</span> <span class="nav-text">关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81pom-%E6%96%87%E4%BB%B6%E5%BC%95%E5%85%A5%E6%8F%92%E4%BB%B6"><span class="nav-number">1.1.</span> <span class="nav-text">一、pom 文件引入插件</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%89%93%E5%8C%85%E4%B8%8E%E4%BA%A7%E7%89%A9%E5%91%BD%E5%90%8D"><span class="nav-number">1.2.</span> <span class="nav-text">二、打包与产物命名</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%89%8D%E7%BD%AE%E5%87%86%E5%A4%87%EF%BC%9A%E6%8A%8A-systemd-%E7%9A%84%E4%BE%9D%E8%B5%96%E4%B8%80%E6%AC%A1%E6%80%A7%E8%A1%A5%E9%BD%90"><span class="nav-number">1.3.</span> <span class="nav-text">三、前置准备：把 systemd 的依赖一次性补齐</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E9%83%A8%E7%BD%B2%E8%BF%90%E8%A1%8C%EF%BC%9A%E4%BB%8E%E5%89%8D%E5%8F%B0%E5%88%B0-nohup-%E5%90%8E%E5%8F%B0"><span class="nav-number">1.4.</span> <span class="nav-text">四、部署运行：从前台到 nohup 后台</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E5%89%8D%E5%8F%B0%E8%BF%90%E8%A1%8C"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 前台运行</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E5%90%8E%E5%8F%B0%E8%BF%90%E8%A1%8C-%E6%97%A5%E5%BF%97%E9%87%8D%E5%AE%9A%E5%90%91"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 后台运行 + 日志重定向</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E6%97%A5%E5%BF%97%E9%87%8D%E5%AE%9A%E5%90%91%E7%AC%A6%E5%8F%B7%E8%AF%A6%E8%A7%A3"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 日志重定向符号详解</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-4-%E6%9F%A5%E7%9C%8B%E8%BF%9B%E7%A8%8B%E4%B8%8E%E6%97%A5%E5%BF%97"><span class="nav-number">1.4.4.</span> <span class="nav-text">4.4 查看进程与日志</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E7%94%9F%E4%BA%A7%E7%BA%A7%E5%BB%BA%E8%AE%AE%EF%BC%9Asystemd-%E6%89%98%E7%AE%A1"><span class="nav-number">1.5.</span> <span class="nav-text">五、生产级建议：systemd 托管</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E4%B8%89%E7%A7%8D%E6%96%B9%E5%BC%8F%E6%80%8E%E4%B9%88%E9%80%89-%E5%AE%9E%E6%88%98%E6%8E%92%E9%94%99"><span class="nav-number">1.6.</span> <span class="nav-text">六、三种方式怎么选 + 实战排错</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E9%AB%98%E7%89%88%E6%9C%AC%E6%BC%94%E8%BF%9B%EF%BC%9ASpring-Boot-2-x-3-x-4-x"><span class="nav-number">1.7.</span> <span class="nav-text">七、高版本演进：Spring Boot 2.x &#x2F; 3.x &#x2F; 4.x</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/02/28/SpringBoot%E9%83%A8%E7%BD%B2-Centos7-X/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-02-28 20:22:26" itemprop="dateCreated datePublished" datetime="2019-02-28T20:22:26+08:00">2019-02-28</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Spring/" itemprop="url" rel="index"><span itemprop="name">Spring</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="关掉终端服务就停？Spring-Boot-部署-CentOS-7：nohup-与-systemd-两种托管实战"><a href="#关掉终端服务就停？Spring-Boot-部署-CentOS-7：nohup-与-systemd-两种托管实战" class="headerlink" title="关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战"></a>关掉终端服务就停？Spring Boot 部署 CentOS 7：nohup 与 systemd 两种托管实战</h1><p>明明 <code>java -jar</code> 跑得好好的，SSH 一关服务就没了——这是 Spring Boot 部署最常踩的坑。本文从打包讲到 nohup 日志重定向，最后给出生产可用的 systemd 托管方案。所有命令按”复制即能跑”逐条核对，顺带修掉三类照做即失败的错误：JAR 名前后矛盾、<code>User=appuser</code> 用户从未创建、JDK 小版本路径硬编码。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>时代前提（截至 2026-11）</strong>：CentOS 7 已于 <strong>2024-06-30 EOL</strong>，官方 yum 源归档，直接用 yum 装 JDK 同样可能失败；若必须维护存量环境，先按 vault 换源处理基础源（<strong>待核实</strong>实际可用性），新项目建议上 CentOS Stream 9 &#x2F; Rocky &#x2F; AlmaLinux。新项目也别再选 JDK 8，优先 <strong>JDK 17 &#x2F; 21 LTS</strong>。</p>
+</blockquote>
+<h2 id="一、pom-文件引入插件"><a href="#一、pom-文件引入插件" class="headerlink" title="一、pom 文件引入插件"></a>一、pom 文件引入插件</h2><figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">build</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">plugins</span>&gt;</span></span><br><span class="line">        <span class="tag">&lt;<span class="name">plugin</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">groupId</span>&gt;</span>org.springframework.boot<span class="tag">&lt;/<span class="name">groupId</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">artifactId</span>&gt;</span>spring-boot-maven-plugin<span class="tag">&lt;/<span class="name">artifactId</span>&gt;</span></span><br><span class="line">        <span class="tag">&lt;/<span class="name">plugin</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;/<span class="name">plugins</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">build</span>&gt;</span></span><br></pre></td></tr></table></figure>
+
+<p>该插件会把应用及其依赖打成一个可执行的 fat jar（含内嵌 Tomcat），可直接 <code>java -jar</code> 启动。</p>
+<h2 id="二、打包与产物命名"><a href="#二、打包与产物命名" class="headerlink" title="二、打包与产物命名"></a>二、打包与产物命名</h2><ul>
+<li>命令行打包：</li>
+</ul>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">mvn clean package -Dmaven.test.skip=<span class="literal">true</span></span><br></pre></td></tr></table></figure>
+
+<p><code>-Dmaven.test.skip=true</code> 连测试代码都不编译；<code>-DskipTests</code> 只是跳过执行、仍会编译测试代码，后者更省时间但要求测试代码本身能编译通过。</p>
+<ul>
+<li>IDEA 快速打包：</li>
+</ul>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210228201334574.png" alt="IDEA 打包"></p>
+<p>打包产物在 <code>target/</code> 目录下，形如 <code>app-1.0.0.jar</code>。</p>
+<blockquote>
+<p><strong>关键约定（全文统一）</strong>：<code>spring-boot-maven-plugin</code> 默认产物名是 <code>$&#123;artifactId&#125;-$&#123;version&#125;.jar</code>，**不会自动变成 <code>app.jar</code>**。本文所有命令统一使用真实产物名 <code>app-1.0.0.jar</code>。若你希望产物固定叫 <code>app.jar</code>，在 <code>pom.xml</code> 的 <code>&lt;build&gt;</code> 里加 <code>&lt;finalName&gt;app&lt;/finalName&gt;</code>，并确保全文命令一致——名实不符会直接报 <code>Error: Unable to access jarfile app.jar</code>。</p>
+</blockquote>
+<p>整体构建与部署流程如下，后续章节逐一展开：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;mvn clean package&quot;] --&gt; B[&quot;target/app-1.0.0.jar&quot;]
+    B --&gt; C[&quot;cp 到 /opt/app/ 并创建 appuser&quot;]
+    C --&gt; D&#123;&quot;运行方式&quot;&#125;
+    D -- 临时 --&gt; E[&quot;nohup java -jar ... &gt; /data/app.log 2&gt;&amp;1 &amp;&quot;]
+    D -- 生产 --&gt; F[&quot;systemd myapp.service&quot;]
+    E --&gt; G[&quot;tail -f /data/app.log&quot;]
+    F --&gt; H[&quot;journalctl -u myapp -f&quot;]
+    G --&gt; I[&quot;curl 接口验证&quot;]
+    H --&gt; I</code></pre>
+
+<h2 id="三、前置准备：把-systemd-的依赖一次性补齐"><a href="#三、前置准备：把-systemd-的依赖一次性补齐" class="headerlink" title="三、前置准备：把 systemd 的依赖一次性补齐"></a>三、前置准备：把 systemd 的依赖一次性补齐</h2><p><code>nohup</code> 方式可以跳过本节，但生产用 systemd 前，<strong>用户、目录、jar、Java 路径四件事必须先就位</strong>，否则 <code>systemctl start</code> 必失败。</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1. 创建运行用户（幂等，已存在则跳过）；-r 系统用户，-m 建家目录，-s 禁止登录</span></span><br><span class="line"><span class="built_in">id</span> -u appuser &gt;/dev/null || useradd -r -m -s /sbin/nologin appuser</span><br><span class="line"></span><br><span class="line"><span class="comment"># 2. 创建应用目录并放入 jar</span></span><br><span class="line"><span class="built_in">mkdir</span> -p /opt/app</span><br><span class="line"><span class="built_in">cp</span> target/app-1.0.0.jar /opt/app/</span><br><span class="line"><span class="built_in">chown</span> -R appuser:appuser /opt/app</span><br><span class="line"></span><br><span class="line"><span class="comment"># 3. 确认 Java 真实路径（systemd 不继承交互 shell 的 PATH）</span></span><br><span class="line"><span class="built_in">readlink</span> -f $(<span class="built_in">which</span> java)</span><br><span class="line"></span><br><span class="line"><span class="comment"># 4. nohup 方式需要写日志目录；systemd + journald 方式可跳过</span></span><br><span class="line"><span class="built_in">mkdir</span> -p /data &amp;&amp; <span class="built_in">chmod</span> 755 /data</span><br></pre></td></tr></table></figure>
+
+<p>第 3 步的输出类似 <code>/usr/lib/jvm/java-17-openjdk-amd64/bin/java</code>，记住它，第五节的 <code>ExecStart</code> 要用。<strong>不要写死 <code>jdk1.8.0_261/bin/java</code> 这类小版本路径</strong>——换台机器路径就变了，systemd 会直接报 <code>No such file or directory</code>。</p>
+<h2 id="四、部署运行：从前台到-nohup-后台"><a href="#四、部署运行：从前台到-nohup-后台" class="headerlink" title="四、部署运行：从前台到 nohup 后台"></a>四、部署运行：从前台到 nohup 后台</h2><h3 id="4-1-前台运行"><a href="#4-1-前台运行" class="headerlink" title="4.1 前台运行"></a>4.1 前台运行</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">java -jar app-1.0.0.jar</span><br></pre></td></tr></table></figure>
+
+<p>终端关闭时 shell 收到 SIGHUP，进程随之退出——这就是”关掉终端服务就停”的根因。</p>
+<h3 id="4-2-后台运行-日志重定向"><a href="#4-2-后台运行-日志重定向" class="headerlink" title="4.2 后台运行 + 日志重定向"></a>4.2 后台运行 + 日志重定向</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">nohup</span> java -jar app-1.0.0.jar &gt; /data/app.log 2&gt;&amp;1 &amp;</span><br></pre></td></tr></table></figure>
+
+<p><code>nohup</code> 让进程忽略 SIGHUP，<code>&amp;</code> 把它放到后台作业。注意末尾的 <code>&amp;</code> 是 shell 的作业控制符，不是文件描述符里的 <code>&amp;</code>。</p>
+<h3 id="4-3-日志重定向符号详解"><a href="#4-3-日志重定向符号详解" class="headerlink" title="4.3 日志重定向符号详解"></a>4.3 日志重定向符号详解</h3><p><code>0</code>、<code>1</code>、<code>2</code> 分别是：0 标准输入（一般是键盘）、1 标准输出（终端控制台）、2 标准错误。<code>&gt;</code> 是覆盖写入，<code>&gt;&gt;</code> 是追加写入，<code>&amp;</code> 表示后台运行。文件描述符的流向如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    P[&quot;Java 进程&quot;] --&gt;|&quot;fd1 标准输出&quot;| F[&quot;&amp;gt; /data/app.log&quot;]
+    P --&gt;|&quot;fd2 标准错误&quot;| R[&quot;2&amp;gt;&amp;amp;1 合并到 fd1&quot;]
+    R --&gt; F
+    P -.-&gt;|&quot;fd0 标准输入&quot;| D[&quot;/dev/null&quot;]</code></pre>
+
+<p>常见写法对比：</p>
+<table>
+<thead>
+<tr>
+<th>写法</th>
+<th>标准输出（fd1）</th>
+<th>标准错误（fd2）</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>&gt; /data/app.log 2&gt;&amp;1</code></td>
+<td>写 app.log</td>
+<td>合并写 app.log</td>
+<td>最常用，一份日志看全</td>
+</tr>
+<tr>
+<td><code>&gt; /data/app.log 2&gt; /data/app_err.log</code></td>
+<td>写 app.log</td>
+<td>单独写 app_err.log</td>
+<td>需要分离错误排查</td>
+</tr>
+<tr>
+<td><code>&gt; /dev/null 2&gt; /data/app_err.log</code></td>
+<td>丢弃</td>
+<td>写 app_err.log</td>
+<td>只关心报错、节省磁盘</td>
+</tr>
+<tr>
+<td><code>&gt; /data/app.log 2&gt;&amp;1 &amp;</code></td>
+<td>写日志</td>
+<td>合并</td>
+<td>配合 nohup 后台常驻</td>
+</tr>
+</tbody></table>
+<p>三条可直接执行的示例：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1. 标准日志与错误日志分开</span></span><br><span class="line"><span class="built_in">nohup</span> java -jar app-1.0.0.jar &gt; /data/app.log 2&gt; /data/app_err.log &amp;</span><br><span class="line"><span class="comment"># 2. 标准日志与错误日志合并到同一文件（2&gt;&amp;1 表示把错误输出重定向到标准输出）</span></span><br><span class="line"><span class="built_in">nohup</span> java -jar app-1.0.0.jar &gt; /data/app.log 2&gt;&amp;1 &amp;</span><br><span class="line"><span class="comment"># 3. 丢弃标准日志，只保留错误日志</span></span><br><span class="line"><span class="built_in">nohup</span> java -jar app-1.0.0.jar &gt; /dev/null 2&gt; /data/app_err.log &amp;</span><br></pre></td></tr></table></figure>
+
+<p>顺序不能写反：<code>2&gt;&amp;1</code> 必须放在 <code>&gt; /data/app.log</code> <strong>之后</strong>；写成 <code>2&gt;&amp;1 &gt; /data/app.log</code> 时，fd2 仍指向原来的终端，错误日志不会进文件。</p>
+<h3 id="4-4-查看进程与日志"><a href="#4-4-查看进程与日志" class="headerlink" title="4.4 查看进程与日志"></a>4.4 查看进程与日志</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">jobs</span> -l                         <span class="comment"># 仅当前终端的后台任务</span></span><br><span class="line">ps -ef | grep app-1.0.0.jar      <span class="comment"># 跨终端查进程，推荐这个</span></span><br><span class="line"><span class="built_in">tail</span> -f /data/app.log           <span class="comment"># 实时看日志</span></span><br><span class="line"><span class="built_in">kill</span> &lt;pid&gt;                      <span class="comment"># 优雅停止；无响应再 kill -9 &lt;pid&gt;</span></span><br></pre></td></tr></table></figure>
+
+<p><code>jobs -l</code> 只显示<strong>当前 shell</strong> 的作业：nohup 后关闭终端、重开 SSH，它什么也看不到，此时请用 <code>ps -ef | grep app-1.0.0.jar</code>。</p>
+<h2 id="五、生产级建议：systemd-托管"><a href="#五、生产级建议：systemd-托管" class="headerlink" title="五、生产级建议：systemd 托管"></a>五、生产级建议：systemd 托管</h2><p><code>nohup</code> 适合临时运行；生产环境建议用 systemd 管理，获得<strong>开机自启、崩溃自动重启、统一日志（journald）</strong>。</p>
+<p>创建 <code>/etc/systemd/system/myapp.service</code>，前提已按第三节备好用户、目录与 jar：</p>
+<figure class="highlight ini"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="section">[Unit]</span></span><br><span class="line"><span class="attr">Description</span>=My Spring Boot App</span><br><span class="line"><span class="attr">After</span>=network.target</span><br><span class="line"><span class="attr">StartLimitIntervalSec</span>=<span class="number">300</span></span><br><span class="line"><span class="attr">StartLimitBurst</span>=<span class="number">5</span></span><br><span class="line"></span><br><span class="line"><span class="section">[Service]</span></span><br><span class="line"><span class="attr">Type</span>=simple</span><br><span class="line"><span class="attr">User</span>=appuser</span><br><span class="line"><span class="attr">WorkingDirectory</span>=/opt/app</span><br><span class="line"><span class="attr">ExecStart</span>=/usr/bin/java -jar /opt/app/app-<span class="number">1.0</span>.<span class="number">0</span>.jar</span><br><span class="line"><span class="attr">Restart</span>=always</span><br><span class="line"><span class="attr">RestartSec</span>=<span class="number">5</span></span><br><span class="line"><span class="attr">Environment</span>=<span class="string">&quot;SPRING_PROFILES_ACTIVE=prod&quot;</span></span><br><span class="line"></span><br><span class="line"><span class="section">[Install]</span></span><br><span class="line"><span class="attr">WantedBy</span>=multi-user.target</span><br></pre></td></tr></table></figure>
+
+<p>三个容易翻车的点：</p>
+<ul>
+<li><code>User=appuser</code> 必须真实存在，否则报 <code>Failed to determine user credentials: No such process</code>，服务进入 failed 状态；创建命令见第三节。</li>
+<li><code>ExecStart</code> 用第三节 <code>readlink -f $(which java)</code> 得到的<strong>真实路径</strong>；示例中的 <code>/usr/bin/java</code> 在你的机器上可能不同，systemd 不继承 PATH，写错就是 <code>No such file or directory</code>。</li>
+<li><code>WorkingDirectory=/opt/app</code> 不可省：不少应用以相对路径读配置或写文件，而 systemd 默认工作目录是 <code>/</code>。</li>
+</ul>
+<p>启用服务并查看日志：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">systemctl daemon-reload</span><br><span class="line">systemctl <span class="built_in">enable</span> myapp</span><br><span class="line">systemctl start myapp</span><br><span class="line">systemctl status myapp</span><br><span class="line">journalctl -u myapp -f --no-pager</span><br></pre></td></tr></table></figure>
+
+<p>systemd 拉起进程与崩溃自动重启的时序：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant OP as 运维
+    participant SD as systemd
+    participant J as Java 进程
+    OP-&gt;&gt;SD: systemctl start myapp
+    SD-&gt;&gt;SD: 校验 User / WorkingDirectory / ExecStart
+    SD-&gt;&gt;J: Type=simple 拉起主进程
+    J-&gt;&gt;J: 运行 app-1.0.0.jar
+    J--&gt;&gt;SD: 进程异常退出
+    SD-&gt;&gt;SD: Restart=always,等待 RestartSec=5
+    SD-&gt;&gt;J: 重新拉起
+    Note over SD,J: 日志统一进入 journald,用 journalctl -u myapp 查看</code></pre>
+
+<p><code>Type=simple</code> 表示 ExecStart 启动的进程就是主进程；<code>Restart=always</code> 配合 <code>RestartSec=5</code> 做退避重启，<code>StartLimitIntervalSec</code> + <code>StartLimitBurst</code> 限制 300 秒内最多重启 5 次，避免无限重启风暴。</p>
+<h2 id="六、三种方式怎么选-实战排错"><a href="#六、三种方式怎么选-实战排错" class="headerlink" title="六、三种方式怎么选 + 实战排错"></a>六、三种方式怎么选 + 实战排错</h2><table>
+<thead>
+<tr>
+<th>维度</th>
+<th><code>java -jar</code> 前台</th>
+<th><code>nohup</code> 后台</th>
+<th><code>systemd</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>自启</td>
+<td>无</td>
+<td>无（需自行加 rc.local 等）</td>
+<td>有，<code>systemctl enable</code></td>
+</tr>
+<tr>
+<td>崩溃恢复</td>
+<td>无</td>
+<td>无</td>
+<td>有，<code>Restart=always</code></td>
+</tr>
+<tr>
+<td>日志</td>
+<td>终端</td>
+<td>文件重定向</td>
+<td>journald，可接日志采集</td>
+</tr>
+<tr>
+<td>停止方式</td>
+<td>Ctrl+C</td>
+<td><code>kill &lt;pid&gt;</code></td>
+<td><code>systemctl stop myapp</code></td>
+</tr>
+<tr>
+<td>适用场景</td>
+<td>本地调试</td>
+<td>临时验证、短生命周期任务</td>
+<td>生产常驻服务</td>
+</tr>
+</tbody></table>
+<p>常见报错速查：</p>
+<table>
+<thead>
+<tr>
+<th>现象</th>
+<th>排查命令</th>
+<th>典型原因与处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>端口被占用</td>
+<td><code>ss -lntp | grep 8080</code></td>
+<td>换端口或 <code>kill</code> 占用进程</td>
+</tr>
+<tr>
+<td>进程莫名消失</td>
+<td><code>dmesg | grep -i oom</code></td>
+<td>内存超限被 OOM killer 杀掉，调低 <code>-Xmx</code></td>
+</tr>
+<tr>
+<td>日志中文乱码</td>
+<td>看日志编码</td>
+<td>加 <code>-Dfile.encoding=UTF-8</code></td>
+</tr>
+<tr>
+<td>JVM 内存调优</td>
+<td><code>ps -ef | grep app-1.0.0.jar</code></td>
+<td>模板：<code>-Xms512m -Xmx512m -XX:+UseG1GC</code></td>
+</tr>
+<tr>
+<td>服务起不来</td>
+<td><code>systemctl status myapp</code> + <code>journalctl -u myapp</code></td>
+<td>用户&#x2F;路径&#x2F;jar 三件事没备齐</td>
+</tr>
+</tbody></table>
+<p><strong>验证闭环</strong>（每种方式部署后都跑一遍）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">ps -ef | grep app-1.0.0.jar          <span class="comment"># 1. 进程在不在</span></span><br><span class="line"><span class="built_in">tail</span> -f /data/app.log                <span class="comment"># 2. 日志有没有报错（systemd 用 journalctl -u myapp -f）</span></span><br><span class="line">curl http://127.0.0.1:8080/actuator/health   <span class="comment"># 3. 接口通不通，期望 UP</span></span><br></pre></td></tr></table></figure>
+
+<h2 id="七、高版本演进：Spring-Boot-2-x-3-x-4-x"><a href="#七、高版本演进：Spring-Boot-2-x-3-x-4-x" class="headerlink" title="七、高版本演进：Spring Boot 2.x &#x2F; 3.x &#x2F; 4.x"></a>七、高版本演进：Spring Boot 2.x &#x2F; 3.x &#x2F; 4.x</h2><p>截至 2026-11 的部署差异（具体小版本<strong>待核实</strong>，以 spring.io 为准）：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Spring Boot 2.x</th>
+<th>Spring Boot 3.x</th>
+<th>Spring Boot 4.x</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>JDK 基线</td>
+<td>Java 8 &#x2F; 11</td>
+<td>Java 17+</td>
+<td>Java 17+（基于 Spring Framework 7，最低版本<strong>待核实</strong>）</td>
+</tr>
+<tr>
+<td>配置前缀</td>
+<td><code>spring.*</code></td>
+<td><code>spring.*</code>（部分属性迁移）</td>
+<td>大体沿用，<strong>具体变更待核实</strong></td>
+</tr>
+<tr>
+<td>交付形态</td>
+<td>fat jar</td>
+<td>fat jar &#x2F; 分层 jar</td>
+<td>分层 jar、<code>bootBuildImage</code>、GraalVM native-image</td>
+</tr>
+<tr>
+<td>推荐做法</td>
+<td>JDK 8 长期维护</td>
+<td>JDK 17 LTS + 分层 jar</td>
+<td>JDK 21 LTS + 容器化或 native-image</td>
+</tr>
+</tbody></table>
+<p>高版本部署要点：</p>
+<ul>
+<li><strong>分层 jar</strong>：把依赖、资源、应用代码分层，Docker 镜像重建时只变更最上层，显著加快构建与推送。</li>
+<li><strong>容器化交付</strong>：配合分层 jar 写 Dockerfile，或用 <code>bootBuildImage</code> 直接构建镜像；运行时加 <code>--restart=always</code> 获得与 systemd 相当的自恢复能力：</li>
+</ul>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">docker run -d --name myapp --restart=always -p 8080:8080 myapp:1.0.0</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><strong>AOT &#x2F; native-image</strong>：Spring AOT 与 GraalVM native-image 可生成启动极快的原生可执行文件（示例 <code>mvn -Pnative native:compile</code> 后运行 <code>./target/app</code>），生产可用程度<strong>待核实</strong>，建议先在灰度环境验证。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”<code>nohup</code> 后进程不会被杀”**：错。它只忽略 SIGHUP，<code>kill</code> &#x2F; <code>kill -9</code>、OOM killer 照样能终止进程。</li>
+<li>**”<code>2&gt;&amp;1</code> 放在前面也行”**：错。<code>2&gt;&amp;1 &gt; file</code> 会让错误输出仍指向终端，必须写成 <code>&gt; file 2&gt;&amp;1</code>。</li>
+<li>**”<code>jobs -l</code> 跨终端也能查后台任务”**：错。它只看当前 shell，跨终端请用 <code>ps -ef | grep app-1.0.0.jar</code>。</li>
+<li>**”systemd 里写 <code>java -jar</code> 就够了”**：错。systemd 不继承 PATH，必须写 <code>readlink -f $(which java)</code> 得到的真实路径。</li>
+<li>**”<code>User=appuser</code> 不创建也能启动”**：错。用户不存在则 <code>systemctl start</code> 直接失败，必须先 <code>useradd</code>。</li>
+<li>**”<code>/data</code> 目录不存在也没关系”**：错。重定向会报 <code>No such file or directory</code>，后台进程起不来；systemd + journald 方案则可不依赖 <code>/data</code>。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><code>spring-boot-maven-plugin</code> 打出可执行 fat jar；全文统一真实产物名 <code>app-1.0.0.jar</code>，或配置 <code>&lt;finalName&gt;</code> 让名实一致。</li>
+<li><code>nohup ... &gt; log 2&gt;&amp;1 &amp;</code> 实现后台运行 + 日志合并，<code>2&gt;&amp;1</code> 顺序不能写反；<code>/data</code> 要先创建。</li>
+<li>生产用 systemd 托管：先建 appuser、<code>/opt/app</code> 与真实 Java 路径，再写 <code>User=</code> &#x2F; <code>WorkingDirectory=</code> &#x2F; <code>ExecStart=</code>，获得自启与崩溃自恢复。</li>
+<li>每次部署都走”进程 → 日志 → 接口”三步验证：<code>ps -ef</code> → <code>tail -f</code> &#x2F; <code>journalctl</code> → <code>curl</code>。</li>
+<li>截至 2026-11，新项目优先 JDK 17&#x2F;21 LTS 与 Spring Boot 3.x&#x2F;4.x，结合分层 jar、容器或 native-image 交付（具体版本与生产支持度<strong>待核实</strong>）。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Linux/" rel="tag"># Linux</a>
+              <a href="/tags/SpringBoot/" rel="tag"># SpringBoot</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/02/15/Nginx%E5%B7%A5%E4%BD%9C%E5%8E%9F%E7%90%86%E8%AF%A6%E8%A7%A3/" rel="prev" title="为什么几个 Nginx worker 能扛住上万并发？进程模型、epoll 与惊群一次讲透">
+                  <i class="fa fa-angle-left"></i> 为什么几个 Nginx worker 能扛住上万并发？进程模型、epoll 与惊群一次讲透
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/03/01/jdk1.8%E9%83%A8%E7%BD%B2/" rel="next" title="CentOS 7 装 JDK 8：从解压到 JAVA_HOME 生效，附 2026 版本选型">
+                  CentOS 7 装 JDK 8：从解压到 JAVA_HOME 生效，附 2026 版本选型 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

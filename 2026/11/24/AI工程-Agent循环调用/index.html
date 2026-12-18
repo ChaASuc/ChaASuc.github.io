@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="Agent 反复调用同一个工具直到步数上限：循环控制的三层修复“12 个工具，约 8% 的请求反复调用同一个工具，直到触发最大步数”——这是 Agent 上线后最烧钱、也最容易被误判的故障。第一反应往往是”把 max_steps 调大”，但这只会花更多钱后仍然失败。修复分两步：先用日志把循环分成四类归因，再补上工具返回值 &#x2F; 重复保护 &#x2F; 预算与进展检测三层护栏。本文把散落在多">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Agent 反复调用同一个工具直到步数上限：循环控制的三层修复">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E5%BE%AA%E7%8E%AF%E8%B0%83%E7%94%A8/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="Agent 反复调用同一个工具直到步数上限：循环控制的三层修复“12 个工具，约 8% 的请求反复调用同一个工具，直到触发最大步数”——这是 Agent 上线后最烧钱、也最容易被误判的故障。第一反应往往是”把 max_steps 调大”，但这只会花更多钱后仍然失败。修复分两步：先用日志把循环分成四类归因，再补上工具返回值 &#x2F; 重复保护 &#x2F; 预算与进展检测三层护栏。本文把散落在多">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="Agent">
+<meta property="article:tag" content="工具调用">
+<meta property="article:tag" content="循环控制">
+<meta property="article:tag" content="护栏">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E5%BE%AA%E7%8E%AF%E8%B0%83%E7%94%A8/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E5%BE%AA%E7%8E%AF%E8%B0%83%E7%94%A8/","path":"2026/11/24/AI工程-Agent循环调用/","title":"Agent 反复调用同一个工具直到步数上限：循环控制的三层修复"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>Agent 反复调用同一个工具直到步数上限：循环控制的三层修复 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Agent-%E5%8F%8D%E5%A4%8D%E8%B0%83%E7%94%A8%E5%90%8C%E4%B8%80%E4%B8%AA%E5%B7%A5%E5%85%B7%E7%9B%B4%E5%88%B0%E6%AD%A5%E6%95%B0%E4%B8%8A%E9%99%90%EF%BC%9A%E5%BE%AA%E7%8E%AF%E6%8E%A7%E5%88%B6%E7%9A%84%E4%B8%89%E5%B1%82%E4%BF%AE%E5%A4%8D"><span class="nav-number">1.</span> <span class="nav-text">Agent 反复调用同一个工具直到步数上限：循环控制的三层修复</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A8-%E7%9A%84%E8%AF%B7%E6%B1%82%E5%8D%A1%E5%9C%A8%E5%90%8C%E4%B8%80%E4%B8%AA%E5%B7%A5%E5%85%B7%E4%B8%8A"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：8% 的请求卡在同一个工具上</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%A4%8D%E7%8E%B0%EF%BC%9A%E5%85%88%E4%BB%8E%E6%97%A5%E5%BF%97%E5%9B%9E%E7%AD%94%E2%80%9D%E6%98%AF%E5%93%AA%E4%B8%80%E7%A7%8D%E5%BE%AA%E7%8E%AF%E2%80%9D"><span class="nav-number">1.2.</span> <span class="nav-text">二、复现：先从日志回答”是哪一种循环”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E6%9C%BA%E5%88%B6%EF%BC%9A%E5%BE%AA%E7%8E%AF%E4%B8%BA%E4%BB%80%E4%B9%88%E5%81%9C%E4%B8%8D%E4%B8%8B%E6%9D%A5"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因机制：循环为什么停不下来</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%96%B9%E6%A1%88%E4%B8%8E%E5%8F%82%E6%95%B0%EF%BC%9A%E4%B8%89%E5%B1%82%E6%8A%A4%E6%A0%8F"><span class="nav-number">1.4.</span> <span class="nav-text">四、方案与参数：三层护栏</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E5%AE%9A%E4%BD%8D%E6%98%AF%E6%A8%A1%E5%9E%8B%E3%80%81%E5%B7%A5%E5%85%B7%E8%BF%98%E6%98%AF%E5%BE%AA%E7%8E%AF%E6%8E%A7%E5%88%B6"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：定位是模型、工具还是循环控制</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发与边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E5%BE%AA%E7%8E%AF%E8%B0%83%E7%94%A8/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="Agent 反复调用同一个工具直到步数上限：循环控制的三层修复 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Agent 反复调用同一个工具直到步数上限：循环控制的三层修复
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="Agent-反复调用同一个工具直到步数上限：循环控制的三层修复"><a href="#Agent-反复调用同一个工具直到步数上限：循环控制的三层修复" class="headerlink" title="Agent 反复调用同一个工具直到步数上限：循环控制的三层修复"></a>Agent 反复调用同一个工具直到步数上限：循环控制的三层修复</h1><p>“12 个工具，约 8% 的请求反复调用同一个工具，直到触发最大步数”——这是 Agent 上线后最烧钱、也最容易被误判的故障。第一反应往往是”把 <code>max_steps</code> 调大”，但这只会花更多钱后仍然失败。修复分两步：先用日志把循环分成四类归因，再补上工具返回值 &#x2F; 重复保护 &#x2F; 预算与进展检测三层护栏。本文把散落在多个素材里的归因表和实测骨架合并成一套修复路径。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字性质声明</strong>：12 个工具、8%、50 次循环等是访谈素材的<strong>示例数字（题干自述为编造）</strong>；”重复调用检测脚本”和”Agent 循环骨架”在素材里标注为【实测】，但那是<strong>模拟的模型调用串</strong>，不是线上流量。本文不编造拦截率。消息格式、注解用法已联网核查（截至 2026-11）。</p>
+</blockquote>
+<h2 id="一、问题现象：8-的请求卡在同一个工具上"><a href="#一、问题现象：8-的请求卡在同一个工具上" class="headerlink" title="一、问题现象：8% 的请求卡在同一个工具上"></a>一、问题现象：8% 的请求卡在同一个工具上</h2><p>现象看起来很简单：模型不停调用同一个工具，直到编排层报”达到最大步数上限”。但素材里有一条关键反问：**”为什么只有 8%？”**——因为只有特定类型的问题（空结果、截断）才会触发，按问题类型聚类就能看出规律。</p>
+<p>把步数上限从 20 调到 100 会怎样？18 号素材给了【实测】结果：一串模拟调用里，模型连续 50 次调用同一个查询，<code>max_steps=100, max_cost=1.0</code>、每步成本 0.1，<strong>在成本上限处被终止，只执行了 10 次</strong>；若把 <code>max_steps</code> 设为 5，则在第 5 步因”达到最大步数”终止。结论很直接：<strong>上限只决定失败前要烧掉多少钱，不影响任务能否成功</strong>。</p>
+<h2 id="二、复现：先从日志回答”是哪一种循环”"><a href="#二、复现：先从日志回答”是哪一种循环”" class="headerlink" title="二、复现：先从日志回答”是哪一种循环”"></a>二、复现：先从日志回答”是哪一种循环”</h2><p>对每个触发上限的请求，取出每一步的 <code>(工具名, 参数哈希, 结果哈希, 结果长度, 错误码)</code>，按四类归因：</p>
+<table>
+<thead>
+<tr>
+<th>类别</th>
+<th>特征</th>
+<th>指向</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>参数完全相同、结果也相同、重复多次</td>
+<td>模型没用上结果，或结果无信息量</td>
+<td><strong>工具返回值问题</strong>（空结果 &#x2F; 错误提示不可操作）</td>
+</tr>
+<tr>
+<td>同一工具、参数每次都变</td>
+<td>在换着花样搜</td>
+<td>工具返回截断 &#x2F; 无命中，模型想找更多；或描述不清</td>
+</tr>
+<tr>
+<td>不同工具之间来回切换</td>
+<td>编排不清、工具职责重叠</td>
+<td><strong>工具设计问题</strong></td>
+</tr>
+<tr>
+<td>结果有变化但永远不收敛</td>
+<td>任务本身没有明确的结束条件</td>
+<td><strong>提示词 &#x2F; 循环控制问题</strong></td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">flowchart TD
+    S[&quot;触发上限的请求&quot;] --&gt; E[&quot;取出每步:工具名/参数哈希/结果哈希/长度/错误码&quot;]
+    E --&gt; Q1&#123;&quot;相邻两步总是不同工具？&quot;&#125;
+    Q1 -- 是 --&gt; A4[&quot;不同工具来回切换&lt;br/&gt;编排不清 / 职责重叠&quot;]
+    Q1 -- 否 --&gt; Q2&#123;&quot;同一工具+同一参数重复≥3次？&quot;&#125;
+    Q2 -- 是 --&gt; Q3&#123;&quot;结果哈希也相同？&quot;&#125;
+    Q3 -- 是 --&gt; A1[&quot;工具返回值问题&lt;br/&gt;空结果 / 错误不可操作&quot;]
+    Q3 -- 否 --&gt; A3[&quot;结果有变化但不收敛&lt;br/&gt;缺明确结束条件&quot;]
+    Q2 -- 否 --&gt; Q4&#123;&quot;同一工具、参数在变？&quot;&#125;
+    Q4 -- 是 --&gt; A2[&quot;截断 / 无命中 / 描述不清&quot;]
+    Q4 -- 否 --&gt; A5[&quot;检查循环控制代码&lt;br/&gt;与模型适配&quot;]</code></pre>
+
+<p>素材里的分析脚本（【实测】，可直接改成你自己的日志格式）：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> hashlib</span><br><span class="line"><span class="keyword">import</span> json</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">analyze</span>(<span class="params">steps</span>):</span><br><span class="line">    sig = [(s[<span class="string">&quot;tool&quot;</span>], hashlib.md5(json.dumps(s[<span class="string">&quot;args&quot;</span>], sort_keys=<span class="literal">True</span>).encode()).hexdigest()[:<span class="number">6</span>])</span><br><span class="line">           <span class="keyword">for</span> s <span class="keyword">in</span> steps]</span><br><span class="line">    same_args = <span class="built_in">max</span>((sig.count(x) <span class="keyword">for</span> x <span class="keyword">in</span> <span class="built_in">set</span>(sig)), default=<span class="number">0</span>)  <span class="comment"># steps 为空时 set(sig) 为空，避免 max() 抛 ValueError</span></span><br><span class="line">    res_hash = [hashlib.md5(s[<span class="string">&quot;result&quot;</span>].encode()).hexdigest()[:<span class="number">6</span>] <span class="keyword">for</span> s <span class="keyword">in</span> steps]</span><br><span class="line">    tools = [t <span class="keyword">for</span> t, _ <span class="keyword">in</span> sig]</span><br><span class="line">    alternating = (<span class="built_in">len</span>(<span class="built_in">set</span>(tools)) &gt;= <span class="number">2</span> <span class="keyword">and</span> <span class="built_in">len</span>(tools) &gt;= <span class="number">4</span></span><br><span class="line">                   <span class="keyword">and</span> <span class="built_in">all</span>(tools[i] != tools[i + <span class="number">1</span>] <span class="keyword">for</span> i <span class="keyword">in</span> <span class="built_in">range</span>(<span class="built_in">len</span>(tools) - <span class="number">1</span>)))</span><br><span class="line">    kind = (<span class="string">&quot;不同工具来回切换&quot;</span> <span class="keyword">if</span> alternating <span class="keyword">else</span></span><br><span class="line">            <span class="string">&quot;参数完全相同&quot;</span> <span class="keyword">if</span> same_args &gt;= <span class="number">3</span> <span class="keyword">else</span></span><br><span class="line">            <span class="string">&quot;同一工具、参数在变&quot;</span> <span class="keyword">if</span> <span class="built_in">len</span>(<span class="built_in">set</span>(tools)) == <span class="number">1</span> <span class="keyword">and</span> <span class="built_in">len</span>(sig) &gt;= <span class="number">3</span> <span class="keyword">else</span> <span class="string">&quot;正常&quot;</span>)</span><br><span class="line">    <span class="keyword">return</span> &#123;<span class="string">&quot;steps&quot;</span>: <span class="built_in">len</span>(steps), <span class="string">&quot;max_same_call&quot;</span>: same_args,</span><br><span class="line">            <span class="string">&quot;result_changes&quot;</span>: <span class="built_in">len</span>(<span class="built_in">set</span>(res_hash)), <span class="string">&quot;kind&quot;</span>: kind&#125;</span><br></pre></td></tr></table></figure>
+
+<p>【实测】样例：连续 5 次 <code>searchDoc(&quot;退货&quot;)</code> 返回 <code>[]</code> → <code>max_same_call=5, result_changes=1, kind=参数完全相同</code>；连续 5 次 <code>searchDoc(&quot;退货0..4&quot;)</code> 都返回”截断…” → <code>kind=同一工具、参数在变</code>。<strong>循环表象相同，根因和修复方向可能完全不同</strong>。</p>
+<h2 id="三、根因机制：循环为什么停不下来"><a href="#三、根因机制：循环为什么停不下来" class="headerlink" title="三、根因机制：循环为什么停不下来"></a>三、根因机制：循环为什么停不下来</h2><p>把两个变体的归因合并，停不下来的原因可以分成三层：</p>
+<p><strong>第一层：工具返回值不给”完成信号”。</strong> 返回空数组、报错信息没有可操作内容、没有”已完成”标志，模型只能再试一次。01 号素材把它列为首要原因；05 号 Q112 进一步把”结果不限长度、不标不可信”列为 P1——大结果撑爆上下文，返回内容还可能含注入。</p>
+<p><strong>第二层：工具描述 &#x2F; 参数问题。</strong> 描述有歧义，模型每次都用同样的参数；职责重叠的工具让模型在不同工具间来回切。05 号 Q112 还列了几个容易被忽略的 P0&#x2F;P1：<strong>漏了把”模型的工具调用消息”加回历史</strong>（下一轮工具结果没有对应的调用，多数接口会直接报错）、<strong>工具不存在时 <code>tools.get</code> 返回 null</strong>（应把”没有这个工具”作为工具结果回给模型）、<strong>工具异常未捕获</strong>（应转成错误结果让模型调整）、<strong>参数未校验</strong>（模型给的参数是不可信输入）。</p>
+<p><strong>第三层：循环控制缺失。</strong> 没有重复检测、没有进展检测、最大步数太大。再叠加<strong>写操作无确认、无幂等</strong>（05 号 Q112 的 P0）、并行调用结果未在同一轮按对应关系返回，就会从”白烧钱”升级成”有副作用的风险”。</p>
+<h2 id="四、方案与参数：三层护栏"><a href="#四、方案与参数：三层护栏" class="headerlink" title="四、方案与参数：三层护栏"></a>四、方案与参数：三层护栏</h2><pre><code class="highlight mermaid">sequenceDiagram
+    participant M as 模型
+    participant L as Agent 循环控制
+    participant T as 工具实现（服务端）
+    participant U as 用户
+    M-&gt;&gt;L: 工具调用（名称 + 参数）
+    L-&gt;&gt;L: 护栏1 重复检测：参数哈希 + 结果哈希
+    alt 重复且非白名单
+        L--&gt;&gt;M: DUPLICATE_CALL 提示，要求换工具或收尾
+    else 首次调用
+        L-&gt;&gt;L: 护栏2 预算检查：步数 / 成本 / 时长
+        alt 预算耗尽
+            L--&gt;&gt;U: 明确兜底回复 / 转人工
+        else 预算内
+            L-&gt;&gt;T: 校验参数 + 归属 + 幂等
+            T--&gt;&gt;L: 带 hint / next_cursor 的结构化结果
+            L-&gt;&gt;L: 护栏3 进展检测：结果哈希集合
+            L--&gt;&gt;M: 工具结果或错误结果
+        end
+    end</code></pre>
+
+<p><strong>护栏一：让工具返回值”可操作”。</strong> 空结果不能只给 <code>[]</code>，要给下一步建议；结果过大被截断时，要明确告诉模型还有更多、怎么取：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span><span class="attr">&quot;results&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="punctuation">]</span><span class="punctuation">,</span> <span class="attr">&quot;hint&quot;</span><span class="punctuation">:</span> <span class="string">&quot;未找到与&#x27;退货&#x27;相关的文档。可尝试：1) 更具体的关键词，如&#x27;七天无理由&#x27;；2) 若问题与订单有关，改用 queryOrder；3) 仍无结果请告知用户并建议转人工&quot;</span><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span><span class="attr">&quot;truncated&quot;</span><span class="punctuation">:</span> <span class="literal"><span class="keyword">true</span></span><span class="punctuation">,</span> <span class="attr">&quot;total&quot;</span><span class="punctuation">:</span> <span class="number">8000</span><span class="punctuation">,</span> <span class="attr">&quot;next_cursor&quot;</span><span class="punctuation">:</span> <span class="string">&quot;...&quot;</span><span class="punctuation">,</span> <span class="attr">&quot;hint&quot;</span><span class="punctuation">:</span> <span class="string">&quot;使用 cursor 参数取下一页&quot;</span><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>护栏二：服务端重复调用保护（不靠模型自觉）。</strong> 关键点：<code>RunCtx</code> 必须<strong>每次运行新建一个</strong>，运行结束丢弃；用模块级全局变量会跨请求、跨用户互相误拦，并且一直增长。结果会变化的工具（如查订单状态）要放进白名单，允许重复调用。</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">RunCtx</span>:                      <span class="comment"># 每次 Agent 运行新建一个</span></span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">__init__</span>(<span class="params">self</span>):</span><br><span class="line">        <span class="variable language_">self</span>.seen = &#123;&#125;</span><br><span class="line"></span><br><span class="line">STATEFUL_TOOLS = &#123;<span class="string">&quot;queryOrderStatus&quot;</span>&#125;   <span class="comment"># 结果会变化的工具不做重复保护</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">guarded_call</span>(<span class="params">ctx, name, args</span>):</span><br><span class="line">    key = (name, json.dumps(args, sort_keys=<span class="literal">True</span>))</span><br><span class="line">    ctx.seen[key] = ctx.seen.get(key, <span class="number">0</span>) + <span class="number">1</span></span><br><span class="line">    <span class="keyword">if</span> ctx.seen[key] &gt;= <span class="number">2</span> <span class="keyword">and</span> name <span class="keyword">not</span> <span class="keyword">in</span> STATEFUL_TOOLS:</span><br><span class="line">        <span class="keyword">return</span> &#123;<span class="string">&quot;error&quot;</span>: <span class="string">&quot;DUPLICATE_CALL&quot;</span>,</span><br><span class="line">                <span class="string">&quot;message&quot;</span>: <span class="string">&quot;你已经用相同参数调用过该工具，结果同上。请基于已有信息回答用户，或换一个不同的工具。&quot;</span>&#125;</span><br><span class="line">    <span class="keyword">return</span> real_call(name, args)</span><br></pre></td></tr></table></figure>
+
+<p><strong>护栏三：四类预算 + 进展检测。</strong> 总步数、同一工具最大调用次数、总成本、总时长分别设上限；检测到无进展就收尾或转人工，并把轨迹记录用于离线分析。18 号 Q27 的【实测】骨架把校验顺序写得很清楚——<strong>归属校验必须在”是否写操作”判断之前</strong>，否则模型传别人的订单号调用 <code>cancelOrder</code> 也能生成待确认动作，形成越权：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">run_agent</span>(<span class="params">model_steps, ctx, max_steps=<span class="number">100</span>, max_cost=<span class="number">1.0</span></span>):</span><br><span class="line">    cost, messages, pending = <span class="number">0.0</span>, [], <span class="literal">None</span></span><br><span class="line">    <span class="keyword">for</span> step, call <span class="keyword">in</span> <span class="built_in">enumerate</span>(model_steps):</span><br><span class="line">        <span class="keyword">if</span> step &gt;= max_steps:</span><br><span class="line">            <span class="keyword">return</span> <span class="string">&quot;达到最大步数&quot;</span></span><br><span class="line">        cost += <span class="number">0.1</span></span><br><span class="line">        <span class="keyword">if</span> cost &gt; max_cost:</span><br><span class="line">            <span class="keyword">return</span> <span class="string">&quot;超出成本上限&quot;</span></span><br><span class="line">        name, args = call</span><br><span class="line">        tool = TOOLS.get(name)</span><br><span class="line">        <span class="keyword">if</span> tool <span class="keyword">is</span> <span class="literal">None</span>:                       <span class="comment"># 不存在的工具 → 作为结果回给模型</span></span><br><span class="line">            messages.append(&#123;<span class="string">&quot;tool&quot;</span>: name, <span class="string">&quot;error&quot;</span>: <span class="string">&quot;工具不存在，可用: ...&quot;</span>&#125;)</span><br><span class="line">            <span class="keyword">continue</span></span><br><span class="line">        <span class="keyword">try</span>:</span><br><span class="line">            jsonschema.validate(args, tool[<span class="string">&quot;schema&quot;</span>])   <span class="comment"># 参数不可信，服务端校验</span></span><br><span class="line">        <span class="keyword">except</span> ValidationError <span class="keyword">as</span> e:</span><br><span class="line">            messages.append(&#123;<span class="string">&quot;tool&quot;</span>: name, <span class="string">&quot;error&quot;</span>: <span class="string">&quot;参数不合法: &quot;</span> + e.message&#125;)</span><br><span class="line">            <span class="keyword">continue</span></span><br><span class="line">        order_id = args.get(<span class="string">&quot;orderId&quot;</span>)  <span class="comment"># 非订单类工具没有该键，用 get 避免 KeyError</span></span><br><span class="line">        <span class="keyword">if</span> order_id <span class="keyword">is</span> <span class="keyword">not</span> <span class="literal">None</span> <span class="keyword">and</span> ctx[<span class="string">&quot;orders&quot;</span>].get(order_id) != ctx[<span class="string">&quot;user&quot;</span>]:  <span class="comment"># 归属校验在写操作之前，仅对订单类工具生效</span></span><br><span class="line">            messages.append(&#123;<span class="string">&quot;tool&quot;</span>: name, <span class="string">&quot;error&quot;</span>: <span class="string">&quot;无权访问该订单&quot;</span>&#125;)</span><br><span class="line">            <span class="keyword">continue</span></span><br><span class="line">        <span class="keyword">if</span> tool[<span class="string">&quot;write&quot;</span>]:                      <span class="comment"># 写操作不执行，只生成待确认动作</span></span><br><span class="line">            pending = &#123;<span class="string">&quot;user&quot;</span>: ctx[<span class="string">&quot;user&quot;</span>], <span class="string">&quot;action&quot;</span>: name, <span class="string">&quot;args&quot;</span>: args&#125;</span><br><span class="line">            messages.append(&#123;<span class="string">&quot;tool&quot;</span>: name, <span class="string">&quot;result&quot;</span>: <span class="string">&quot;已生成待确认动作，需用户在界面确认&quot;</span>&#125;)</span><br><span class="line">            <span class="keyword">continue</span></span><br><span class="line">        messages.append(&#123;<span class="string">&quot;tool&quot;</span>: name, <span class="string">&quot;result&quot;</span>: <span class="string">&quot;...&quot;</span>&#125;)</span><br></pre></td></tr></table></figure>
+
+<h2 id="五、前后对比：定位是模型、工具还是循环控制"><a href="#五、前后对比：定位是模型、工具还是循环控制" class="headerlink" title="五、前后对比：定位是模型、工具还是循环控制"></a>五、前后对比：定位是模型、工具还是循环控制</h2><p>素材给了三个对照实验，顺序建议照做：</p>
+<table>
+<thead>
+<tr>
+<th>实验</th>
+<th>操作</th>
+<th>结论指向</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>回放</td>
+<td>把历史步骤的工具结果改成”理想的有信息返回”，看是否还循环</td>
+<td>不再循环 → <strong>工具返回值问题</strong></td>
+</tr>
+<tr>
+<td>换模型</td>
+<td>换不同模型重放这 8% 的请求</td>
+<td>某个模型不循环 → <strong>模型适配问题</strong></td>
+</tr>
+<tr>
+<td>查代码</td>
+<td>检查是否有上限、重复保护、调用消息回传</td>
+<td>缺哪项 → <strong>循环控制问题</strong></td>
+</tr>
+</tbody></table>
+<p>修复前后：</p>
+<table>
+<thead>
+<tr>
+<th>观测项</th>
+<th>修复前</th>
+<th>修复后目标</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>同参数重复调用</td>
+<td>直到步数上限（示例 50 次）</td>
+<td>第 2 次即返回 <code>DUPLICATE_CALL</code></td>
+</tr>
+<tr>
+<td>空结果返回</td>
+<td><code>[]</code></td>
+<td>带 <code>hint</code> 的三选一建议</td>
+</tr>
+<tr>
+<td>截断结果</td>
+<td>原样塞入上下文</td>
+<td><code>truncated + next_cursor</code> 分页</td>
+</tr>
+<tr>
+<td>终止原因</td>
+<td>只有”达到最大步数”</td>
+<td>步数 &#x2F; 成本 &#x2F; 时长 &#x2F; 无进展四类明确原因</td>
+</tr>
+<tr>
+<td>写操作</td>
+<td>模型说”先确认”就执行</td>
+<td>只生成待确认动作，用户点确认后复核归属与状态</td>
+</tr>
+</tbody></table>
+<h2 id="六、防复发与边界"><a href="#六、防复发与边界" class="headerlink" title="六、防复发与边界"></a>六、防复发与边界</h2><ul>
+<li><strong>消息格式不能错</strong>：联网核查——Anthropic 的 <code>tool_use</code> 要回传 <code>tool_result</code>（带 <code>tool_use_id</code>，失败加 <code>is_error: true</code>）；OpenAI 兼容接口回传 <code>&#123;&quot;role&quot;:&quot;tool&quot;,&quot;tool_call_id&quot;:&quot;...&quot;,&quot;content&quot;:&quot;...&quot;&#125;</code>，且<strong>要把模型的工具调用消息加回历史</strong>。工具不存在、参数错误、无权访问都作为错误结果回给模型，<strong>不要中断循环，也不要把内部堆栈暴露给模型</strong>。</li>
+<li><strong>工具注解只是声明，校验在服务端</strong>：LangChain4j 的 <code>@Tool</code> &#x2F; <code>@P</code> 用来生成工具描述和参数 schema（<strong>联网核查：docs.langchain4j.dev</strong>，<code>@P</code> 的 <code>required</code> 默认 true 但模型实际可能忽略）；归属、权限、幂等必须写在工具实现里。</li>
+<li><strong>并行结果按对应返回</strong>：同一轮的多个调用结果要按调用 ID 一一对上，否则模型会张冠李戴。</li>
+<li><strong>测试分层</strong>：编排层用固定的模拟模型响应测循环——步数上限、工具不存在、工具报错、并行结果返回，放 CI；模型行为层用评测集，包含”该收尾、该转人工、该确认”的样本。</li>
+<li><strong>轨迹补进评测集</strong>：把触发护栏的轨迹脱敏后回流，下次改 prompt 或换模型时必跑。</li>
+</ul>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li>**”把 <code>max_steps</code> 调大就行”**：错。只是花更多钱后仍然失败；要修根因。</li>
+<li>**”循环是模型笨，换个模型就好”**：不一定。先做回放和换模型对照，很多循环是空结果 &#x2F; 截断触发的。</li>
+<li>**”重复调用一律拦掉”**：错。查订单状态这类结果会变化的工具要放白名单，否则会误拦正常轮询。</li>
+<li>**”护栏写在 prompt 里就够了”**：错。重复检测、预算、归属、幂等都在服务端；模型输出是不可信输入。</li>
+<li>**”触发上限就说明任务失败”**：不一定。素材强调要记录终止原因，方便判断是”无进展”还是”预算耗尽”，分别处理。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>循环先按 <code>(工具名, 参数哈希, 结果哈希, 结果长度, 错误码)</code> 分成四类：同参数同结果 &#x2F; 同工具参数在变 &#x2F; 不同工具来回切 &#x2F; 结果变化但不收敛。</li>
+<li>根因分三层：工具返回值无信息、工具描述与参数问题、循环控制缺失（含 P0 级别的调用消息回传与参数校验）。</li>
+<li>三层护栏：可操作的结果（<code>hint</code> &#x2F; <code>next_cursor</code>）→ 服务端重复调用保护（<code>RunCtx</code> 每次新建 + 状态工具白名单）→ 步数&#x2F;次数&#x2F;成本&#x2F;时长四类预算 + 无进展检测。</li>
+<li>归属校验必须在写操作判断之前；写操作只生成待确认动作，执行时再复核。</li>
+<li>用回放、换模型、查代码三个对照实验定位责任层；护栏触发轨迹脱敏回流评测集。</li>
+</ol>
+<p><strong>待核实</strong>：你们日志里”参数哈希 &#x2F; 结果哈希”的具体序列化方式；<code>STATEFUL_TOOLS</code> 白名单应按实际工具梳理；Anthropic &#x2F; OpenAI 消息格式在你锁定模型版本上的细节（以官方文档为准）。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/Agent/" rel="tag"># Agent</a>
+              <a href="/tags/%E5%B7%A5%E5%85%B7%E8%B0%83%E7%94%A8/" rel="tag"># 工具调用</a>
+              <a href="/tags/%E5%BE%AA%E7%8E%AF%E6%8E%A7%E5%88%B6/" rel="tag"># 循环控制</a>
+              <a href="/tags/%E6%8A%A4%E6%A0%8F/" rel="tag"># 护栏</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-RAG%E7%82%B9%E8%B8%A9%E7%8E%87%E5%AE%9A%E4%BD%8D/" rel="prev" title="RAG 点踩率 25% 却检索正确：问题出在检索之后">
+                  <i class="fa fa-angle-left"></i> RAG 点踩率 25% 却检索正确：问题出在检索之后
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E9%95%BF%E4%BB%BB%E5%8A%A1%E7%A7%9F%E7%BA%A6/" rel="next" title="Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计">
+                  Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

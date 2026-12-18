@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="14.9 秒→248ms：覆盖索引提速 55 倍，”预聚合”却翻车一个「按时间范围过滤 + 按用户分组 + 按计数排序」的统计查询，200 万行数据跑了 13.7–14.9 秒。加了一个覆盖索引后降到 248–281 ms（约 55 倍），但仍然保留 Using temporary; Using filesort——因为分组和排序本来就需要它们。更有意思的是：看起来「更正确」的预聚合方案反而跑了">
+<meta property="og:type" content="article">
+<meta property="og:title" content="14.9 秒→248ms：覆盖索引提速 55 倍，&quot;预聚合&quot;却翻车">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/MySQL%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%A6%86%E7%9B%96%E7%B4%A2%E5%BC%95%E4%B8%8E%E9%A2%84%E8%81%9A%E5%90%88/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="14.9 秒→248ms：覆盖索引提速 55 倍，”预聚合”却翻车一个「按时间范围过滤 + 按用户分组 + 按计数排序」的统计查询，200 万行数据跑了 13.7–14.9 秒。加了一个覆盖索引后降到 248–281 ms（约 55 倍），但仍然保留 Using temporary; Using filesort——因为分组和排序本来就需要它们。更有意思的是：看起来「更正确」的预聚合方案反而跑了">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="性能优化">
+<meta property="article:tag" content="覆盖索引">
+<meta property="article:tag" content="预聚合">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/MySQL%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%A6%86%E7%9B%96%E7%B4%A2%E5%BC%95%E4%B8%8E%E9%A2%84%E8%81%9A%E5%90%88/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/MySQL%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%A6%86%E7%9B%96%E7%B4%A2%E5%BC%95%E4%B8%8E%E9%A2%84%E8%81%9A%E5%90%88/","path":"2026/11/24/MySQL性能优化-覆盖索引与预聚合/","title":"14.9 秒→248ms：覆盖索引提速 55 倍，\"预聚合\"却翻车"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>14.9 秒→248ms：覆盖索引提速 55 倍，"预聚合"却翻车 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#14-9-%E7%A7%92%E2%86%92248ms%EF%BC%9A%E8%A6%86%E7%9B%96%E7%B4%A2%E5%BC%95%E6%8F%90%E9%80%9F-55-%E5%80%8D%EF%BC%8C%E2%80%9D%E9%A2%84%E8%81%9A%E5%90%88%E2%80%9D%E5%8D%B4%E7%BF%BB%E8%BD%A6"><span class="nav-number">1.</span> <span class="nav-text">14.9 秒→248ms：覆盖索引提速 55 倍，”预聚合”却翻车</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E8%8C%83%E5%9B%B4%E8%BF%87%E6%BB%A4-%E5%88%86%E7%BB%84-%E6%8E%92%E5%BA%8F%E7%9A%84%E7%BB%8F%E5%85%B8%E6%85%A2%E6%9F%A5%E8%AF%A2"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：范围过滤 + 分组 + 排序的经典慢查询</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%A4%8D%E7%8E%B0%E4%B8%8E%E5%AE%9E%E6%B5%8B%EF%BC%9A%E4%B8%89%E7%A7%8D%E5%86%99%E6%B3%95%E6%91%86%E5%9C%A8%E4%B8%80%E8%B5%B7"><span class="nav-number">1.2.</span> <span class="nav-text">二、复现与实测：三种写法摆在一起</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E5%88%86%E6%9E%90%EF%BC%9A%E8%A6%86%E7%9B%96%E7%B4%A2%E5%BC%95%E7%9C%81%E6%8E%89%E7%9A%84%E5%88%B0%E5%BA%95%E6%98%AF%E4%BB%80%E4%B9%88"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因分析：覆盖索引省掉的到底是什么</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E5%9B%9E%E8%A1%A8%E6%89%8D%E6%98%AF%E5%A4%A7%E5%A4%B4"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 回表才是大头</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E4%B8%BA%E4%BB%80%E4%B9%88-Using-temporary-Using-filesort-%E6%B2%A1%E6%B6%88%E5%A4%B1"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 为什么 Using temporary; Using filesort 没消失</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81SELECT-%E4%B8%BA%E4%BB%80%E4%B9%88%E5%A4%A9%E7%94%9F%E6%97%A0%E6%B3%95%E8%A6%86%E7%9B%96%EF%BC%9A%E5%8F%A6%E4%B8%80%E7%BB%84%E5%AE%9E%E6%B5%8B"><span class="nav-number">1.4.</span> <span class="nav-text">四、SELECT * 为什么天生无法覆盖：另一组实测</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E9%A2%84%E8%81%9A%E5%90%88%E4%B8%BA%E4%BB%80%E4%B9%88%E7%BF%BB%E8%BD%A6"><span class="nav-number">1.5.</span> <span class="nav-text">五、预聚合为什么翻车</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、前后对比与适用边界</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#MySQL-8-0-%E7%9A%84%E7%B4%A2%E5%BC%95%E5%8F%98%E5%8C%96%E5%AF%B9%E6%9C%AC%E4%BE%8B%E7%9A%84%E5%90%AF%E5%8F%91"><span class="nav-number">1.6.1.</span> <span class="nav-text">MySQL 8.0 的索引变化对本例的启发</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E5%BE%85%E6%A0%B8%E5%AE%9E%E9%A1%B9"><span class="nav-number">1.9.</span> <span class="nav-text">九、待核实项</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/MySQL%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%A6%86%E7%9B%96%E7%B4%A2%E5%BC%95%E4%B8%8E%E9%A2%84%E8%81%9A%E5%90%88/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="14.9 秒→248ms：覆盖索引提速 55 倍，&quot;预聚合&quot;却翻车 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          14.9 秒→248ms：覆盖索引提速 55 倍，"预聚合"却翻车
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="14-9-秒→248ms：覆盖索引提速-55-倍，”预聚合”却翻车"><a href="#14-9-秒→248ms：覆盖索引提速-55-倍，”预聚合”却翻车" class="headerlink" title="14.9 秒→248ms：覆盖索引提速 55 倍，”预聚合”却翻车"></a>14.9 秒→248ms：覆盖索引提速 55 倍，”预聚合”却翻车</h1><p>一个「按时间范围过滤 + 按用户分组 + 按计数排序」的统计查询，200 万行数据跑了 13.7–14.9 秒。加了一个覆盖索引后降到 <strong>248–281 ms（约 55 倍）</strong>，但仍然保留 <code>Using temporary; Using filesort</code>——因为分组和排序本来就需要它们。更有意思的是：看起来「更正确」的预聚合方案反而跑了 507–522 ms，比覆盖索引还慢。本文用这组实测拆解覆盖索引的收益边界，以及预聚合翻车的原因。</p>
+<span id="more"></span>
+
+<h2 id="一、问题现象：范围过滤-分组-排序的经典慢查询"><a href="#一、问题现象：范围过滤-分组-排序的经典慢查询" class="headerlink" title="一、问题现象：范围过滤 + 分组 + 排序的经典慢查询"></a>一、问题现象：范围过滤 + 分组 + 排序的经典慢查询</h2><p>测试表约 200 万行，满足 <code>created_at &gt;= &#39;2026-09-01&#39;</code> 的有 <strong>324021 行</strong>，聚合后约 <strong>16 万个用户</strong>。库里原有索引只有 <code>idx_user</code> 和 <code>idx_status_created</code>，没有为这条查询专门设计索引。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 原写法：统计每个用户在时间范围内的订单数，取 Top 10</span></span><br><span class="line"><span class="keyword">SELECT</span> user_id, <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">AS</span> cnt</span><br><span class="line"><span class="keyword">FROM</span> orders_stat</span><br><span class="line"><span class="keyword">WHERE</span> created_at <span class="operator">&gt;=</span> <span class="string">&#x27;2026-09-01&#x27;</span></span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> user_id</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> cnt <span class="keyword">DESC</span></span><br><span class="line">LIMIT <span class="number">10</span>;</span><br></pre></td></tr></table></figure>
+
+<p><code>EXPLAIN</code> 的核心信息：</p>
+<table>
+<thead>
+<tr>
+<th>字段</th>
+<th>值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>type</code></td>
+<td><code>index</code></td>
+</tr>
+<tr>
+<td><code>key</code></td>
+<td><code>idx_user</code></td>
+</tr>
+<tr>
+<td><code>rows</code>（估算）</td>
+<td><strong>1989393</strong></td>
+</tr>
+<tr>
+<td><code>Extra</code></td>
+<td><code>Using where; Using temporary; Using filesort</code></td>
+</tr>
+</tbody></table>
+<p>实测耗时 <strong>13.7–14.9 秒</strong>。注意两个信号：<code>type=index</code> 表示扫了整棵索引树而不是精准定位范围；<code>Using temporary; Using filesort</code> 表示还要建临时表并对聚合结果排序。</p>
+<h2 id="二、复现与实测：三种写法摆在一起"><a href="#二、复现与实测：三种写法摆在一起" class="headerlink" title="二、复现与实测：三种写法摆在一起"></a>二、复现与实测：三种写法摆在一起</h2><table>
+<thead>
+<tr>
+<th>写法</th>
+<th><code>EXPLAIN</code> 关键项</th>
+<th>实测耗时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>原写法（只有 <code>idx_user</code>）</td>
+<td><code>type=index</code>、<code>key=idx_user</code>、<code>rows=1989393</code>、<code>Using where; Using temporary; Using filesort</code></td>
+<td><strong>13.7–14.9 秒</strong></td>
+</tr>
+<tr>
+<td>加覆盖索引 <code>(created_at, user_id)</code></td>
+<td><code>type=range</code>、<code>Using where; **Using index**; Using temporary; Using filesort</code></td>
+<td><strong>248–281 ms（约 55 倍）</strong></td>
+</tr>
+<tr>
+<td>预聚合表（按天、按用户）</td>
+<td>—</td>
+<td><strong>507–522 ms</strong></td>
+</tr>
+</tbody></table>
+<p>覆盖索引把 14.9 秒压到 248 ms，但预聚合比覆盖索引还慢一倍。</p>
+<h2 id="三、根因分析：覆盖索引省掉的到底是什么"><a href="#三、根因分析：覆盖索引省掉的到底是什么" class="headerlink" title="三、根因分析：覆盖索引省掉的到底是什么"></a>三、根因分析：覆盖索引省掉的到底是什么</h2><h3 id="3-1-回表才是大头"><a href="#3-1-回表才是大头" class="headerlink" title="3.1 回表才是大头"></a>3.1 回表才是大头</h3><p>InnoDB 的<strong>聚簇索引（clustered index）</strong>按主键物理存储整行数据；<strong>二级索引（secondary index）</strong>的叶子节点只存「索引列 + 主键值」。用二级索引查到主键后，再去聚簇索引取完整行，这个二次查找叫<strong>回表（row lookup）</strong>。</p>
+<p>回表的代价在于主键值在二级索引里是分散的，每一次回表很可能命中不同的磁盘页，形成随机 I&#x2F;O；命中行数越多，缓冲池越放不下，代价增长越陡。而<strong>覆盖索引（covering index）</strong>让索引本身包含查询所需的全部列，直接在索引树里出结果，把回表这一步整个删掉。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;WHERE created_at 范围 + GROUP BY user_id&quot;] --&gt; B&#123;&quot;走哪个索引&quot;&#125;
+    B --&gt;|&quot;idx_user（只有 user_id）&quot;| C[&quot;type=index：扫整棵索引树&lt;br/&gt;rows≈1989393&quot;]
+    C --&gt; D[&quot;命中后逐行回表拿 created_at 等列&lt;br/&gt;Using temporary + filesort&quot;]
+    D --&gt; E[&quot;13.7–14.9 秒&quot;]
+    B --&gt;|&quot;覆盖索引 (created_at, user_id)&quot;| F[&quot;type=range：只读连续索引段&lt;br/&gt;324021 行，约 82–105 ms&quot;]
+    F --&gt; G[&quot;所需列都在索引里，不回表&lt;br/&gt;但仍需 temporary + filesort&quot;]
+    G --&gt; H[&quot;248–281 ms（约 55 倍）&quot;]
+    classDef bad fill:#ffe6e6,stroke:#c0392b,color:#000
+    classDef ok fill:#e6f7e6,stroke:#27ae60,color:#000
+    class C,D,E bad
+    class F,G,H ok</code></pre>
+
+<p>实测中，覆盖索引的范围扫描读 324021 行只用了约 <strong>82–105 ms</strong>；剩下的时间主要花在临时表和排序上。**55 倍的收益来自「范围扫描只读索引、不回表」，不是来自消除 <code>filesort</code>**。</p>
+<h3 id="3-2-为什么-Using-temporary-Using-filesort-没消失"><a href="#3-2-为什么-Using-temporary-Using-filesort-没消失" class="headerlink" title="3.2 为什么 Using temporary; Using filesort 没消失"></a>3.2 为什么 <code>Using temporary; Using filesort</code> 没消失</h3><ul>
+<li><code>GROUP BY user_id</code> 要把 32 万行聚合成 16 万组，需要临时表；</li>
+<li><code>ORDER BY cnt DESC</code> 里的 <code>cnt</code> 是 <code>COUNT(*)</code> 的<strong>聚合结果，不是表里的列</strong>，不可能给它建索引来消除排序。</li>
+</ul>
+<p>所以「给 <code>cnt</code> 加索引能加速」这个说法不成立；索引能优化的是<strong>读哪些行</strong>，不是<strong>聚合后怎么排</strong>。覆盖索引的设计模式是：<strong>（过滤列）+（分组&#x2F;排序列）+（SELECT 需要追加的列）</strong>，把 <code>WHERE</code>、<code>GROUP BY</code>、<code>SELECT</code> 涉及的列尽量收进同一个索引。</p>
+<h2 id="四、SELECT-为什么天生无法覆盖：另一组实测"><a href="#四、SELECT-为什么天生无法覆盖：另一组实测" class="headerlink" title="四、SELECT * 为什么天生无法覆盖：另一组实测"></a>四、<code>SELECT *</code> 为什么天生无法覆盖：另一组实测</h2><p>覆盖索引的收益上限，取决于你 select 了多少列。素材中另一组针对范围查询 <code>user_id BETWEEN 1000 AND 1100</code>（1046 行）的实测很直观：</p>
+<table>
+<thead>
+<tr>
+<th>写法</th>
+<th><code>Extra</code></th>
+<th>最快 &#x2F; 中位耗时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>SELECT *</code></td>
+<td><code>Using index condition; Using MRR</code>（要回表）</td>
+<td><strong>17.0 &#x2F; 18.0 ms</strong></td>
+</tr>
+<tr>
+<td><code>SELECT user_id, id</code>（覆盖索引）</td>
+<td><code>Using where; Using index</code>（不回表）</td>
+<td><strong>7.5 &#x2F; 8.0 ms</strong></td>
+</tr>
+</tbody></table>
+<p>覆盖索引快约 <strong>2.3 倍</strong>。由于这份数据很小、回表的页大概率还在缓冲池里，差距只有两倍多；<strong>表越大、回表的页越散（缓冲池放不下），差距越大</strong>。</p>
+<p>这里还要澄清两个容易混淆的 <code>Extra</code>：</p>
+<ul>
+<li>**<code>Using index</code>**：覆盖索引生效，不回表；</li>
+<li><strong><code>Using index condition</code><strong>：索引条件下推（Index Condition Pushdown, ICP），</strong>MySQL 5.6 引入的优化</strong>（5.5 及更早版本的 <code>Extra</code> 不会出现该信号），会先过滤再回表，<strong>仍然回表</strong>，只是回表次数变少。</li>
+</ul>
+<p><code>Using MRR</code>（Multi-Range Read，多范围读）把回表的主键先排序再读，已经减轻了随机 I&#x2F;O，所以这组 <code>SELECT *</code> 没有慢到数量级——但「不回表」始终优于「回表但排好序」。</p>
+<h2 id="五、预聚合为什么翻车"><a href="#五、预聚合为什么翻车" class="headerlink" title="五、预聚合为什么翻车"></a>五、预聚合为什么翻车</h2><p>预聚合（汇总表）的思路是：提前按维度 <code>GROUP BY</code> 算好结果存起来，查询时直接读汇总表，把对明细表数十万行的聚合，变成对行数大幅减少的汇总表做聚合（注意它仍需扫描汇总行并排序，不是 O(1) 查找）。它在报表、大屏这类<strong>实时性要求不高、读远大于写</strong>的场景里确实有效。但本例翻了车：</p>
+<ul>
+<li>按（天、用户）聚合后，汇总表有 <strong>1965878 行</strong>，和原表 200 万行几乎一样大。原因是<strong>每个用户在 290 天里只有约 10 单，同一天几乎不重复</strong>——这个维度根本压不下数据量。</li>
+<li>查询汇总表耗时 <strong>507–522 ms</strong>，反而比覆盖索引的 248–281 ms 慢；建表本身一次性还花了约 <strong>16 秒</strong>。</li>
+<li>预聚合结果的 Top10 与原查询的 <code>cnt</code> 数值一致；但并列的 <code>cnt</code> 在 <code>LIMIT</code> 边界上的顺序不保证，所以不能用逐行结果比对来判断正确性。</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;考虑预聚合&quot;] --&gt; B[&quot;先算压缩比：聚合后行数 ÷ 明细行数&quot;]
+    B --&gt; C&#123;&quot;压缩比足够小吗？&quot;&#125;
+    C --&gt;|&quot;本例：按(天,用户)&quot;| D[&quot;1965878 行 ÷ 200 万行 ≈ 1&lt;br/&gt;几乎没压缩&quot;]
+    D --&gt; E[&quot;汇总表 507–522 ms&lt;br/&gt;比覆盖索引还慢&quot;]
+    C --&gt;|&quot;压缩比小（如按天、按品类）&quot;| F[&quot;汇总表行数远小于明细&lt;br/&gt;查询变索引查找&quot;]
+    F --&gt; G[&quot;才值得做，并接受数据延迟&quot;]
+    classDef bad fill:#ffe6e6,stroke:#c0392b,color:#000
+    classDef ok fill:#e6f7e6,stroke:#27ae60,color:#000
+    class C,D,E bad
+    class F,G ok</code></pre>
+
+<p><strong>先算压缩比，再决定是否建表</strong>。这份数据要么换成更粗的粒度（比如按天、按品类而不是按天、按用户），要么压根就不该预聚合。汇总表还要承担数据同步（触发器&#x2F;定时任务&#x2F;CDC）、存储成本和一致性维护，压缩比不够时全是成本、没有收益。</p>
+<h2 id="六、前后对比与适用边界"><a href="#六、前后对比与适用边界" class="headerlink" title="六、前后对比与适用边界"></a>六、前后对比与适用边界</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>耗时</th>
+<th>适用条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>原写法扫 <code>idx_user</code></td>
+<td>13.7–14.9 秒</td>
+<td>无</td>
+</tr>
+<tr>
+<td>覆盖索引 <code>(created_at, user_id)</code></td>
+<td>248–281 ms（约 55 倍）</td>
+<td>查询列少、范围过滤明确、读多写少</td>
+</tr>
+<tr>
+<td>预聚合（按天、按用户）</td>
+<td>507–522 ms</td>
+<td>压缩比高、报表类、可接受数据延迟</td>
+</tr>
+</tbody></table>
+<p>所有数字都是<strong>单机、约 200 万行、特定版本与参数下的实测</strong>，用来说明量级与趋势，不可外推成生产 SLA；<code>SELECT *</code> 那组只有 1046 行，所以覆盖索引只快 2.3 倍——数据规模不同，结论的倍数也不同。</p>
+<h3 id="MySQL-8-0-的索引变化对本例的启发"><a href="#MySQL-8-0-的索引变化对本例的启发" class="headerlink" title="MySQL 8.0 的索引变化对本例的启发"></a>MySQL 8.0 的索引变化对本例的启发</h3><p>截至 2026-11，MySQL 8.0 相比 5.7 在索引上有几项值得注意的能力（<strong>8.0.2</strong> 落地直方图，8.0 引入不可见索引与降序索引，<strong>8.0.13</strong> 起支持函数索引与索引跳跃扫描）：</p>
+<ul>
+<li><strong>不可见索引</strong>：<code>ALTER TABLE t ALTER INDEX idx INVISIBLE;</code>，优化器不再用它，但索引仍在维护。可以用它安全地试探「删掉某个索引会不会变慢」，再决定是否真删。</li>
+<li><strong>降序索引</strong>：8.0 之前索引定义里的 <code>DESC</code> 被忽略；8.0 起真正按降序存储，混合升降序的 <code>ORDER BY</code> 有机会不再 <code>filesort</code>。</li>
+<li><strong>函数索引 &#x2F; 索引跳跃扫描</strong>：解决列上套函数导致索引失效、以及复合索引缺失最左列的问题。</li>
+<li><strong>直方图</strong>：<code>ANALYZE TABLE t UPDATE HISTOGRAM ON c WITH n BUCKETS;</code>，为列提供数据分布信息，帮助优化器估算选择率；但它是单列统计，不描述多列相关性。</li>
+</ul>
+<p>这些能力扩大了「一条索引同时满足过滤、分组、排序」的设计空间，但<strong>不改变覆盖索引的基本原理</strong>：把查询需要的列收进同一棵索引树，避免回表。</p>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li><strong>「<code>Using index condition</code> 就是覆盖索引」</strong>——错。它表示 ICP（<strong>MySQL 5.6 起才有该信号</strong>），仍然回表；覆盖索引的标志是 <code>Using index</code>。</li>
+<li><strong>「有索引就不会 <code>filesort</code>」</strong>——错。<code>ORDER BY</code> 的对象是聚合结果（<code>cnt</code>）时，索引无法消除排序；<code>GROUP BY</code> 也常需要临时表。</li>
+<li><strong>「给排序列建索引一定能消掉排序」</strong>——只对表里真实的列成立。对 <code>COUNT(*)</code>、<code>SUM()</code> 这类聚合结果建索引无从谈起。</li>
+<li><strong>「预聚合总是更快」</strong>——错。必须先算压缩比；本例按（天、用户）聚合后行数几乎没减少，反而比覆盖索引慢一倍。</li>
+<li><strong>「覆盖索引越多列越好」</strong>——错。索引变宽会吃掉更多内存和磁盘、拖慢写入；只追加真正被查询用到的列。</li>
+<li><strong>「<code>SELECT *</code> 只是多传点字段」</strong>——错。它几乎不可能被覆盖，直接放弃「不回表」这个最大的优化空间。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>本例 13.7–14.9 秒的瓶颈是<strong>扫整棵 <code>idx_user</code> 并逐行回表</strong>；覆盖索引 <code>(created_at, user_id)</code> 让范围扫描只读索引，降到 248–281 ms（约 55 倍）。</li>
+<li>覆盖索引**不会消除 <code>Using temporary; Using filesort</code>**：分组和按聚合结果排序本来就需要它们；<code>cnt</code> 不是列，加索引无从谈起。</li>
+<li><code>SELECT *</code> 天生无法覆盖；另一组 1046 行的实测中，覆盖索引快约 2.3 倍，表越大差距越明显。</li>
+<li><strong>预聚合先看压缩比</strong>：本例按（天、用户）聚合后仍有 1965878 行，最终 507–522 ms，比覆盖索引还慢；要么换更粗粒度，要么不做。</li>
+<li>所有数字都是单机、小规模、特定版本下的实测；MySQL 8.0 的不可见索引、降序索引、函数索引、直方图扩大了索引设计空间，但不改变覆盖索引「用空间换回表」的本质。</li>
+</ol>
+<h2 id="九、待核实项"><a href="#九、待核实项" class="headerlink" title="九、待核实项"></a>九、待核实项</h2><ul>
+<li><strong>覆盖索引与预聚合的具体 MySQL 版本、参数</strong>：素材未记录，本文只按当前主流 8.0 行为解释；不同版本&#x2F;参数下数值可能不同，<strong>待核实</strong>。</li>
+<li><strong>「约 55 倍」</strong>：由 14.9 秒与 248–281 ms 区间得出，素材原文标注「约 55 倍」，非精确倍数。</li>
+<li><strong>MySQL 8.0 中降序索引、不可见索引的具体引入小版本</strong>：官方「What Is New in MySQL 8.0」只说明 8.0 引入，未在该页面标注小版本；直方图 8.0.2、函数索引与跳跃扫描 8.0.13 已核对，<strong>降序&#x2F;不可见索引的精确小版本待核实</strong>。</li>
+<li><strong>预聚合的更粗粒度方案</strong>：本文只给出方向（按天、按品类），<strong>未实测</strong>其耗时。</li>
+<li><strong><code>SELECT *</code> 与覆盖索引的 2.3 倍差距</strong>：来自 1046 行的小数据集，不能外推到大表，外推值<strong>未实测</strong>。</li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" rel="tag"># 性能优化</a>
+              <a href="/tags/%E8%A6%86%E7%9B%96%E7%B4%A2%E5%BC%95/" rel="tag"># 覆盖索引</a>
+              <a href="/tags/%E9%A2%84%E8%81%9A%E5%90%88/" rel="tag"># 预聚合</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/MySQL%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E4%B8%BB%E9%94%AE%E8%AF%AF%E9%80%89%E4%B8%8E%E5%BB%B6%E8%BF%9F%E5%85%B3%E8%81%94/" rel="prev" title="962ms→9ms：MySQL 主键误选的 90 倍优化，为什么 FORCE INDEX 没用">
+                  <i class="fa fa-angle-left"></i> 962ms→9ms：MySQL 主键误选的 90 倍优化，为什么 FORCE INDEX 没用
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/MySQL%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MDL%E5%85%83%E6%95%B0%E6%8D%AE%E9%94%81/" rel="next" title="DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年">
+                  DDL 卡住整个库？MDL 的 3 秒止血法：lock_wait_timeout 默认竟是一年 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

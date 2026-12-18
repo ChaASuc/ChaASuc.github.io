@@ -1,0 +1,676 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链线上服务突然大面积超时、成功率从 100% 一路掉到 0，重启后又恢复正常——这类”看起来像网络问题”的故障，根因常常在应用自己的代码里。一组实测数据里，CLOSE_WAIT 堆积导致 fd（file descriptor，文件描述符）耗尽：CLOSE_WAIT 堆到 381 个、fd 上限 256 被打满、a">
+<meta property="og:type" content="article">
+<meta property="og:title" content="CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%BD%91%E7%BB%9C%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CLOSE_WAIT%E4%B8%8Efd%E8%80%97%E5%B0%BD/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链线上服务突然大面积超时、成功率从 100% 一路掉到 0，重启后又恢复正常——这类”看起来像网络问题”的故障，根因常常在应用自己的代码里。一组实测数据里，CLOSE_WAIT 堆积导致 fd（file descriptor，文件描述符）耗尽：CLOSE_WAIT 堆到 381 个、fd 上限 256 被打满、a">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="网络">
+<meta property="article:tag" content="TCP">
+<meta property="article:tag" content="CLOSE_WAIT">
+<meta property="article:tag" content="fd 耗尽">
+<meta property="article:tag" content="连接泄漏">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%BD%91%E7%BB%9C%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CLOSE_WAIT%E4%B8%8Efd%E8%80%97%E5%B0%BD/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%BD%91%E7%BB%9C%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CLOSE_WAIT%E4%B8%8Efd%E8%80%97%E5%B0%BD/","path":"2026/11/24/网络故障排查-CLOSE_WAIT与fd耗尽/","title":"CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#CLOSE-WAIT-%E5%A0%86%E5%88%B0-381-%E4%B8%AA%E3%80%81%E6%88%90%E5%8A%9F%E7%8E%87%E6%8E%89%E5%88%B0-0%EF%BC%9A%E4%B8%80%E6%AC%A1-fd-%E8%80%97%E5%B0%BD%E6%8E%92%E9%9A%9C%E7%9A%84%E5%AE%8C%E6%95%B4%E8%AF%81%E6%8D%AE%E9%93%BE"><span class="nav-number">1.</span> <span class="nav-text">CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E6%88%90%E5%8A%9F%E7%8E%87%E4%BB%8E-100-%E6%8E%89%E5%88%B0-0%EF%BC%8CCLOSE-WAIT-%E4%B8%80%E8%B7%AF%E6%B6%A8"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：成功率从 100% 掉到 0，CLOSE_WAIT 一路涨</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E5%88%AB%E5%8A%A8%E5%86%85%E6%A0%B8%E5%8F%82%E6%95%B0"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：先别动内核参数</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9A%E4%B8%80%E6%9D%A1%E5%8F%AF%E5%A4%8D%E7%8E%B0%E7%9A%84%E8%AF%81%E6%8D%AE%E9%93%BE"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：一条可复现的证据链</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E7%A1%AE%E8%AE%A4%E6%98%AF%E5%93%AA%E4%B8%80%E7%B1%BB%E9%97%AE%E9%A2%98"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 确认是哪一类问题</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E6%89%BE%E5%88%B0%E6%98%AF%E5%93%AA%E4%B8%AA%E8%BF%9B%E7%A8%8B"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 找到是哪个进程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E7%AE%97%E6%B8%85-381-%E8%BF%99%E7%AC%94%E8%B4%A6"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 算清 381 这笔账</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-4-%E7%9C%8B%E8%B5%84%E6%BA%90%E6%98%AF%E5%90%A6%E9%80%BC%E8%BF%91%E4%B8%8A%E9%99%90"><span class="nav-number">1.3.4.</span> <span class="nav-text">3.4 看资源是否逼近上限</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-5-%E5%AE%9A%E4%BD%8D%E4%BB%A3%E7%A0%81"><span class="nav-number">1.3.5.</span> <span class="nav-text">3.5 定位代码</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9A%E8%AE%A9%E6%AF%8F%E6%9D%A1%E8%B7%AF%E5%BE%84%E9%83%BD%E5%85%B3%E9%97%AD%E8%BF%9E%E6%8E%A5"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：让每条路径都关闭连接</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E5%90%8C%E4%B8%80%E8%B4%9F%E8%BD%BD%E3%80%81%E5%90%8C%E4%B8%80-fd-%E4%B8%8A%E9%99%90"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：同一负载、同一 fd 上限</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%EF%BC%9A%E6%8A%8A%E6%B3%84%E6%BC%8F%E5%8F%98%E6%88%90%E5%8F%AF%E8%A7%82%E6%B5%8B%E6%8C%87%E6%A0%87"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发：把泄漏变成可观测指标</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%BD%91%E7%BB%9C%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CLOSE_WAIT%E4%B8%8Efd%E8%80%97%E5%B0%BD/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="CLOSE-WAIT-堆到-381-个、成功率掉到-0：一次-fd-耗尽排障的完整证据链"><a href="#CLOSE-WAIT-堆到-381-个、成功率掉到-0：一次-fd-耗尽排障的完整证据链" class="headerlink" title="CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链"></a>CLOSE_WAIT 堆到 381 个、成功率掉到 0：一次 fd 耗尽排障的完整证据链</h1><p>线上服务突然大面积超时、成功率从 100% 一路掉到 0，重启后又恢复正常——这类”看起来像网络问题”的故障，根因常常在应用自己的代码里。一组实测数据里，<strong>CLOSE_WAIT 堆积导致 fd（file descriptor，文件描述符）耗尽</strong>：CLOSE_WAIT 堆到 <strong>381 个</strong>、fd 上限 <strong>256</strong> 被打满、<code>accept</code> 报出 **476 次 <code>Too many open files</code>**、成功率掉到 **0%**；修复后 CLOSE_WAIT 归零、各窗口成功率全部回到 **100%**。CLOSE_WAIT 表示对端已关闭、本端应用没有调用 <code>close()</code>，是应用层的问题，调内核参数解决不了。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：成功率从-100-掉到-0，CLOSE-WAIT-一路涨"><a href="#一、现象：成功率从-100-掉到-0，CLOSE-WAIT-一路涨" class="headerlink" title="一、现象：成功率从 100% 掉到 0，CLOSE_WAIT 一路涨"></a>一、现象：成功率从 100% 掉到 0，CLOSE_WAIT 一路涨</h2><p>被测服务每个请求”读一行 → 调下游 → 回一行”。下游每 10 个请求失败 1 次，<strong>错误路径只回了 <code>ERR</code>，忘记关闭连接</strong>（连接登记在 <code>inflight</code> 表里，只有成功路径才移除并关闭——这是连接池 &#x2F; 登记表泄漏的典型写法）。客户端每秒 200 个短连接请求，持续 20 秒，服务进程的 fd 上限 256。</p>
+<blockquote>
+<p>实测条件：WSL2 里的 Ubuntu（内核 <code>6.6.114.1-microsoft-standard-WSL2</code>）、私有网络命名空间、16 逻辑核；速率与故障比例都是人为设定，用来比较机制与处理前后的相对差距，不代表生产容量。</p>
+</blockquote>
+<p>第 4、10、19 秒的现场（原始输出 <code>results/close_wait_leak.out</code>）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">$ ss -tan state close-wait | <span class="built_in">wc</span> -l          -&gt; 80      200      381</span><br><span class="line">$ <span class="built_in">ls</span> /proc/&lt;pid&gt;/fd | <span class="built_in">wc</span> -l                 -&gt; 84      204      256   （fd 上限 256）</span><br><span class="line">$ ss -tanp state close-wait | <span class="built_in">head</span> -3</span><br><span class="line">Recv-Q Send-Q Local Address:Port Peer Address:Port Process</span><br><span class="line">1      0      127.0.0.1:8080    127.0.0.1:38436    <span class="built_in">users</span>:((&quot;python3&quot;,pid=<span class="number">30213</span>,fd=<span class="number">5</span>))</span><br><span class="line">1      0      127.0.0.1:8080    127.0.0.1:55356    <span class="built_in">users</span>:((&quot;python3&quot;,pid=<span class="number">30213</span>,fd=<span class="number">56</span>))</span><br></pre></td></tr></table></figure>
+
+<p>用户侧按 5 秒窗口统计（成功 &#x3D; 1 秒内拿到回复）：</p>
+<table>
+<thead>
+<tr>
+<th>时间</th>
+<th>发送</th>
+<th>成功率</th>
+<th>成功请求 p99</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0–5 秒</td>
+<td>998</td>
+<td>100%</td>
+<td>4.6 ms</td>
+</tr>
+<tr>
+<td>5–10 秒</td>
+<td>1001</td>
+<td>100%</td>
+<td>4.2 ms</td>
+</tr>
+<tr>
+<td>10–15 秒</td>
+<td>710</td>
+<td><strong>73.4%</strong></td>
+<td>315 ms</td>
+</tr>
+<tr>
+<td>15–20 秒</td>
+<td>319</td>
+<td><strong>0%</strong></td>
+<td>—</td>
+</tr>
+</tbody></table>
+<p>服务日志里 <code>accept 失败: [Errno 24] Too many open files</code> 共 <strong>476 次</strong>。</p>
+<blockquote>
+<p>读表注意（素材实测说明）：这里的”发送”数下降不是被限流，而是客户端 64 个线程池被超时请求占满；时间戳记的是请求<strong>开始执行</strong>的时刻，20 秒内共提交 4000 个，表里只统计到 3028 个，其余在窗口结束后才执行，所以 p99 不含排队时间；服务回 <code>ERR</code> 也算”成功拿到回复”。这些只影响窗口表的绝对值，不影响 CLOSE_WAIT &#x2F; fd 的结论。</p>
+</blockquote>
+<p>要理解 CLOSE_WAIT 为什么危险，先看它在 TCP 四次挥手里的位置。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    autonumber
+    participant C as 客户端（主动关闭方）
+    participant K as 服务端内核（被动关闭方）
+    participant A as 服务端应用
+    C-&gt;&gt;K: ① FIN
+    K--&gt;&gt;C: ② ACK
+    Note over K,A: 服务端连接进入 CLOSE_WAIT&lt;br/&gt;对端已关，等本端应用调用 close()
+    A-&gt;&gt;K: ③ 应用调用 close()，内核发出 FIN
+    K--&gt;&gt;C: ③ FIN
+    C--&gt;&gt;K: ④ ACK
+    Note over K: 进入 LAST_ACK，收到 ④ ACK 后转 CLOSED</code></pre>
+
+<p>四次挥手的本质是 TCP 全双工的两个方向<strong>各自独立关闭</strong>：主动方发 FIN、被动方回 ACK（此时被动方进入 CLOSE_WAIT）；被动方应用调用 <code>close()</code> 后再发 FIN、主动方回 ACK（等 2MSL 后彻底关闭）。<strong>CLOSE_WAIT 就是第二次挥手之后、第三次挥手之前这段”等应用 close”的状态</strong>——对端已经没数据要发了，本端却迟迟不发自己的 FIN，连接和 fd 就一直占着。（核实：CLOSE_WAIT 含义与位置经多篇资料交叉确认，属被动关闭方的应用层”待办”。）</p>
+<h2 id="二、止损：先别动内核参数"><a href="#二、止损：先别动内核参数" class="headerlink" title="二、止损：先别动内核参数"></a>二、止损：先别动内核参数</h2><p>看到大量 CLOSE_WAIT，最常见的错误动作是去改 <code>tcp_fin_timeout</code>、<code>tcp_tw_reuse</code> 之类的内核参数，或者上来就调大 fd 上限。先说清楚三件事：</p>
+<ul>
+<li><strong>CLOSE_WAIT 是应用层没 <code>close()</code>，不是内核参数问题</strong>。联网核查一致指出：线上出现大量 CLOSE_WAIT，永远是应用层代码的问题；改内核参数对它无效。</li>
+<li><strong>调大 fd 上限只是争取时间</strong>。把 <code>ulimit -n</code> &#x2F; <code>LimitNOFILE</code> 调大，能让进程多撑一会儿，但泄漏仍在继续，错误只是被延后。</li>
+<li><strong>真正的临时止血是重启进程</strong>：重启会释放全部 fd、清空 CLOSE_WAIT，让 <code>accept</code> 恢复正常。但这只是把”泄漏时钟”归零，不解决根因。</li>
+</ul>
+<blockquote>
+<p>实测边界：本批实验聚焦根因定位与修复对比，<strong>没有单独测”重启止血”和”调大上限延缓”这两个动作</strong>；以上是基于机制与公开资料的通用建议（重启清零、提高上限只延缓失败），不是本次实测数据。</p>
+</blockquote>
+<p>因此止损的正确姿势是：<strong>确认应用确实在泄漏 → 尽快定位并修复代码 → 必要时用重启 &#x2F; 临时提高 fd 上限撑到修复上线</strong>。</p>
+<h2 id="三、排查：一条可复现的证据链"><a href="#三、排查：一条可复现的证据链" class="headerlink" title="三、排查：一条可复现的证据链"></a>三、排查：一条可复现的证据链</h2><p>先给出排查的决策路径，后面逐项展开。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    S[&quot;看到大量 CLOSE_WAIT&quot;] --&gt; Q1&#123;&quot;数量是否持续增长？&quot;&#125;
+    Q1 --&gt;|是| Q2[&quot;ss -tanp 找进程&quot;]
+    Q1 --&gt;|否| N[&quot;多为挥手瞬态，观察即可&quot;]
+    Q2 --&gt; Q3[&quot;/proc/pid/fd 看是否逼近上限&quot;]
+    Q3 --&gt; Q4&#123;&quot;fd 是否逼近 limit？&quot;&#125;
+    Q4 --&gt;|是| L[&quot;应用层连接泄漏 → 查错误路径的 close()&quot;]
+    Q4 --&gt;|否| Q5[&quot;查 accept 是否不及时&lt;br/&gt;全连接队列堆积&quot;]
+    L --&gt; FIX[&quot;try/finally 修复并复测&quot;]
+    classDef bad fill:#ffe6e6,stroke:#cc0000,color:#990000
+    class L,FIX bad</code></pre>
+
+<h3 id="3-1-确认是哪一类问题"><a href="#3-1-确认是哪一类问题" class="headerlink" title="3.1 确认是哪一类问题"></a>3.1 确认是哪一类问题</h3><p><code>ss -tan state close-wait | wc -l</code> 的数量持续上升（80 → 200 → 381）且不自行消失，就是连接泄漏的典型特征。CLOSE_WAIT 的含义是**对端已经关闭、本端应用没有调用 <code>close()</code>**——所以先排除”网络抖动”和”内核参数”两个方向。</p>
+<h3 id="3-2-找到是哪个进程"><a href="#3-2-找到是哪个进程" class="headerlink" title="3.2 找到是哪个进程"></a>3.2 找到是哪个进程</h3><p><code>ss -tanp state close-wait</code> 看 <code>Process</code> 列：全部指向同一个进程 <code>pid=30213</code>，本地端口 8080（它是服务端）。</p>
+<p>一个容易看漏的细节：<strong>有些行的 <code>Process</code> 列为空</strong>，那是<strong>还在全连接队列（accept queue）里、客户端已经关闭、应用还没 <code>accept</code> 的连接</strong>，同样显示为 CLOSE_WAIT。（该细节为本次实测观察，公开资料也证实”应用迟迟不 accept，客户端超时主动关闭后，连接在服务端全连接队列中变为 CLOSE_WAIT”；但 <code>Process</code> 列为空的具体表现依赖 <code>ss</code> 版本与内核状态，换环境请重新核对——<strong>待核实</strong>。）</p>
+<h3 id="3-3-算清-381-这笔账"><a href="#3-3-算清-381-这笔账" class="headerlink" title="3.3 算清 381 这笔账"></a>3.3 算清 381 这笔账</h3><p>本例 fd 上限 256，381 &gt; 256 看似矛盾，其实能拆开算：</p>
+<ul>
+<li>fd 上限 256 − 约 4 个基础 fd（stdin &#x2F; stdout &#x2F; stderr 等）&#x3D; <strong>252 条应用层泄漏的连接</strong>；</li>
+<li>全连接队列里的 <strong>129</strong> 条（<code>listen(128)</code> 上限 + 1）；</li>
+<li>合计 <strong>381</strong>。</li>
+</ul>
+<p>这条拆分与 <code>ls /proc/&lt;pid&gt;/fd | wc -l</code> 的 84 → 204 → 256 趋势吻合。</p>
+<blockquote>
+<p>待核实：252 + 129 &#x3D; 381 的拆分依赖本测试环境的具体内核行为与 <code>listen(128)</code> 参数，未在别的环境验证；<code>backlog + 1</code> 的队列上限也是 Linux 的具体实现，换内核版本请重新核对。</p>
+</blockquote>
+<h3 id="3-4-看资源是否逼近上限"><a href="#3-4-看资源是否逼近上限" class="headerlink" title="3.4 看资源是否逼近上限"></a>3.4 看资源是否逼近上限</h3><p><code>ls /proc/&lt;pid&gt;/fd | wc -l</code> 从 84 涨到 256，<code>grep &quot;open files&quot; /proc/&lt;pid&gt;/limits</code> 显示上限就是 256。fd 一旦用满，<code>accept()</code> 抛出 <code>EMFILE</code>（errno 24，<code>Too many open files</code>），服务<strong>不再接收新连接</strong>：新连接的握手由内核完成、放进队列，但应用没有 fd 可取，客户端只能超时。这就是成功率掉到 0 的直接原因。</p>
+<p>这里要分清两个 errno（联网核查确认）：</p>
+<table>
+<thead>
+<tr>
+<th>errno</th>
+<th>报错</th>
+<th>含义</th>
+<th>对应上限</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>24 <code>EMFILE</code></td>
+<td><code>Too many open files</code></td>
+<td><strong>单个进程</strong>的 fd 用满</td>
+<td><code>ulimit -n</code> &#x2F; <code>Max open files</code>（soft）</td>
+</tr>
+<tr>
+<td>23 <code>ENFILE</code></td>
+<td><code>Too many open files in system</code></td>
+<td><strong>全系统</strong> fd 表满</td>
+<td><code>/proc/sys/fs/file-max</code></td>
+</tr>
+</tbody></table>
+<p><code>ulimit -n</code> 限制的是单进程（及其子进程），<code>/proc/sys/fs/file-max</code> 限制的是整个系统所有进程的总和；本例失败的是前者（<code>[Errno 24]</code>），改 <code>file-max</code> 帮不上忙。另外要读<strong>目标进程</strong>的 <code>/proc/&lt;pid&gt;/limits</code>，而不是你自己 shell 里的 <code>ulimit -n</code>——systemd 服务、容器里进程的上限往往和登录 shell 无关。</p>
+<h3 id="3-5-定位代码"><a href="#3-5-定位代码" class="headerlink" title="3.5 定位代码"></a>3.5 定位代码</h3><p>核心方法：对每条路径核对”打开连接 → 关闭连接”是否成对。本例 <strong>CLOSE_WAIT 数量约等于失败请求数</strong>（每 10 个失败 1 个、200 个&#x2F;秒，约 20 个&#x2F;秒泄漏），把泄漏速率与错误路径频率对上，就能锁定”错误路径只回 <code>ERR</code> 不关连接”。</p>
+<p>Java 应用里的等价手段：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">jcmd &lt;pid&gt; Thread.<span class="built_in">print</span>                 <span class="comment"># 看线程是否卡住</span></span><br><span class="line">lsof -p &lt;pid&gt; | grep CLOSE_WAIT         <span class="comment"># 看这些 fd 连的是哪些对端</span></span><br><span class="line"><span class="comment"># 再对照连接池的&quot;借出 / 归还&quot;计数，找出只借不还的路径</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>未实测说明：以上 Java 命令<strong>本批只列出写法、没有实际运行</strong>；本次复现用的是 Python 服务。生产上请在自己的环境里验证命令输出与权限（<code>-p</code> 通常需要 root）。</p>
+</blockquote>
+<p>把整条失败链串起来，就是下面这张图。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;错误路径只回 ERR，忘记 close 连接&quot;] --&gt; B[&quot;CLOSE_WAIT 持续累积&lt;br/&gt;80 → 200 → 381&quot;]
+    B --&gt; C[&quot;进程 fd 数逼近上限&lt;br/&gt;84 → 204 → 256&quot;]
+    C --&gt; D[&quot;accept() 抛 EMFILE&lt;br/&gt;Too many open files × 476&quot;]
+    D --&gt; E[&quot;新连接由内核握手入队，&lt;br/&gt;但应用无 fd 可 accept&quot;]
+    E --&gt; F[&quot;客户端请求超时&lt;br/&gt;成功率 100% → 73.4% → 0%&quot;]
+    classDef bad fill:#ffe6e6,stroke:#cc0000,color:#990000
+    class A,B,C,D,E,F bad</code></pre>
+
+<h2 id="四、解决：让每条路径都关闭连接"><a href="#四、解决：让每条路径都关闭连接" class="headerlink" title="四、解决：让每条路径都关闭连接"></a>四、解决：让每条路径都关闭连接</h2><p>修复只有一句原则：<strong>任何路径（尤其是错误路径、提前返回、超时）都必须关闭连接</strong>。本例把连接处理放进 <code>try/finally</code>，保证 <code>ERR</code> 路径也会执行 <code>close()</code>（对应被测服务 <code>server_cw.py</code> 的 <code>handle_fixed</code>）。示意代码：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">handle_fixed</span>(<span class="params">conn</span>):</span><br><span class="line">    <span class="keyword">try</span>:</span><br><span class="line">        line = conn.recv_line()</span><br><span class="line">        <span class="keyword">try</span>:</span><br><span class="line">            reply = call_downstream(line)</span><br><span class="line">            conn.send_line(reply)</span><br><span class="line">        <span class="keyword">except</span> DownstreamError:</span><br><span class="line">            conn.send_line(<span class="string">&quot;ERR&quot;</span>)   <span class="comment"># 错误路径也要走到 finally</span></span><br><span class="line">    <span class="keyword">finally</span>:</span><br><span class="line">        conn.close()                <span class="comment"># 不管成功还是失败，连接一定关闭</span></span><br></pre></td></tr></table></figure>
+
+<p>要点：</p>
+<ul>
+<li>用 <code>try/finally</code>（其他语言对应 <code>defer</code> &#x2F; <code>with</code> &#x2F; <code>using</code>）包住”打开 → 关闭”，而不是只在成功分支里关。</li>
+<li>连接池场景要保证<strong>借出与归还成对</strong>；归还失败也要计入监控，不能让”借了不还”静默发生。</li>
+<li>给连接池设<strong>空闲上限</strong>，避免连接无限累积（这也要在代码层做，不是内核参数）。</li>
+</ul>
+<h2 id="五、前后对比：同一负载、同一-fd-上限"><a href="#五、前后对比：同一负载、同一-fd-上限" class="headerlink" title="五、前后对比：同一负载、同一 fd 上限"></a>五、前后对比：同一负载、同一 fd 上限</h2><p>这是本次排障最有价值的部分——<strong>唯一变量是代码修复</strong>，负载与 fd 上限完全一致：</p>
+<table>
+<thead>
+<tr>
+<th>指标</th>
+<th>修复前（错误路径漏关）</th>
+<th>修复后（<code>try/finally</code>）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>结束时 <code>CLOSE_WAIT</code></td>
+<td><strong>381</strong></td>
+<td><strong>0</strong></td>
+</tr>
+<tr>
+<td>服务进程 fd 数</td>
+<td>84 → 204 → <strong>256（用满）</strong></td>
+<td>一直 <strong>4</strong></td>
+</tr>
+<tr>
+<td>各 5 秒窗口成功率</td>
+<td>100%、100%、<strong>73.4%<strong>、</strong>0%</strong></td>
+<td>全部 <strong>100%</strong></td>
+</tr>
+<tr>
+<td>成功请求 p99</td>
+<td>4.6 ms → 315 ms → 无</td>
+<td>约 4 ms 不变</td>
+</tr>
+<tr>
+<td><code>accept</code> 失败（<code>Too many open files</code>）</td>
+<td><strong>476 次</strong></td>
+<td><strong>0</strong></td>
+</tr>
+</tbody></table>
+<p>修复后 CLOSE_WAIT 从 381 直接归零，fd 稳定在 4 个，成功率全程 100%，<code>accept</code> 再没有报过 <code>Too many open files</code>。这条对比把因果关系固定下来：<strong>不是流量变小了、不是 fd 上限变大了，而是错误路径开始正确关闭连接。</strong></p>
+<blockquote>
+<p>复测：<code>sh run_ns.sh python3 case_close_wait.py leak</code>（复现泄漏），再跑 <code>fixed</code>（验证修复）。脚本与原始输出在 <code>bench/net/</code>，复测方法见素材零节。</p>
+</blockquote>
+<h2 id="六、防复发：把泄漏变成可观测指标"><a href="#六、防复发：把泄漏变成可观测指标" class="headerlink" title="六、防复发：把泄漏变成可观测指标"></a>六、防复发：把泄漏变成可观测指标</h2><ol>
+<li><strong>监控 CLOSE_WAIT 的趋势，而不是绝对值</strong>：少量 CLOSE_WAIT 是正常的（挥手过程中的瞬态）；持续增长才是泄漏信号。把 <code>ss -tan state close-wait | wc -l</code> 和 <code>ls /proc/&lt;pid&gt;/fd | wc -l</code> 做成时序指标，稳定负载下还在涨就告警。</li>
+<li><strong>监控 <code>accept</code> 失败次数</strong>：<code>Too many open files</code> 一旦出现就是 fd 打满的直接证据，必须立刻告警。</li>
+<li><strong>错误路径也要覆盖测试</strong>：压测要故意触发下游失败 &#x2F; 超时 &#x2F; 提前返回，验证这些路径同样关闭连接——本例的泄漏正是藏在”每 10 次失败 1 次”的错误路径里。</li>
+<li><strong>连接池借出 &#x2F; 归还计数入监控</strong>：只借不还时，计数会持续攀升，比等到 fd 耗尽再发现要早得多。</li>
+<li><strong>合理设置 fd 上限，但别指望它兜底</strong>：为服务进程配置合适的 <code>LimitNOFILE</code> &#x2F; <code>ulimit -n</code>（容器用 <code>--ulimit</code>，并确认不超过 <code>fs.file-max</code>），它只是容量保障，不是泄漏的修复手段。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>误区 1：CLOSE_WAIT 多说明内核参数没调好。</strong> 错。CLOSE_WAIT 是被动关闭方”应用还没 <code>close()</code>“的状态，是应用层问题；调 <code>tcp_fin_timeout</code> 等参数无效。</li>
+<li><strong>误区 2：CLOSE_WAIT 和 TIME_WAIT 是一回事。</strong> 错。CLOSE_WAIT 出现在<strong>被动关闭方</strong>，等的是本端应用的 <code>close()</code>；TIME_WAIT 出现在<strong>主动关闭方</strong>，是四次挥手完成后等 2MSL 的正常收尾（Linux 约 60 秒），会自行消失。</li>
+<li><strong>误区 3：调大 <code>ulimit -n</code> 就能解决。</strong> 错。那只是延缓失败；泄漏不断，fd 迟早还会用满。先修代码，再谈容量。</li>
+<li><strong>误区 4：<code>ulimit -n</code> 和 <code>/proc/sys/fs/file-max</code> 是一回事。</strong> 错。前者是单进程上限（触发 <code>EMFILE</code> &#x2F; errno 24），后者是全系统上限（触发 <code>ENFILE</code> &#x2F; errno 23），二者不是一层。</li>
+<li><strong>误区 5：CLOSE_WAIT 一定都是连接泄漏。</strong> 不一定。应用迟迟不 <code>accept</code>、客户端超时主动关闭后，全连接队列里的连接也会显示为 CLOSE_WAIT（本例 381 里就有 129 条属于这类）。判断泄漏要看<strong>是否持续增长</strong>且伴随 fd 逼近上限。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>**CLOSE_WAIT &#x3D; 对端已发 FIN、本端应用没调 <code>close()</code>**，是应用层问题，不是网络抖动，也调不了内核参数。</li>
+<li><strong>证据链</strong>：<code>ss -tan state close-wait | wc -l</code> 持续涨 → <code>ss -tanp</code> 锁定进程 → <code>/proc/&lt;pid&gt;/fd</code> 逼近上限 → <code>accept()</code> 报 <code>EMFILE</code>（errno 24）→ 新连接无人 <code>accept</code> → 客户端超时、成功率归零。</li>
+<li><strong>本次实测</strong>：CLOSE_WAIT 堆到 381、fd 256 用满、<code>Too many open files</code> 476 次、成功率掉到 0%；修复后 CLOSE_WAIT 归零、成功率全程 100%。</li>
+<li><strong>修复在代码不在配置</strong>：所有路径（尤其错误路径）都要成对关闭连接；连接池要保证借出 &#x2F; 归还配对。调大 fd 上限只争取时间。</li>
+<li><strong>防复发靠可观测</strong>：把 CLOSE_WAIT 趋势、fd 数、<code>accept</code> 失败次数做成指标与告警，让泄漏在打满 fd 之前就被发现。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E7%BD%91%E7%BB%9C/" rel="tag"># 网络</a>
+              <a href="/tags/TCP/" rel="tag"># TCP</a>
+              <a href="/tags/CLOSE-WAIT/" rel="tag"># CLOSE_WAIT</a>
+              <a href="/tags/fd-%E8%80%97%E5%B0%BD/" rel="tag"># fd 耗尽</a>
+              <a href="/tags/%E8%BF%9E%E6%8E%A5%E6%B3%84%E6%BC%8F/" rel="tag"># 连接泄漏</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A4%E7%89%8C/" rel="prev" title="限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌">
+                  <i class="fa fa-angle-left"></i> 限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%BF%90%E8%90%A5%E5%8F%A3%E5%BE%84%E4%B8%8E%E6%95%B0%E6%8D%AE%E5%86%BB%E7%BB%93/" rel="next" title="为什么昨天的送达率今天又变了：提交时间归属 + 成熟度版本 + 冻结">
+                  为什么昨天的送达率今天又变了：提交时间归属 + 成熟度版本 + 冻结 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

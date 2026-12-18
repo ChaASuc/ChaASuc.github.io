@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了线上 CPU 打满一个核时，常见流程是：top -H 找线程 → printf &#39;%x&#39; 转十六进制 → 去 jstack 里搜 nid&#x3D;0x...。但从 JDK 18 起，这套流程就会让你一无所获——线程 dump 打印的 OS 线程号已改成十进制。一次真实复现（8.5 秒内无退避重试">
+<meta property="og:type" content="article">
+<meta property="og:title" content="8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CPU%E6%BB%A1%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%A0%88/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了线上 CPU 打满一个核时，常见流程是：top -H 找线程 → printf &#39;%x&#39; 转十六进制 → 去 jstack 里搜 nid&#x3D;0x...。但从 JDK 18 起，这套流程就会让你一无所获——线程 dump 打印的 OS 线程号已改成十进制。一次真实复现（8.5 秒内无退避重试">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="JDK 21">
+<meta property="article:tag" content="CPU">
+<meta property="article:tag" content="线程栈">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CPU%E6%BB%A1%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%A0%88/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CPU%E6%BB%A1%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%A0%88/","path":"2026/11/24/JVM故障排查-CPU满与线程栈/","title":"8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#8-5-%E7%A7%92%E9%87%8D%E8%AF%95-1390-%E4%B8%87%E6%AC%A1%E6%89%93%E6%BB%A1%E4%B8%80%E4%B8%AA%E6%A0%B8%EF%BC%9AJDK-18-%E8%B5%B7%E7%BA%BF%E7%A8%8B-nid-%E5%B0%B1%E6%98%AF%E5%8D%81%E8%BF%9B%E5%88%B6%EF%BC%8C%E8%80%81%E6%95%99%E7%A8%8B%E5%85%A8%E9%94%99%E4%BA%86"><span class="nav-number">1.</span> <span class="nav-text">8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%8E%B0%E8%B1%A1%EF%BC%9A%E8%AF%B7%E6%B1%82%E9%87%8F%E6%B2%A1%E5%8F%98%EF%BC%8C%E4%B8%80%E4%B8%AA%E6%A0%B8%E5%8D%B4%E8%B7%91%E6%BB%A1%E4%BA%86"><span class="nav-number">1.1.</span> <span class="nav-text">现象：请求量没变，一个核却跑满了</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E7%95%99%E7%8E%B0%E5%9C%BA%EF%BC%8C%E5%86%8D%E6%8E%90%E6%96%AD%E9%A3%8E%E6%9A%B4"><span class="nav-number">1.2.</span> <span class="nav-text">止损：先留现场，再掐断风暴</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%92%E6%9F%A5%EF%BC%9A%E4%BB%8E-TID-%E5%88%B0-nid%EF%BC%8C%E8%80%81%E6%95%99%E7%A8%8B%E5%9C%A8%E8%BF%99%E4%B8%80%E6%AD%A5%E5%A4%B1%E6%95%88"><span class="nav-number">1.3.</span> <span class="nav-text">排查：从 TID 到 nid，老教程在这一步失效</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-top-H-%E6%89%BE%E5%88%B0%E6%9C%80%E5%BF%99%E7%9A%84%E7%BA%BF%E7%A8%8B"><span class="nav-number">1.3.1.</span> <span class="nav-text">1. top -H 找到最忙的线程</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-TID-%E5%AF%B9%E5%BA%94-dump-%E9%87%8C%E7%9A%84%E5%93%AA%E4%B8%AA%E7%BA%BF%E7%A8%8B%E2%80%94%E2%80%94%E8%BF%9B%E5%88%B6%E5%B7%AE%E5%BC%82"><span class="nav-number">1.3.2.</span> <span class="nav-text">2. TID 对应 dump 里的哪个线程——进制差异</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-%E7%9C%8B%E8%BF%99%E4%B8%AA%E7%BA%BF%E7%A8%8B%E7%9A%84%E6%A0%88"><span class="nav-number">1.3.3.</span> <span class="nav-text">3. 看这个线程的栈</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%A7%A3%E5%86%B3%EF%BC%9A%E9%80%80%E9%81%BF-%E4%B8%8A%E9%99%90-%E9%99%90%E9%A2%91"><span class="nav-number">1.4.</span> <span class="nav-text">解决：退避 + 上限 + 限频</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A13-901-525-%E6%AC%A1-vs-8-%E6%AC%A1"><span class="nav-number">1.5.</span> <span class="nav-text">前后对比：13,901,525 次 vs 8 次</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-CPU%E6%BB%A1%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%A0%88/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="8-5-秒重试-1390-万次打满一个核：JDK-18-起线程-nid-就是十进制，老教程全错了"><a href="#8-5-秒重试-1390-万次打满一个核：JDK-18-起线程-nid-就是十进制，老教程全错了" class="headerlink" title="8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了"></a>8.5 秒重试 1390 万次打满一个核：JDK 18 起线程 nid 就是十进制，老教程全错了</h1><p>线上 CPU 打满一个核时，常见流程是：<code>top -H</code> 找线程 → <code>printf &#39;%x&#39;</code> 转十六进制 → 去 jstack 里搜 <code>nid=0x...</code>。但从 <strong>JDK 18 起</strong>，这套流程就会让你一无所获——线程 dump 打印的 OS 线程号已改成十进制。一次真实复现（8.5 秒内无退避重试 13,901,525 次、单核 99.9%）把这条链路从 TID 走到了死循环代码；JDK 17 与 JDK 18+ 的 nid（Native Thread ID，原生线程 ID）差异，是整件事的起点。</p>
+<blockquote>
+<p>【版本更正】早期资料常把这个变化说成”JDK 21 起”，实际上 OpenJDK <strong>JDK-8268425</strong> 的 Fix Version 是 <strong>18</strong>（2021 年集成），JDK 18&#x2F;19&#x2F;20 同样打印十进制 nid。在 JDK 18~20 上照旧做 <code>printf &#39;%x&#39;</code> 转换会搜不到线程。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="现象：请求量没变，一个核却跑满了"><a href="#现象：请求量没变，一个核却跑满了" class="headerlink" title="现象：请求量没变，一个核却跑满了"></a>现象：请求量没变，一个核却跑满了</h2><p>【实测】<code>top -H -p &lt;pid&gt;</code> 里只有 <code>retry-consumer</code> 这一个线程占 99.9%，其余线程全部 0.0%。同步出现的现象是日志里大量重复错误——这是”失败后立即重试”的典型信号。</p>
+<p>先做一次关键分流：<code>top -H</code> 里占满的如果是业务线程，按本文走；如果是 <code>GC Thread</code>、<code>VM Thread</code>、<code>C2 CompilerThread</code>，那是 GC 压力或 JIT（Just-In-Time，即时编译）编译，方向完全不同（【经验值，本次未复现 GC &#x2F; JIT 占满】）。</p>
+<h2 id="止损：先留现场，再掐断风暴"><a href="#止损：先留现场，再掐断风暴" class="headerlink" title="止损：先留现场，再掐断风暴"></a>止损：先留现场，再掐断风暴</h2><ol>
+<li><strong>先抓线程 dump 保存</strong>。重启会让现场全部消失，事后只能猜根因。</li>
+<li>停掉或限流引起风暴的组件：暂停该消费者、关闭对应重试开关。</li>
+<li><strong>注意</strong>：下游（这里是 broker）没恢复时，重启应用后风暴照旧——先让下游恢复，再放量。</li>
+</ol>
+<p>现场怎么抓：有 <code>jstack</code> 时执行 <code>jstack &lt;pid&gt; &gt; dump.txt</code>；精简镜像（如 <code>apache/kafka:3.8.0</code> 自带的 Temurin JRE 21）里既没有 <code>jstack</code> 也没有 <code>jcmd</code>，只能用 <code>kill -3 &lt;pid&gt;</code>。此时线程 dump 会写到进程的<strong>标准输出</strong>（容器日志，或启动脚本重定向的日志文件），而不是某个 jstack 输出文件——联网核查也确认，<code>kill -3</code> 发送的是 SIGQUIT，JVM 把 dump 打到 stdout。（【实测环境】）</p>
+<h2 id="排查：从-TID-到-nid，老教程在这一步失效"><a href="#排查：从-TID-到-nid，老教程在这一步失效" class="headerlink" title="排查：从 TID 到 nid，老教程在这一步失效"></a>排查：从 TID 到 nid，老教程在这一步失效</h2><h3 id="1-top-H-找到最忙的线程"><a href="#1-top-H-找到最忙的线程" class="headerlink" title="1. top -H 找到最忙的线程"></a>1. <code>top -H</code> 找到最忙的线程</h3><p><code>top -H -p &lt;pid&gt;</code> 以线程视图展示进程内各线程：<code>-H</code> 开启线程模式，此时 <code>PID</code> 列显示的是 <strong>TID</strong>（Thread ID，Linux 的 LWP，轻量级进程号），按 <code>Shift+P</code> 可按 CPU 降序排列。【实测】记下 TID &#x3D; 20，占用 99.9%。</p>
+<h3 id="2-TID-对应-dump-里的哪个线程——进制差异"><a href="#2-TID-对应-dump-里的哪个线程——进制差异" class="headerlink" title="2. TID 对应 dump 里的哪个线程——进制差异"></a>2. TID 对应 dump 里的哪个线程——进制差异</h3><p>这是本文的核心坑。同一个 OS 线程号，在不同 JDK 版本的线程 dump 头部写法完全不同：</p>
+<table>
+<thead>
+<tr>
+<th>JDK 版本</th>
+<th>线程头示例</th>
+<th>OS 线程号的写法</th>
+<th><code>top -H</code> 的 TID 怎么对应</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>JDK 8&#x2F;11&#x2F;17（【实测】Windows 17.0.11）</td>
+<td><code>&quot;retry-consumer&quot; #23 prio=5 tid=0x… nid=0x3434</code></td>
+<td><code>nid=0x3434</code>，<strong>十六进制</strong></td>
+<td><code>printf &#39;%x\n&#39; 20</code> → <code>0x14</code>，搜 <code>nid=0x14</code></td>
+</tr>
+<tr>
+<td>JDK 18&#x2F;19&#x2F;20（【版本事实】非本次实测）</td>
+<td><code>#23 [20] … nid=20</code></td>
+<td><code>nid=20</code> 已是十进制，方括号内 <code>[20]</code> 是新增并列字段、值与 nid 相同</td>
+<td>直接搜 <code>[20]</code> 或 <code>nid=20</code></td>
+</tr>
+<tr>
+<td>JDK 21（【实测】Linux 21.0.4、Windows 21.0.9）</td>
+<td><code>&quot;retry-consumer&quot; #23 [20] tid=0x… nid=20 prio=5 cpu=… elapsed=…</code></td>
+<td><code>nid=20</code> 已是十进制，<code>[20]</code> 是新增并列字段、值与 nid 相同</td>
+<td>直接用 <code>top -H</code> 的十进制 TID 搜 <code>[20]</code> 或 <code>nid=20</code>，不用转换</td>
+</tr>
+</tbody></table>
+<p>【实测 + 版本核查】JDK 18+ 的 <code>nid=</code> 字段<strong>仍在，但值已改成十进制</strong>（JDK-8268425 就是把 nid 从十六进制改为十进制）；JDK 21 起线程头又在线程序号后<strong>新增</strong>方括号包裹的十进制 OS 线程 ID（有工具作者称其为 <code>[os-thread-id]</code>），值与 nid 相同，是并列字段、并非替代关系。这个变化始于 <strong>JDK 18</strong>（OpenJDK JDK-8268425，Fix Version 18），不是 JDK 21；也不是厂商差异，Temurin &#x2F; JetBrains Runtime &#x2F; OpenJDK 都这样打印。实操结论：JDK 18+ 直接用 <code>top -H</code> 的十进制 TID 搜 <code>[20]</code> 或 <code>nid=20</code> 即可，老教程的十六进制转换只适用于 JDK 8&#x2F;11&#x2F;17。</p>
+<blockquote>
+<p><strong>TID 从哪来（命令环境）</strong>：上面表格里的 TID（如 20）取自 Linux 的 <code>top -H -p &lt;pid&gt;</code>，<code>printf &#39;%x\n&#39;</code> 也是 Linux shell 命令；Windows 没有 <code>top -H</code>，可用 Process Explorer 看线程 ID，或用 <code>jcmd &lt;pid&gt; Thread.print</code> 抓 dump 后对照线程头里的 <code>nid=</code>（JDK 8&#x2F;11&#x2F;17 为十六进制，需转换；JDK 18+ 为十进制，直接匹配）。JDK 17 那一行标注的 Windows 17.0.11 是实测 dump 的环境，不要照抄 Linux 的取 TID 命令。</p>
+</blockquote>
+<pre><code class="highlight mermaid">flowchart TD
+    A[CPU 打满一个核] --&gt; B[top -H -p pid 找 TID]
+    B --&gt; C&#123;占满的是哪类线程&#125;
+    C --&gt;|GC / JIT 线程| D[查 GC 压力与 JIT 编译]
+    C --&gt;|业务线程| E[抓线程 dump]
+    E --&gt; F&#123;JDK 版本&#125;
+    F --&gt;|JDK 8/11/17| G[nid=0x 十六进制&lt;br/&gt;printf 转换后搜索]
+    F --&gt;|JDK 18+| H[方括号内十进制 OS 线程 ID&lt;br/&gt;直接用 TID 搜索]
+    G --&gt; I[定位到该线程栈]
+    H --&gt; I
+    I --&gt; J[cpu 接近 elapsed&lt;br/&gt;且多份 dump 停在同一处]
+    J --&gt; K[栈顶 fillInStackTrace&lt;br/&gt;判定无退避重试]</code></pre>
+
+<blockquote>
+<p><strong>版本依据与实测边界</strong>：<code>nid=</code> 从十六进制改为十进制始于 <strong>JDK 18</strong>（OpenJDK JDK-8268425，Fix Version &#x3D; 18），JDK 18&#x2F;19&#x2F;20&#x2F;21 均有；<code>nid=</code> 字段<strong>并未消失</strong>，JDK 21 起只是又新增了与之同值的十进制 <code>[os-thread-id]</code> 并列字段。本文只在 JDK 17（Windows 17.0.11）与 JDK 21（Linux 21.0.4 &#x2F; Windows 21.0.9）上实测；JDK 18&#x2F;19&#x2F;20 为版本事实推断、未实测，Linux 上的 JDK 17 也未测，遇到时以实际 dump 为准。</p>
+</blockquote>
+<h3 id="3-看这个线程的栈"><a href="#3-看这个线程的栈" class="headerlink" title="3. 看这个线程的栈"></a>3. 看这个线程的栈</h3><p>【实测】dump 片段：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">&quot;retry-consumer&quot; #23 [20] tid=0x00007f… nid=20 prio=5 cpu=7377.73ms elapsed=7.50s runnable</span><br><span class="line">  at java.lang.Throwable.fillInStackTrace(Native Method)</span><br><span class="line">  at java.lang.RuntimeException.&lt;init&gt;</span><br><span class="line">  at JvmIncidents.pollBroker(...)</span><br><span class="line">  at JvmIncidents.lambda$spin$9(...)</span><br></pre></td></tr></table></figure>
+
+<p>三个判读要点：</p>
+<ul>
+<li><code>cpu=7377.73ms</code> 接近 <code>elapsed=7.50s</code>，说明这 7.5 秒里几乎全在跑；</li>
+<li><code>runnable</code> 且<strong>连抓两三次 dump 都停在同一处</strong>，基本确定是死循环或高频重试；</li>
+<li>栈顶是 <code>fillInStackTrace</code> → 在疯狂<strong>创建异常对象</strong>，正是”失败后立即重试、不退避”的典型特征。</li>
+</ul>
+<p>要看更细的热点可用 JFR（JDK Flight Recorder）：<code>jcmd &lt;pid&gt; JFR.start</code>，再 <code>jfr print --events jdk.ExecutionSample</code>。【经验值，本次未跑】</p>
+<h2 id="解决：退避-上限-限频"><a href="#解决：退避-上限-限频" class="headerlink" title="解决：退避 + 上限 + 限频"></a>解决：退避 + 上限 + 限频</h2><p>失败后做<strong>指数退避 + 上限</strong>：100 ms 起每次翻倍，最大 2 秒；加抖动避免重试风暴同步；设置最大重试次数或熔断；失败日志限频。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[下游失败] --&gt; B&#123;是否退避&#125;
+    B --&gt;|无退避| C[立即重试 + 创建异常]
+    C --&gt; A
+    C --&gt; D[8.5 秒 13,901,525 次&lt;br/&gt;单核 99.9%]
+    B --&gt;|指数退避| E[100ms 起翻倍&lt;br/&gt;上限 2s + 抖动]
+    E --&gt; F[最大次数 / 熔断]
+    F --&gt; A
+    E --&gt; G[8.5 秒 8 次]</code></pre>
+
+<h2 id="前后对比：13-901-525-次-vs-8-次"><a href="#前后对比：13-901-525-次-vs-8-次" class="headerlink" title="前后对比：13,901,525 次 vs 8 次"></a>前后对比：13,901,525 次 vs 8 次</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>8.5 秒重试次数</th>
+<th>单核 CPU</th>
+<th>备注</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>无退避（修复前）【实测】</td>
+<td>13,901,525</td>
+<td>99.9%</td>
+<td>失败即重试，创建异常打满一个核</td>
+</tr>
+<tr>
+<td>指数退避（修复后）【实测】</td>
+<td>8</td>
+<td>正常</td>
+<td>100 ms 起翻倍，上限 2 秒</td>
+</tr>
+</tbody></table>
+<p>注意适用条件：这是<strong>单机小规模复现</strong>，不是生产 SLA；它说明的是量级——无退避能把重试放大到千万级。</p>
+<h2 id="防复发"><a href="#防复发" class="headerlink" title="防复发"></a>防复发</h2><ul>
+<li>评审清单：所有重试必须有退避和上限；</li>
+<li>监控线程级 CPU（而不只是进程级）；</li>
+<li>日志限频；</li>
+<li>下游故障演练时观察重试是否被放大。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“所有版本都要把 TID 转十六进制再搜 nid”</strong> —— 错。JDK <strong>18 起</strong> <code>nid=</code> 的值就是十进制（JDK-8268425），JDK 21 起还新增同值的 <code>[20]</code> 并列字段，直接用十进制 TID 搜即可；老教程的 <code>printf &#39;%x&#39;</code> 在 JDK 18+ 上转出的十六进制值去搜 <code>nid=</code> 会一无所获（只有 JDK 8&#x2F;11&#x2F;17 才需要转换）。</li>
+<li><strong>“CPU 高就是死循环”</strong> —— 先 <code>top -H</code> 分流：GC &#x2F; JIT 线程占满要另查 GC 压力与 JIT 编译，不要一上来就翻业务线程。</li>
+<li><strong>“<code>kill -3</code> 的输出在 jstack 文件里”</strong> —— 不在。<code>kill -3</code> 发送 SIGQUIT，dump 写到进程标准输出（容器日志 &#x2F; 重定向日志）；只有 <code>jstack</code> &#x2F; <code>jcmd Thread.print</code> 才会写到你指定的文件。</li>
+<li><strong>“重启就能恢复”</strong> —— 下游没恢复时，重启后风暴照旧；先让下游恢复，再放开流量。</li>
+<li><strong>“栈里有 RUNNABLE 就是热点”</strong> —— 要结合 <code>cpu=</code> 与 <code>elapsed=</code>、多份 dump 是否停在同一处一起判断，单份快照容易误判。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><code>top -H -p</code> 找 TID（Linux 命令，Windows 用 Process Explorer 或 <code>jcmd &lt;pid&gt; Thread.print</code>）；JDK <strong>18 起</strong> <code>nid=</code> 已是十进制、JDK 21 起还新增同值的 <code>[20]</code>，直接用十进制 TID 匹配即可，JDK 8&#x2F;11&#x2F;17 才转十六进制匹配 <code>nid=0x...</code>。</li>
+<li>精简镜像没有 <code>jstack</code> &#x2F; <code>jcmd</code> 时，用 <code>kill -3</code> 抓 dump 到标准输出，先留现场再止损。</li>
+<li><code>cpu≈elapsed</code>、多份 dump 停同一处、栈顶 <code>fillInStackTrace</code>，三连证据指向无退避重试。</li>
+<li>修复靠指数退避 + 上限 + 抖动 + 日志限频，实测从 13,901,525 次降到 8 次。</li>
+<li>数字为单机小规模实测，用于说明量级，不外推为生产 SLA；十进制 nid 的变化始于 JDK 18（JDK-8268425），JDK 18–20 未实测但属版本事实。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/JDK-21/" rel="tag"># JDK 21</a>
+              <a href="/tags/CPU/" rel="tag"># CPU</a>
+              <a href="/tags/%E7%BA%BF%E7%A8%8B%E6%A0%88/" rel="tag"># 线程栈</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/K8s%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E4%BC%98%E9%9B%85%E5%81%9C%E6%9C%BA%E4%B8%A2%E4%BB%BB%E5%8A%A1/" rel="prev" title="优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化">
+                  <i class="fa fa-angle-left"></i> 优雅期 30 秒丢 0、10 秒丢 140：K8s 停机任务丢失的量化
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/JVM%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E5%A0%86%E5%A4%A7%E5%B0%8F%E5%8F%96%E8%88%8D/" rel="next" title="堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好">
+                  堆从 2G 加到 4G，GC 次数少 85%，P99 却从 18ms 变 30ms：堆不是越大越好 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

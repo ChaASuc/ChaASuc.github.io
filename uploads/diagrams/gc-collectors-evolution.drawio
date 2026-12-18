@@ -1,0 +1,166 @@
+<mxfile host="app.diagrams.net" version="21.0.0">
+  <diagram name="Page-1" id="gc-collectors-evolution">
+    <mxGraphModel dx="1000" dy="520" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1000" pageHeight="520" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+
+        <mxCell id="title" value="HotSpot 垃圾收集器演进全景（JDK 8 → JDK 25）" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=21;fontStyle=1;fontColor=#0f172a;" vertex="1" parent="1">
+          <mxGeometry x="0" y="20" width="1000" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="era1" value="经典分代时代 · JDK 8" style="swimlane;html=0;startSize=28;rounded=1;fillColor=#ffffff;strokeColor=#cbd5e1;strokeWidth=1.5;collapsible=0;fontSize=15;fontStyle=1;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="30" y="60" width="290" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="g1c1" value="Serial / Serial Old" style="rounded=1;fillColor=#e2e8f0;strokeColor=none;fontSize=12.5;fontColor=#1e293b;align=center;verticalAlign=middle;" vertex="1" parent="era1">
+          <mxGeometry x="15" y="40" width="120" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="g1c2" value="ParNew" style="rounded=1;fillColor=#e2e8f0;strokeColor=none;fontSize=12.5;fontColor=#1e293b;align=center;verticalAlign=middle;" vertex="1" parent="era1">
+          <mxGeometry x="145" y="40" width="130" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="g1c3" value="Parallel Scavenge + Parallel Old（默认）" style="rounded=1;fillColor=#bfdbfe;strokeColor=none;fontSize=12.5;fontStyle=1;fontColor=#1e293b;align=center;verticalAlign=middle;" vertex="1" parent="era1">
+          <mxGeometry x="15" y="78" width="260" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="g1c4" value="CMS（JDK 14 移除）" style="rounded=1;fillColor=#fecaca;strokeColor=none;fontSize=12.5;fontColor=#1e293b;align=center;verticalAlign=middle;" vertex="1" parent="era1">
+          <mxGeometry x="15" y="116" width="260" height="30" as="geometry" />
+        </mxCell>
+
+        <mxCell id="era2" value="Region 化时代 · JDK 9 起" style="swimlane;html=0;startSize=28;rounded=1;fillColor=#ffffff;strokeColor=#cbd5e1;strokeWidth=1.5;collapsible=0;fontSize=15;fontStyle=1;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="345" y="60" width="290" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="g2c1" value="" style="rounded=1;fillColor=#dbeafe;strokeColor=#2563eb;strokeWidth=1.5;" vertex="1" parent="era2">
+          <mxGeometry x="15" y="50" width="260" height="50" as="geometry" />
+        </mxCell>
+        <mxCell id="g2c1t" value="G1（JDK 9 起默认）" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=14;fontStyle=1;fontColor=#1e3a8a;" vertex="1" parent="era2">
+          <mxGeometry x="15" y="58" width="260" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="g2c1s" value="逻辑分代 · Region 分区 · 兼顾吞吐与停顿" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#1e40af;" vertex="1" parent="era2">
+          <mxGeometry x="15" y="80" width="260" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="g2c2" value="Epsilon（JDK 11，实验性，不回收）" style="rounded=1;fillColor=#f1f5f9;strokeColor=none;fontSize=12.5;fontColor=#475569;align=center;verticalAlign=middle;" vertex="1" parent="era2">
+          <mxGeometry x="15" y="116" width="260" height="42" as="geometry" />
+        </mxCell>
+
+        <mxCell id="era3" value="低延迟并发时代 · JDK 11 起" style="swimlane;html=0;startSize=28;rounded=1;fillColor=#ffffff;strokeColor=#cbd5e1;strokeWidth=1.5;collapsible=0;fontSize=15;fontStyle=1;fontColor=#475569;" vertex="1" parent="1">
+          <mxGeometry x="660" y="60" width="310" height="180" as="geometry" />
+        </mxCell>
+        <mxCell id="g3c1" value="" style="rounded=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;" vertex="1" parent="era3">
+          <mxGeometry x="15" y="40" width="280" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="g3c1t" value="ZGC" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=14;fontStyle=1;fontColor=#166534;" vertex="1" parent="era3">
+          <mxGeometry x="15" y="46" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="g3c1s" value="毫秒级停顿 · 分代（JDK 21）· 默认模式 JDK 23" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#15803d;" vertex="1" parent="era3">
+          <mxGeometry x="15" y="66" width="280" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="g3c2" value="" style="rounded=1;fillColor=#dcfce7;strokeColor=#16a34a;strokeWidth=1.5;" vertex="1" parent="era3">
+          <mxGeometry x="15" y="94" width="280" height="46" as="geometry" />
+        </mxCell>
+        <mxCell id="g3c2t" value="Shenandoah" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=14;fontStyle=1;fontColor=#166534;" vertex="1" parent="era3">
+          <mxGeometry x="15" y="100" width="280" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="g3c2s" value="并发整理 · 分代转正（JDK 25, JEP 521，默认仍单代）" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12.5;fontColor=#15803d;" vertex="1" parent="era3">
+          <mxGeometry x="15" y="120" width="280" height="18" as="geometry" />
+        </mxCell>
+
+        <mxCell id="e12" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#64748b;strokeWidth=2;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="era1" target="era2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="e23" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=0;strokeColor=#64748b;strokeWidth=2;endArrow=classic;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" parent="1" source="era2" target="era3">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+
+        <mxCell id="sectitle" value="关键版本节点" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=15;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="400" y="270" width="200" height="22" as="geometry" />
+        </mxCell>
+        <mxCell id="axis" value="" style="edgeStyle=none;html=0;strokeColor=#94a3b8;strokeWidth=2;endArrow=none;startArrow=none;" edge="1" parent="1">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="70" y="340" as="sourcePoint" />
+            <mxPoint x="930" y="340" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+
+        <mxCell id="dot1" value="" style="ellipse;fillColor=#2563eb;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="84" y="334" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="d1a" value="JDK 8" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="20" y="356" width="140" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="d1b" value="Parallel 默认" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="20" y="376" width="140" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dot2" value="" style="ellipse;fillColor=#2563eb;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="209" y="334" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="d2a" value="JDK 9" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="145" y="356" width="140" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="d2b" value="G1 默认" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="145" y="376" width="140" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dot3" value="" style="ellipse;fillColor=#dc2626;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="334" y="334" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="d3a" value="JDK 11" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="270" y="356" width="140" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="d3b" value="ZGC 实验" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="270" y="376" width="140" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dot4" value="" style="ellipse;fillColor=#dc2626;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="459" y="334" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="d4a" value="JDK 14" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="395" y="356" width="140" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="d4b" value="CMS 移除" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="395" y="376" width="140" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dot5" value="" style="ellipse;fillColor=#16a34a;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="584" y="334" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="d5a" value="JDK 15" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="520" y="356" width="140" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="d5b" value="ZGC 转正" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="520" y="376" width="140" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dot6" value="" style="ellipse;fillColor=#16a34a;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="709" y="334" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="d6a" value="JDK 21" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="645" y="356" width="140" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="d6b" value="分代 ZGC" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="645" y="376" width="140" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="dot7" value="" style="ellipse;fillColor=#16a34a;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="834" y="334" width="12" height="12" as="geometry" />
+        </mxCell>
+        <mxCell id="d7a" value="JDK 23 / 25" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontStyle=1;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="770" y="356" width="140" height="17" as="geometry" />
+        </mxCell>
+        <mxCell id="d7b" value="ZGC 分代默认 / Shenandoah 分代转正" style="text;html=0;align=center;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=12;fontColor=#334155;" vertex="1" parent="1">
+          <mxGeometry x="770" y="376" width="140" height="17" as="geometry" />
+        </mxCell>
+
+        <mxCell id="advice" value="" style="rounded=1;fillColor=#dbeafe;strokeColor=none;" vertex="1" parent="1">
+          <mxGeometry x="70" y="425" width="860" height="70" as="geometry" />
+        </mxCell>
+        <mxCell id="adviceTitle" value="选型速记：" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=13.5;fontStyle=1;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="90" y="438" width="820" height="20" as="geometry" />
+        </mxCell>
+        <mxCell id="adviceText" value="默认 / 通用服务 → G1　｜　吞吐优先批处理 → Parallel GC　｜　大堆低延迟 → ZGC / Shenandoah　｜　单核小内存 → Serial　｜　CMS 已是历史" style="text;html=0;align=left;verticalAlign=middle;fillColor=none;strokeColor=none;fontSize=13;fontColor=#1e3a8a;" vertex="1" parent="1">
+          <mxGeometry x="90" y="462" width="820" height="22" as="geometry" />
+        </mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

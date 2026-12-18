@@ -1,0 +1,615 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时MySQL 里一张 20 亿行的老表，要清掉一年前的数据（约 15 亿行）。直接 DELETE FROM t WHERE created_at &lt; X 会形成一个超大事务：undo 日志暴涨、锁住大量行、主从延迟可达数小时甚至数天，回滚更久，所以不能这么删。可落地的路有四条：分区表 DROP P">
+<meta property="og:type" content="article">
+<meta property="og:title" content="删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%95%B0%E6%8D%AE%E5%88%A0%E9%99%A4/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时MySQL 里一张 20 亿行的老表，要清掉一年前的数据（约 15 亿行）。直接 DELETE FROM t WHERE created_at &lt; X 会形成一个超大事务：undo 日志暴涨、锁住大量行、主从延迟可达数小时甚至数天，回滚更久，所以不能这么删。可落地的路有四条：分区表 DROP P">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="分区表">
+<meta property="article:tag" content="pt-archiver">
+<meta property="article:tag" content="大表清理">
+<meta property="article:tag" content="主从延迟">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%95%B0%E6%8D%AE%E5%88%A0%E9%99%A4/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%95%B0%E6%8D%AE%E5%88%A0%E9%99%A4/","path":"2026/11/24/系统设计-海量数据删除/","title":"删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%88%A0-15-%E4%BA%BF%E8%A1%8C%E8%80%81%E8%A1%A8%EF%BC%9ADELETE-%E5%8D%83%E4%B8%87%E5%88%AB%E6%89%A7%E8%A1%8C%EF%BC%8CDROP-PARTITION-%E7%A7%92%E7%BA%A7%E3%80%81%E5%88%86%E6%89%B9-21-%E5%B0%8F%E6%97%B6"><span class="nav-number">1.</span> <span class="nav-text">删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E9%97%AE%E6%B8%85%E5%9B%9B%E4%BB%B6%E4%BA%8B"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先问清四件事</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%BB%8E%E7%A7%92%E7%BA%A7%E5%88%B0-21-%E5%B0%8F%E6%97%B6"><span class="nav-number">1.2.</span> <span class="nav-text">二、方案对比：从秒级到 21 小时</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B8%E5%BF%83%E5%AE%9E%E7%8E%B0%EF%BC%88a%EF%BC%89%EF%BC%9A%E5%88%86%E5%8C%BA%E8%A1%A8%EF%BC%88%E8%AE%BE%E8%AE%A1%E6%97%B6%E5%B0%B1%E8%BF%99%E4%B9%88%E5%BB%BA%EF%BC%89"><span class="nav-number">1.3.</span> <span class="nav-text">三、核心实现（a）：分区表（设计时就这么建）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%A0%B8%E5%BF%83%E5%AE%9E%E7%8E%B0%EF%BC%88b%EF%BC%89%EF%BC%9A%E5%88%86%E6%89%B9%E5%88%A0%E9%99%A4%EF%BC%88%E6%B2%A1%E6%9C%89%E5%88%86%E5%8C%BA%E6%97%B6%EF%BC%89"><span class="nav-number">1.4.</span> <span class="nav-text">四、核心实现（b）：分批删除（没有分区时）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%A0%B8%E5%BF%83%E5%AE%9E%E7%8E%B0%EF%BC%88c%EF%BC%89%EF%BC%9A%E5%9B%9E%E6%94%B6%E7%A9%BA%E9%97%B4"><span class="nav-number">1.5.</span> <span class="nav-text">五、核心实现（c）：回收空间</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E8%BF%BD%E9%97%AE%E9%93%BE%EF%BC%9Abinlog%E3%80%81CDC-%E4%B8%8E%E5%B9%B6%E5%8F%91%E8%AF%BB"><span class="nav-number">1.6.</span> <span class="nav-text">六、追问链：binlog、CDC 与并发读</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%8C%E4%BB%A5%E5%8F%8A%E8%BE%B9%E7%95%8C"><span class="nav-number">1.7.</span> <span class="nav-text">七、没测到的，以及边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%95%B0%E6%8D%AE%E5%88%A0%E9%99%A4/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="删-15-亿行老表：DELETE-千万别执行，DROP-PARTITION-秒级、分批-21-小时"><a href="#删-15-亿行老表：DELETE-千万别执行，DROP-PARTITION-秒级、分批-21-小时" class="headerlink" title="删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时"></a>删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时</h1><p>MySQL 里一张 20 亿行的老表，要清掉一年前的数据（约 15 亿行）。直接 <code>DELETE FROM t WHERE created_at &lt; X</code> 会形成一个超大事务：undo 日志暴涨、锁住大量行、主从延迟可达数小时甚至数天，回滚更久，所以不能这么删。可落地的路有四条：<strong>分区表 <code>DROP PARTITION</code> 秒级</strong>、<strong>分批删除约 21 小时</strong>、工具化的 <code>pt-archiver</code>，以及”保留比例小”时<strong>迁移到新分区表</strong>。已按时间分区的走 <code>DROP PARTITION</code>，没分区的只能分批、用工具或迁移重建。</p>
+<span id="more"></span>
+
+<h2 id="一、场景与约束：先问清四件事"><a href="#一、场景与约束：先问清四件事" class="headerlink" title="一、场景与约束：先问清四件事"></a>一、场景与约束：先问清四件事</h2><ul>
+<li>表有没有<strong>按时间分区</strong>？删除条件能不能精确定位到”一段连续的主键范围”？</li>
+<li>删完要不要<strong>回收磁盘空间</strong>？（<code>DELETE</code> 不会把空间还给操作系统。）</li>
+<li>有从库吗？延迟能容忍多少？有没有 binlog 订阅（CDC）下游？</li>
+<li>能不能接受删除过程中的短暂性能下降？停机窗口有没有？</li>
+</ul>
+<p>这四个问题的答案会直接把方案收敛到某一行：已分区 → <code>DROP PARTITION</code>；没分区但比例小 → 分批；没分区又要回收空间且保留比例小 → 迁移重建；有 CDC 下游 → 还要额外约定清理事件的语义。</p>
+<h2 id="二、方案对比：从秒级到-21-小时"><a href="#二、方案对比：从秒级到-21-小时" class="headerlink" title="二、方案对比：从秒级到 21 小时"></a>二、方案对比：从秒级到 21 小时</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>速度</th>
+<th>对线上的影响</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>一条 <code>DELETE ... WHERE created_at &lt; X</code></td>
+<td>单语句删 15 亿行</td>
+<td>—</td>
+<td><strong>一个超大事务</strong>：undo 暴涨、锁大量行、主从延迟可达数小时甚至数天，回滚更久</td>
+<td><strong>绝对不要</strong></td>
+</tr>
+<tr>
+<td><strong>分区表 <code>DROP PARTITION</code>（推荐，前提是已按时间分区）</strong></td>
+<td>按月 &#x2F; 按天分区，直接删整个分区</td>
+<td>秒级（删除数据文件）</td>
+<td>极小（短暂元数据锁；删大 <code>.ibd</code> 文件时文件系统 unlink 造成 I&#x2F;O 抖动，可用硬链接延迟删除【经验值】）</td>
+<td>最佳；没分区的表先考虑改造</td>
+</tr>
+<tr>
+<td><strong>分批删除（小批量 + 限速 + 监控）</strong></td>
+<td>每批按主键范围删 1,000～5,000 行，批间睡眠，监控从库延迟</td>
+<td>慢但可控</td>
+<td>小（每批事务小）</td>
+<td>没分区、删的比例不大时的通用方案</td>
+</tr>
+<tr>
+<td><code>pt-archiver</code></td>
+<td>工具化分批删除 &#x2F; 归档，自带从库延迟检查</td>
+<td>同分批删除</td>
+<td>小</td>
+<td>推荐用工具，避免自己写出错</td>
+</tr>
+<tr>
+<td><strong>迁移到新的分区表</strong>（删的比例大、保留比例小）</td>
+<td>新建分区表 → 分批拷贝<strong>保留</strong>的近一年数据 → 增量同步（Canal &#x2F; DTS &#x2F; Debezium 或触发器 &#x2F; 双写）→ 短暂锁表 rename 切换</td>
+<td>拷 5 亿行比删 15 亿行快</td>
+<td>拷贝与增量同步期间有额外读写；切换时短暂阻塞</td>
+<td>没分区、又要回收空间、保留比例小时选</td>
+</tr>
+</tbody></table>
+<p><strong>注意</strong>：gh-ost &#x2F; pt-osc 是<strong>整表拷贝</strong>工具，没有”只拷满足条件的行”的选项，不能直接拿来”只迁移保留的数据”；用它们把现有表改造成分区表还要把主键改成 <code>(id, created_at)</code>，而 gh-ost 要求新旧表共享一个列相同的唯一键，可能拒绝执行【需验证】，即便能走通也要整表拷 20 亿行。</p>
+<p><strong>量级推算</strong>【推算】：分批删除，每批 2,000 行、每批约 50 ms、批间睡眠 50 ms【假设】→ 每秒约 10 批 &#x3D; <strong>2 万行 &#x2F; 秒</strong>；15 亿行需要 <code>15亿 ÷ 2万 = 7.5 万秒 ≈ 21 小时</code>。拷贝保留的 5 亿行同样速率约 <strong>7 小时</strong>，且新表天然回收了空间。如果用 <code>DROP PARTITION</code>，<strong>几秒</strong>。这就是”设计时就按时间分区”的价值。</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;20 亿行要删 15 亿行&quot;] --&gt; B&#123;&quot;表已按时间分区?&quot;&#125;
+  B --&gt;|&quot;是&quot;| C[&quot;DROP PARTITION&lt;br/&gt;秒级 删除数据文件&quot;]
+  B --&gt;|&quot;否&quot;| D&#123;&quot;保留比例小且要回收空间?&quot;&#125;
+  D --&gt;|&quot;是&quot;| E[&quot;迁移新分区表&lt;br/&gt;拷 5 亿约 7 小时&lt;br/&gt;rename 切换&quot;]
+  D --&gt;|&quot;否&quot;| F&#123;&quot;自己写还是用工具?&quot;&#125;
+  F --&gt;|&quot;工具&quot;| G[&quot;pt-archiver&lt;br/&gt;自带从库延迟检查&quot;]
+  F --&gt;|&quot;自写&quot;| H[&quot;分批删除&lt;br/&gt;约 21 小时&quot;]
+  X[&quot;一条 DELETE&lt;br/&gt;超大事务&quot;] --&gt; Y[&quot;绝对不要&lt;br/&gt;undo 暴涨 主从延迟数天&quot;]
+  classDef best fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef bad fill:#ffebee,stroke:#c62828,color:#b71c1c;
+  class C,E best;
+  class X,Y bad;</code></pre>
+
+<h2 id="三、核心实现（a）：分区表（设计时就这么建）"><a href="#三、核心实现（a）：分区表（设计时就这么建）" class="headerlink" title="三、核心实现（a）：分区表（设计时就这么建）"></a>三、核心实现（a）：分区表（设计时就这么建）</h2><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> msg_log (</span><br><span class="line">  id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  created_at DATETIME <span class="keyword">NOT NULL</span>,</span><br><span class="line">  ...</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (id, created_at)   <span class="comment">-- 分区键必须包含在所有唯一键（含主键）里</span></span><br><span class="line">) <span class="keyword">PARTITION</span> <span class="keyword">BY</span> <span class="keyword">RANGE</span> COLUMNS(created_at) (</span><br><span class="line">  <span class="keyword">PARTITION</span> p202601 <span class="keyword">VALUES</span> LESS THAN (<span class="string">&#x27;2026-02-01&#x27;</span>),</span><br><span class="line">  <span class="keyword">PARTITION</span> p202602 <span class="keyword">VALUES</span> LESS THAN (<span class="string">&#x27;2026-03-01&#x27;</span>),</span><br><span class="line">  <span class="keyword">PARTITION</span> pmax    <span class="keyword">VALUES</span> LESS THAN (MAXVALUE)</span><br><span class="line">);</span><br><span class="line"><span class="comment">-- 定时任务：提前建下个月分区（REORGANIZE PARTITION pmax INTO (...)）</span></span><br><span class="line"><span class="comment">-- pmax 为空才快，否则要搬数据</span></span><br><span class="line"><span class="keyword">ALTER TABLE</span> msg_log <span class="keyword">DROP</span> <span class="keyword">PARTITION</span> p202601;</span><br><span class="line"><span class="comment">-- 删除前确认分区里没有还需要的数据，要归档的先导出</span></span><br><span class="line"><span class="comment">-- DROP PARTITION 需要元数据锁，选业务低峰，且不要在有长事务时执行</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>主键改造的代价</strong>：分区键必须包含在所有唯一索引（含主键）里，所以主键变成 <code>(id, created_at)</code>；<strong>单独的 <code>id</code> 不再有唯一约束</strong>，业务要自己保证（雪花 ID 本身唯一）。另外分区表不支持外键，跨分区查询没带分区键就会扫描所有分区——查询必须带时间条件【已核查：MySQL 分区表限制】。</p>
+<h2 id="四、核心实现（b）：分批删除（没有分区时）"><a href="#四、核心实现（b）：分批删除（没有分区时）" class="headerlink" title="四、核心实现（b）：分批删除（没有分区时）"></a>四、核心实现（b）：分批删除（没有分区时）</h2><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 雪花 ID 是稀疏的，相邻 ID 相差几十万到上百万</span></span><br><span class="line"><span class="comment">-- 不能用 id BETWEEN cur AND cur+2000（基本删不到行）</span></span><br><span class="line"><span class="comment">-- 每批先取出本批上界：</span></span><br><span class="line"><span class="keyword">SELECT</span> id <span class="keyword">FROM</span> msg_log <span class="keyword">WHERE</span> id <span class="operator">&gt;</span> :cur <span class="keyword">ORDER</span> <span class="keyword">BY</span> id LIMIT <span class="number">2000</span>;   <span class="comment">-- 最后一行 id 记为 :hi</span></span><br><span class="line"><span class="keyword">DELETE</span> <span class="keyword">FROM</span> msg_log</span><br><span class="line"><span class="keyword">WHERE</span> id <span class="operator">&gt;</span> :cur <span class="keyword">AND</span> id <span class="operator">&lt;=</span> :hi <span class="keyword">AND</span> created_at <span class="operator">&lt;</span> <span class="string">&#x27;2025-10-26&#x27;</span>;</span><br><span class="line"><span class="comment">-- 一年前的主键上界由雪花规则直接算出，不扫表：</span></span><br><span class="line"><span class="comment">-- upper = (一年前的毫秒时间戳 - 雪花 epoch) &lt;&lt; 22（位数以所用雪花实现为准）</span></span><br><span class="line"><span class="comment">-- 整个删除范围就是 id &lt; upper，走主键；created_at 条件只作为保险</span></span><br><span class="line"><span class="comment">-- 应用循环：每批提交后 sleep 50ms；每 10 批检查从库延迟，超过 2 秒【假设】就暂停</span></span><br></pre></td></tr></table></figure>
+
+<p><strong><code>pt-archiver</code> 版本（思路命令，参数已核查）</strong>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># --where 用主键上界（由雪花规则算出的 upper，示意值）：没有上界的话，</span></span><br><span class="line"><span class="comment">#   保留的行都在高 id 段，最后一次取数会沿主键把约 5 亿行扫一遍才停</span></span><br><span class="line"><span class="comment"># --bulk-delete：一批用一条 DELETE；不加则每取一行单独发一条 DELETE</span></span><br><span class="line"><span class="comment"># --sleep 是整数秒，小数无效；亚秒间隔用 --sleep-coef（睡眠 = 上次 SELECT 耗时 × 系数）</span></span><br><span class="line"><span class="comment"># --check-replica-lag / --max-lag：从库延迟超过 2 秒暂停（旧名 --check-slave-lag 已废弃）</span></span><br><span class="line">pt-archiver --<span class="built_in">source</span> h=primary,D=db,t=msg_log,i=PRIMARY \</span><br><span class="line">  --<span class="built_in">where</span> <span class="string">&quot;id &lt; 6500000000000000000 AND created_at &lt; &#x27;2025-10-26&#x27;&quot;</span> \</span><br><span class="line">  --purge --bulk-delete --<span class="built_in">limit</span> 2000 --commit-each \</span><br><span class="line">  --sleep-coef 1.0 --statistics --progress 100000 \</span><br><span class="line">  --check-replica-lag h=replica1,u=archiver,p=*** --max-lag 2</span><br></pre></td></tr></table></figure>
+
+<p>以上参数均已核对 Percona Toolkit 官方文档【已核查】：<code>--sleep</code> 类型为 int、<code>--sleep-coef</code> 类型为 float（按上次 SELECT 耗时乘系数）、用 <code>--check-replica-lag</code>（旧名 <code>--check-slave-lag</code> 已废弃，官方文档明确 “This option is deprecated … Use <code>--check-replica-lag</code> instead.”）配合 <code>--max-lag</code> 控制从库延迟、<code>--bulk-delete</code> 每批一条 DELETE。</p>
+<p><strong>实测对照与边界</strong>：63 号里人为停从库 SQL 线程 20 秒，gh-ost 共被限流约 30 秒（含从库恢复后回放积压的约 10 秒），期间拷贝和 binlog 应用都暂停【实测，63 号】；<strong>pt-archiver 的具体表现我没有测过【没有测到】</strong>。</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;循环开始&lt;br/&gt;cur 为上一批上界&quot;] --&gt; B[&quot;SELECT 主键上界&lt;br/&gt;LIMIT 2000 取 hi&quot;]
+  B --&gt; C[&quot;DELETE id 大于 cur 小于等于 hi&lt;br/&gt;且 created_at 小于阈值&quot;]
+  C --&gt; D[&quot;提交事务&lt;br/&gt;sleep 50ms 或 sleep-coef&quot;]
+  D --&gt; E&#123;&quot;每 10 批检查从库延迟&quot;&#125;
+  E --&gt;|&quot;延迟小于 2 秒&quot;| F[&quot;cur 等于 hi&lt;br/&gt;继续下一批&quot;]
+  E --&gt;|&quot;延迟超过 2 秒&quot;| G[&quot;暂停&lt;br/&gt;直到从库追上&quot;]
+  G --&gt; E
+  F --&gt; B
+  B --&gt; H&#123;&quot;取不到行?&quot;&#125;
+  H --&gt;|&quot;是&quot;| I[&quot;结束&quot;]
+  classDef work fill:#e3f2fd,stroke:#1565c0,color:#0d47a1;
+  classDef wait fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class A,B,C,D,F,I work;
+  class E,G wait;</code></pre>
+
+<h2 id="五、核心实现（c）：回收空间"><a href="#五、核心实现（c）：回收空间" class="headerlink" title="五、核心实现（c）：回收空间"></a>五、核心实现（c）：回收空间</h2><p><code>DELETE</code> 后表文件不缩小，选项有三条：</p>
+<ol>
+<li><strong>靠新数据复用空间</strong>（不回收，不影响线上，最简单）；</li>
+<li><strong><code>OPTIMIZE TABLE</code> &#x2F; <code>ALTER TABLE ... ENGINE=InnoDB</code> 重建表</strong>：MySQL <strong>5.6.17 起</strong>这两条对 InnoDB 是<strong>在线重建</strong>（<code>ALGORITHM=INPLACE, LOCK=NONE</code>，DML 不被阻塞，只在开头和结尾短暂持有元数据锁；有 FULLTEXT 索引或 <code>old_alter_table=ON</code> 时例外）【已核查：MySQL 官方文档】。真正的代价是：额外磁盘约等于保留的数据量；高写入下 <code>innodb_online_alter_log_max_size</code> 可能溢出导致失败；<strong>从库要等主库重建完才开始单线程回放，复制延迟约等于整个重建时长</strong>。想要”可限流、可暂停、按复制延迟自动让路”用 gh-ost &#x2F; pt-osc；</li>
+<li><strong>更好的办法是一开始就用分区表</strong>，到期 <code>DROP PARTITION</code> 自然释放空间。</li>
+</ol>
+<p><strong>不要把 63 号的实测外推到这里</strong>：63 号测的是 <code>MODIFY COLUMN</code>（改字段类型）这种<strong>强制走 COPY</strong> 的 DDL——原生 COPY 阻塞写入整个拷贝期间（50 万行约 5 秒、300 万行约 92～99 秒，随行数增长得比线性快）【实测，63 号】——这不适用于上面的在线重建。</p>
+<pre><code class="highlight mermaid">flowchart LR
+  A[&quot;DELETE 后表文件不缩小&quot;] --&gt; B&#123;&quot;要不要回收空间&quot;&#125;
+  B --&gt;|&quot;不回收&quot;| C[&quot;靠新数据复用空间&lt;br/&gt;最简单&quot;]
+  B --&gt;|&quot;要回收&quot;| D&#123;&quot;表已分区?&quot;&#125;
+  D --&gt;|&quot;是&quot;| E[&quot;DROP PARTITION&lt;br/&gt;自然释放 秒级&quot;]
+  D --&gt;|&quot;否&quot;| F[&quot;OPTIMIZE TABLE&lt;br/&gt;ENGINE=InnoDB 在线重建&quot;]
+  F --&gt; G[&quot;5.6.17 起 INPLACE&lt;br/&gt;DML 不阻塞 仅首尾元数据锁&quot;]
+  G --&gt; H[&quot;代价 额外磁盘等于保留量&lt;br/&gt;从库延迟约等于重建时长&quot;]
+  H --&gt; I[&quot;要可限流用 gh-ost 或 pt-osc&quot;]
+  classDef good fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef cost fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class C,E good;
+  class H,I cost;</code></pre>
+
+<h2 id="六、追问链：binlog、CDC-与并发读"><a href="#六、追问链：binlog、CDC-与并发读" class="headerlink" title="六、追问链：binlog、CDC 与并发读"></a>六、追问链：binlog、CDC 与并发读</h2><p><strong>“分批删除时主键范围怎么取？”</strong> 用 <code>SELECT id FROM t WHERE id &gt; ? ORDER BY id LIMIT 2000</code> 取出本批最大 ID 再删到该 ID；雪花 ID 稀疏，不能用 <code>BETWEEN cur AND cur + 2000</code>，自增 ID 连续时才可以。一年前的主键上界由雪花规则的时间戳位直接算出。</p>
+<p><strong>“删除会不会让主从延迟？”</strong> 会，每批在从库回放时也是一批；小批量 + 限速 + 检查延迟。<strong>binlog 体积</strong>【推算】：ROW 格式、<code>binlog_row_image=FULL</code> 时每行约 100～200 字节，15 亿行 ≈ <strong>150～300 GB</strong>，磁盘与 binlog 保留要留够。删除会话里设 <code>binlog_row_image=MINIMAL</code>（<strong>只对删除会话设置</strong>，pt-archiver 用 <code>--set-vars binlog_row_image=MINIMAL</code>，不要改全局），DELETE 只记录主键，每行只有几十字节，15 亿行约几十 GB（要确认下游 CDC 不依赖完整前镜像）。</p>
+<p><strong>“有下游订阅 binlog（CDC）怎么办？”</strong> 删除会产生大量 DELETE 事件，下游要么忽略清理类删除（用专用账号 &#x2F; 会话变量标记），要么承受，事先与下游约定。<strong>反过来，<code>DROP PARTITION</code> 不产生行级 DELETE 事件</strong>，下游 CDC 副本里的数据不会被删，也要和下游约定。</p>
+<p><strong>“删除过程中有人读这张表怎么办？”</strong> 小批量不会长时间持锁，读不受影响（MVCC）；但大量 undo 版本会拖慢长查询，注意长事务。</p>
+<h2 id="七、没测到的，以及边界"><a href="#七、没测到的，以及边界" class="headerlink" title="七、没测到的，以及边界"></a>七、没测到的，以及边界</h2><ul>
+<li><strong>本篇没有跑任何删除任务</strong>。21 小时 &#x2F; 7 小时 &#x2F; 2 万行每秒都是【假设】+【推算】，binlog 体积是【推算】，pt-archiver 的具体表现【没有测到】；命令与参数需在目标 MySQL &#x2F; Percona Toolkit 版本演练后使用，未外推为生产 SLA。</li>
+<li><strong>长事务阻塞</strong>：有长事务不提交会让 undo 无法清理（<code>purge</code> 被阻塞）、历史链表增长，表现为读变慢。监控 <code>information_schema.innodb_trx</code> 和 History list length。</li>
+<li><strong>分区表的限制</strong>：不支持外键；分区键必须在所有唯一索引里；跨分区查询没带分区键会扫描所有分区——查询要带时间条件。</li>
+<li><strong>删错了</strong>：删除前先备份（导出或从库快照），删除条件先 <code>SELECT COUNT(*)</code> 核对，分批删除先在从库或测试环境演练。</li>
+<li>gh-ost 改造分区表能否走通【需验证】，以实际版本行为为准。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”一条 <code>DELETE</code> 删完最省事”**——超大事务让 undo 暴涨、锁大量行、主从延迟数小时到数天，回滚更久。</li>
+<li>**”DELETE 完磁盘就释放了”**——不会；要靠新数据复用、<code>OPTIMIZE TABLE</code> 在线重建，或一开始就用分区表 <code>DROP PARTITION</code>。</li>
+<li>**”没有分区就没救了”**——还有分批删除、pt-archiver、迁移到新分区表三条路，只是慢一些。</li>
+<li>**”雪花 ID 用 <code>BETWEEN cur AND cur+2000</code> 分批”**——雪花 ID 稀疏，这样基本删不到行；要用 <code>SELECT ... LIMIT 2000</code> 取实际最大 ID 当下界。</li>
+<li>**”<code>--sleep 0.5</code> 睡半秒”**——<code>--sleep</code> 是整数秒、小数无效；亚秒间隔要用 <code>--sleep-coef</code>（&#x3D; 上次 SELECT 耗时 × 系数）【已核查：Percona Toolkit 文档】。</li>
+<li>**”gh-ost 能只拷保留的那一年数据”**——不能，它是整表拷贝工具，没有”只拷满足条件的行”的选项。</li>
+<li>**”<code>DROP PARTITION</code> 后下游 CDC 也会同步删”**——不会，它不产生行级 DELETE 事件，下游副本的数据要单独约定清理。</li>
+<li>**”在线重建不阻塞 DML 所以没有代价”**——有：额外磁盘约等于保留数据量，且从库要等主库重建完才开始单线程回放，复制延迟约等于整个重建时长。</li>
+<li>**”63 号测过 DDL 阻塞，直接套用”**——63 号测的是强制 COPY 的 <code>MODIFY COLUMN</code>，不适用于 5.6.17 起的在线 INPLACE 重建。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>一条 <code>DELETE</code> 删 15 亿行是超大事务：undo 暴涨、锁大量行、主从延迟可达数小时甚至数天、回滚更久——<strong>绝对不要</strong>。</li>
+<li>已按时间分区 → <code>DROP PARTITION</code> <strong>秒级</strong>；没分区 → 分批删除（每批 2,000 行、50 ms + 50 ms 睡眠 ≈ 2 万行 &#x2F; 秒，15 亿行约 <strong>21 小时</strong>【推算】）或用 <code>pt-archiver</code>；删的比例大又要回收空间 → 迁移新分区表（拷 5 亿约 7 小时）。</li>
+<li>分区表主键要含分区键 <code>(id, created_at)</code>，单独 <code>id</code> 不再唯一；不支持外键，查询不带时间条件会扫所有分区【已核查】。分批删雪花 ID 要用 <code>SELECT ... LIMIT 2000</code> 取上界，不能用 <code>BETWEEN cur AND cur+2000</code>。</li>
+<li><code>DELETE</code> 不回收空间；<code>OPTIMIZE TABLE</code> &#x2F; <code>ENGINE=InnoDB</code> 从 MySQL <strong>5.6.17 起</strong>在线 INPLACE 重建（FULLTEXT &#x2F; <code>old_alter_table</code> 例外）【已核查】，代价是额外磁盘与从库延迟≈重建时长；gh-ost &#x2F; pt-osc 可限流暂停。</li>
+<li>binlog 要考虑：<code>FULL</code> 前镜像 15 亿行约 150～300 GB【推算】，删除会话用 <code>binlog_row_image=MINIMAL</code>；<code>DROP PARTITION</code> 不产生行级 DELETE 事件，CDC 下游须单独约定。所有数字为【假设】&#x2F;【推算】&#x2F;【经验值】，pt-archiver 表现【没有测到】，未外推为生产 SLA。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%88%86%E5%8C%BA%E8%A1%A8/" rel="tag"># 分区表</a>
+              <a href="/tags/pt-archiver/" rel="tag"># pt-archiver</a>
+              <a href="/tags/%E5%A4%A7%E8%A1%A8%E6%B8%85%E7%90%86/" rel="tag"># 大表清理</a>
+              <a href="/tags/%E4%B8%BB%E4%BB%8E%E5%BB%B6%E8%BF%9F/" rel="tag"># 主从延迟</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E7%BE%A4%E5%8F%91%E8%B0%83%E5%BA%A6/" rel="prev" title="5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发">
+                  <i class="fa fa-angle-left"></i> 5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E5%AE%9A%E6%97%B6%E4%BB%BB%E5%8A%A1%E8%B0%83%E5%BA%A6/" rel="next" title="5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ">
+                  5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

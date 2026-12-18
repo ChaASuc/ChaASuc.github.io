@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解[toc]  很多团队把 Spring Boot 升级理解成”改一下 pom.xml 里的版本号”，结果代码编译通过、应用一启动就抛 NoClassDefFoundError，或者更隐蔽——服务能起来，但某个 Starter 的自动配置静默失效，Bean 凭空消失，直到线上调用才暴露。升级 Spring B">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/Spring%20Boot%203%20%E5%8D%87%E7%BA%A7%E5%AE%9E%E6%88%98%E4%B8%8E%E7%89%88%E6%9C%AC%E5%AF%B9%E9%BD%90/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解[toc]  很多团队把 Spring Boot 升级理解成”改一下 pom.xml 里的版本号”，结果代码编译通过、应用一启动就抛 NoClassDefFoundError，或者更隐蔽——服务能起来，但某个 Starter 的自动配置静默失效，Bean 凭空消失，直到线上调用才暴露。升级 Spring B">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:35:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="SpringBoot">
+<meta property="article:tag" content="版本升级">
+<meta property="article:tag" content="Jakarta">
+<meta property="article:tag" content="SpringCloud">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/Spring%20Boot%203%20%E5%8D%87%E7%BA%A7%E5%AE%9E%E6%88%98%E4%B8%8E%E7%89%88%E6%9C%AC%E5%AF%B9%E9%BD%90/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/Spring%20Boot%203%20%E5%8D%87%E7%BA%A7%E5%AE%9E%E6%88%98%E4%B8%8E%E7%89%88%E6%9C%AC%E5%AF%B9%E9%BD%90/","path":"2026/11/24/Spring Boot 3 升级实战与版本对齐/","title":"从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E-2-7-%E5%88%B0-3-5%EF%BC%8C%E5%86%8D%E5%88%B0-4-x%EF%BC%9ASpring-Boot-3-%E5%8D%87%E7%BA%A7%E5%AE%9E%E6%88%98%E4%B8%8E%E7%89%88%E6%9C%AC%E5%AF%B9%E9%BD%90%E9%81%BF%E5%9D%91%E5%85%A8%E8%A7%A3"><span class="nav-number">1.</span> <span class="nav-text">从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%85%88%E7%9C%8B%E5%9D%90%E6%A0%87%EF%BC%9ASpring-Boot-%E7%89%88%E6%9C%AC%E6%97%B6%E9%97%B4%E7%BA%BF%E4%B8%8E%E6%94%AF%E6%8C%81%E7%8A%B6%E6%80%81"><span class="nav-number">1.1.</span> <span class="nav-text">一、先看坐标：Spring Boot 版本时间线与支持状态</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%BA%94%E9%81%93%E7%A0%B4%E5%9D%8F%E6%80%A7%E5%8F%98%E6%9B%B4%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E2%80%9D%E7%BC%96%E8%AF%91%E8%BF%87%E4%BA%86%E2%80%9D%E5%8D%B4%E2%80%9D%E5%90%AF%E5%8A%A8%E5%B0%B1%E5%B4%A9%E2%80%9D"><span class="nav-number">1.2.</span> <span class="nav-text">二、五道破坏性变更：为什么”编译过了”却”启动就崩”</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E7%AC%AC%E4%B8%80%E9%81%93%EF%BC%9AJDK-17-%E6%88%90%E4%B8%BA%E7%A1%AC%E5%9F%BA%E7%BA%BF"><span class="nav-number">1.2.1.</span> <span class="nav-text">2.1 第一道：JDK 17 成为硬基线</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E7%AC%AC%E4%BA%8C%E9%81%93%EF%BC%9Ajavax-%E2%86%92-jakarta-%E5%91%BD%E5%90%8D%E7%A9%BA%E9%97%B4%E8%BF%81%E7%A7%BB"><span class="nav-number">1.2.2.</span> <span class="nav-text">2.2 第二道：javax.* → jakarta.* 命名空间迁移</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E7%AC%AC%E4%B8%89%E9%81%93%EF%BC%9ASpring-Security-6-%E9%85%8D%E7%BD%AE%E9%87%8D%E5%86%99"><span class="nav-number">1.2.3.</span> <span class="nav-text">2.3 第三道：Spring Security 6 配置重写</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-4-%E7%AC%AC%E5%9B%9B%E9%81%93%EF%BC%9Aspring-factories-%E2%86%92-AutoConfiguration-imports%EF%BC%88%E9%9D%99%E9%BB%98%E5%A4%B1%E6%95%88%E4%B9%8B%E7%8E%8B%EF%BC%89"><span class="nav-number">1.2.4.</span> <span class="nav-text">2.4 第四道：spring.factories → AutoConfiguration.imports（静默失效之王）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-5-%E7%AC%AC%E4%BA%94%E9%81%93%EF%BC%9A%E9%85%8D%E7%BD%AE%E5%B1%9E%E6%80%A7%E9%87%8D%E5%91%BD%E5%90%8D"><span class="nav-number">1.2.5.</span> <span class="nav-text">2.5 第五道：配置属性重命名</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%9C%9F%E6%AD%A3%E5%AE%B9%E6%98%93%E7%BF%BB%E8%BD%A6%E7%9A%84%E6%98%AF%E7%89%88%E6%9C%AC%E5%AF%B9%E9%BD%90%EF%BC%9ABoot-Framework-Cloud-AI"><span class="nav-number">1.3.</span> <span class="nav-text">三、真正容易翻车的是版本对齐：Boot &#x2F; Framework &#x2F; Cloud &#x2F; AI</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%8D%87%E7%BA%A7%E5%90%8E%E5%80%BC%E5%BE%97%E7%AB%8B%E5%88%BB%E7%94%A8%E8%B5%B7%E6%9D%A5%E7%9A%84%E6%96%B0%E7%89%B9%E6%80%A7"><span class="nav-number">1.4.</span> <span class="nav-text">四、升级后值得立刻用起来的新特性</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E4%B8%80%E6%9D%A1%E5%8F%AF%E8%90%BD%E5%9C%B0%E7%9A%84%E5%B9%B3%E6%BB%91%E8%BF%81%E7%A7%BB%E8%B7%AF%E5%BE%84"><span class="nav-number">1.5.</span> <span class="nav-text">五、一条可落地的平滑迁移路径</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/Spring%20Boot%203%20%E5%8D%87%E7%BA%A7%E5%AE%9E%E6%88%98%E4%B8%8E%E7%89%88%E6%9C%AC%E5%AF%B9%E9%BD%90/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+      
+
+      <time title="创建时间：2026-11-24 00:35:00 / 修改时间：00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:35:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Spring/" itemprop="url" rel="index"><span itemprop="name">Spring</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>10 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从-2-7-到-3-5，再到-4-x：Spring-Boot-3-升级实战与版本对齐避坑全解"><a href="#从-2-7-到-3-5，再到-4-x：Spring-Boot-3-升级实战与版本对齐避坑全解" class="headerlink" title="从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解"></a>从 2.7 到 3.5，再到 4.x：Spring Boot 3 升级实战与版本对齐避坑全解</h1><p>[toc]</p>
+<blockquote>
+<p>很多团队把 Spring Boot 升级理解成”改一下 <code>pom.xml</code> 里的版本号”，结果代码编译通过、应用一启动就抛 <code>NoClassDefFoundError</code>，或者更隐蔽——服务能起来，但某个 Starter 的自动配置静默失效，Bean 凭空消失，直到线上调用才暴露。升级 Spring Boot 3 真正的难点从来不是那几个 import，而是<strong>破坏性变更的系统性处理</strong>和<strong>整条依赖链的版本对齐</strong>。本文基于截至 2026 年 11 月的最新事实，把从 2.7 迁移到 3.x、以及站在 3.5 上眺望 4.x 的全过程讲清楚。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="一、先看坐标：Spring-Boot-版本时间线与支持状态"><a href="#一、先看坐标：Spring-Boot-版本时间线与支持状态" class="headerlink" title="一、先看坐标：Spring Boot 版本时间线与支持状态"></a>一、先看坐标：Spring Boot 版本时间线与支持状态</h2><p>升级之前，先要回答一个被大多数教程忽略的问题：<strong>我到底站在哪个时间点上，这个版本还能不能拿到安全补丁？</strong></p>
+<p>Spring Boot 没有 LTS（Long-Term Support，长期支持）版本。每一个 minor 版本线都遵循大约 12~15 个月的开源支持（OSS Support）窗口：新版本发布后，旧的 minor 在下一个 minor 发布约 3 个月后停止开源维护。这意味着”最新版本”是一个不断移动的目标。</p>
+<p>截至 <strong>2026 年 11 月</strong>，版本格局如下（数据来自 api.spring.io 的 generations 接口、Maven Central 与各版本官方文档）：</p>
+<table>
+<thead>
+<tr>
+<th>版本线</th>
+<th>首发时间</th>
+<th>最终补丁</th>
+<th>基线框架</th>
+<th>JDK 范围</th>
+<th>开源支持状态</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>2.7</td>
+<td>2022-05</td>
+<td>2.7.18（2023-11）</td>
+<td>Spring Framework 5.3</td>
+<td>Java 8 ~ 21</td>
+<td>2023-06-30 已 EOL</td>
+</tr>
+<tr>
+<td>3.0</td>
+<td>2022-11-24</td>
+<td>3.0.13</td>
+<td>Spring Framework 6.0</td>
+<td>Java 17 ~ 21</td>
+<td>2023-12-31 已 EOL</td>
+</tr>
+<tr>
+<td>3.2</td>
+<td>2023-11</td>
+<td>3.2.12</td>
+<td>Spring Framework 6.1</td>
+<td>Java 17 ~ 23</td>
+<td>2024-12-31 已 EOL</td>
+</tr>
+<tr>
+<td>3.4</td>
+<td>2024-11-21</td>
+<td>3.4.13</td>
+<td>Spring Framework 6.2</td>
+<td>Java 17 ~ 24</td>
+<td>2025-12-31 已 EOL</td>
+</tr>
+<tr>
+<td><strong>3.5</strong></td>
+<td>2025-05-22</td>
+<td><strong>3.5.16（2026-06-25）</strong></td>
+<td>Spring Framework 6.2</td>
+<td>Java 17 ~ 25</td>
+<td><strong>2026-06-30 已 EOL</strong></td>
+</tr>
+<tr>
+<td>4.0</td>
+<td>2025-11-20</td>
+<td>4.0.10</td>
+<td>Spring Framework 7.0</td>
+<td>Java 17 ~ 27</td>
+<td>2026-12-31 支持中</td>
+</tr>
+<tr>
+<td>4.1</td>
+<td>2026-06-10</td>
+<td>4.1.2</td>
+<td>Spring Framework 7.0</td>
+<td>Java 17 ~ 27</td>
+<td>2027-07-31 支持中</td>
+</tr>
+<tr>
+<td>4.2</td>
+<td>2026-11</td>
+<td>4.2.0</td>
+<td>Spring Framework 7.x</td>
+<td>Java 17 ~ 27</td>
+<td>2027-12-31 支持中</td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">timeline
+    title Spring Boot 版本演进与开源支持时间线（截至 2026-11）
+    section 已 EOL · 2.x / 3.x
+        2.7 · 2022-05 : 末版 2.7.18 · Java 8~21 · 2023-06-30 EOL
+        3.0 · 2022-11 : Java 17 基线 + Jakarta EE 9 · 2023-12-31 EOL
+        3.2 · 2023-11 : 虚拟线程 / RestClient · 2024-12-31 EOL
+        3.4 · 2024-11 : 结构化日志 · 2025-12-31 EOL
+        3.5 · 2025-05 : 最后 3.x 分支 · 末版 3.5.16 · 2026-06-30 EOL
+    section 开源支持中 · 4.x
+        4.0 · 2025-11 : Framework 7 · 支持至 2026-12-31
+        4.1 · 2026-06 : 支持至 2027-07-31
+        4.2 · 2026-11 : 最新线 · 支持至 2027-12-31</code></pre>
+
+<p>这里有一个必须正视的事实：<strong>3.5 是最后一个 3.x minor，也是最后一个基于 Spring Framework 6 的版本线，它的开源支持已经在 2026-06-30 结束。</strong> 如果你的生产环境停留在 3.5.x（例如 3.5.13），你能拿到的最后一个安全补丁是 3.5.16——那之后 Maven Central 上不会再有新的 3.5 补丁。这正是”升级”这件事在 2026 年依然紧迫的原因：不是追新，而是<strong>补上不再有人修的漏洞</strong>。</p>
+<blockquote>
+<p>说明：表中”商业支持”未列出。Broadcom &#x2F; HeroDevs 等厂商为 EOL 版本提供付费延长支持（NES，Never-Ending Support），但那不是开源补丁，本文不展开。</p>
+</blockquote>
+<h2 id="二、五道破坏性变更：为什么”编译过了”却”启动就崩”"><a href="#二、五道破坏性变更：为什么”编译过了”却”启动就崩”" class="headerlink" title="二、五道破坏性变更：为什么”编译过了”却”启动就崩”"></a>二、五道破坏性变更：为什么”编译过了”却”启动就崩”</h2><p>Spring Boot 3.0 是自 2.0 以来跨度最大的一次升级，它同时换掉了<strong>基线 JDK</strong>、<strong>命名空间</strong>、<strong>核心框架</strong>和<strong>配置契约</strong>。下面五道门槛，是迁移路上几乎必踩的。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;Boot 2.7 起点&quot;] --&gt; B[&quot;① JDK 17 硬基线&lt;br/&gt;放弃 Java 8/11；CI 同步升级&quot;]
+    B --&gt; C[&quot;② javax.* → jakarta.*&lt;br/&gt;仅 EE 规范包；SE 包不动&quot;]
+    C --&gt; D[&quot;③ Security 6 重写&lt;br/&gt;SecurityFilterChain + Lambda DSL&quot;]
+    D --&gt; E[&quot;④ spring.factories → .imports&lt;br/&gt;自动配置静默失效（最阴险）&quot;]
+    E --&gt; F[&quot;⑤ 配置属性重命名&lt;br/&gt;spring.data.redis.* 等&quot;]
+    F --&gt; G[&quot;Boot 3.x 完成&lt;br/&gt;用真实 Spring Context 集成测试验证&quot;]
+
+    classDef start fill:#e2e8f0,stroke:#94a3b8,color:#334155
+    classDef danger fill:#fffbeb,stroke:#f59e0b,color:#92400e
+    classDef done fill:#dcfce7,stroke:#16a34a,color:#15803d
+    class A start
+    class E danger
+    class G done</code></pre>
+
+<h3 id="2-1-第一道：JDK-17-成为硬基线"><a href="#2-1-第一道：JDK-17-成为硬基线" class="headerlink" title="2.1 第一道：JDK 17 成为硬基线"></a>2.1 第一道：JDK 17 成为硬基线</h3><p>Spring Boot 3 的最低要求是 <strong>Java 17</strong>，不再支持 Java 8 和 Java 11。这不是建议，而是编译期强约束——<code>spring-boot-starter-parent</code> 3.x 的 <code>java.version</code> 默认就是 17。</p>
+<p>常见误区：**”Boot 3 必须用 JDK 21”**——不对。Boot 3 的基线是 JDK 17，只有当你想用虚拟线程（Virtual Threads）时才需要 JDK 21+。两者不要混为一谈。</p>
+<p>建议把 JDK 升级作为<strong>独立的一步</strong>先做完：先在 Boot 2.7 上用 JDK 17 编译、跑通全部测试，确认无 deprecated 告警，再动 Boot 版本。Maven 用 toolchain 或 compiler 插件锁定版本：</p>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">&lt;!-- 版本要求：Spring Boot 2.7 / 3.x 均可；JDK 17+ --&gt;</span></span><br><span class="line"><span class="tag">&lt;<span class="name">properties</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">java.version</span>&gt;</span>17<span class="tag">&lt;/<span class="name">java.version</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">maven.compiler.release</span>&gt;</span>17<span class="tag">&lt;/<span class="name">maven.compiler.release</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">properties</span>&gt;</span></span><br><span class="line"><span class="comment">&lt;!-- CI/CD 上的 JDK 也必须是 17+，否则构建阶段直接失败 --&gt;</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="2-2-第二道：javax-→-jakarta-命名空间迁移"><a href="#2-2-第二道：javax-→-jakarta-命名空间迁移" class="headerlink" title="2.2 第二道：javax.* → jakarta.* 命名空间迁移"></a>2.2 第二道：<code>javax.*</code> → <code>jakarta.*</code> 命名空间迁移</h3><p>这是<strong>改动量最大</strong>的一项。Oracle 将 Java EE 移交给 Eclipse 基金会并改名 Jakarta EE 后，Jakarta EE 9 把包名从 <code>javax.*</code> 切换为 <code>jakarta.*</code>。Spring Boot 3 基于 Jakarta EE 9+，因此所有属于 <strong>Jakarta EE 规范</strong>（而非 Java SE）的包名都要改：</p>
+<table>
+<thead>
+<tr>
+<th>Spring Boot 2.x（javax）</th>
+<th>Spring Boot 3.x（jakarta）</th>
+<th>所属规范</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>javax.servlet.*</code></td>
+<td><code>jakarta.servlet.*</code></td>
+<td>Servlet</td>
+</tr>
+<tr>
+<td><code>javax.persistence.*</code></td>
+<td><code>jakarta.persistence.*</code></td>
+<td>JPA</td>
+</tr>
+<tr>
+<td><code>javax.validation.*</code></td>
+<td><code>jakarta.validation.*</code></td>
+<td>Bean Validation</td>
+</tr>
+<tr>
+<td><code>javax.annotation.*</code></td>
+<td><code>jakarta.annotation.*</code></td>
+<td>Common Annotations</td>
+</tr>
+<tr>
+<td><code>javax.transaction.*</code></td>
+<td><code>jakarta.transaction.*</code></td>
+<td>JTA</td>
+</tr>
+<tr>
+<td><code>javax.mail.*</code></td>
+<td><code>jakarta.mail.*</code></td>
+<td>Mail</td>
+</tr>
+</tbody></table>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 版本要求：Spring Boot 3.x</span></span><br><span class="line"><span class="comment">// 迁移前（Boot 2.x）</span></span><br><span class="line"><span class="keyword">import</span> javax.persistence.Entity;</span><br><span class="line"><span class="keyword">import</span> javax.servlet.http.HttpServletRequest;</span><br><span class="line"><span class="keyword">import</span> javax.validation.constraints.NotNull;</span><br><span class="line"></span><br><span class="line"><span class="comment">// 迁移后（Boot 3.x）</span></span><br><span class="line"><span class="keyword">import</span> jakarta.persistence.Entity;</span><br><span class="line"><span class="keyword">import</span> jakarta.servlet.http.HttpServletRequest;</span><br><span class="line"><span class="keyword">import</span> jakarta.validation.constraints.NotNull;</span><br></pre></td></tr></table></figure>
+
+<p><strong>这是二进制不兼容，不是简单重命名</strong>：<code>javax.servlet</code> 与 <code>jakarta.servlet</code> 是两个不同的类。若你的代码还 import <code>javax.servlet</code>，而 classpath 上的 Tomcat 10.1+ 只提供 <code>jakarta.servlet</code>，运行时就会抛 <code>ClassNotFoundException</code> &#x2F; <code>NoClassDefFoundError</code>。</p>
+<p>**最大的坑在于”无脑全局替换”**：<code>javax.crypto</code>、<code>javax.net</code>、<code>javax.sql</code>、<code>javax.management</code> 等属于 <strong>Java SE</strong>，从未改名，替换掉反而编译失败。正确做法是借助 IDE 的 “Migrate to Jakarta EE” 重构，或用精确的 sed 规则只替换上表中的规范包名。同时，所有依赖这些规范的第三方库都必须升级到 Jakarta 兼容版本（例如 MyBatis-Plus 3.5.3.2+、ShardingSphere 5.3.x+），否则会自动配置失败。</p>
+<h3 id="2-3-第三道：Spring-Security-6-配置重写"><a href="#2-3-第三道：Spring-Security-6-配置重写" class="headerlink" title="2.3 第三道：Spring Security 6 配置重写"></a>2.3 第三道：Spring Security 6 配置重写</h3><p>Spring Security 5.7 废弃、6.0 移除了 <code>WebSecurityConfigurerAdapter</code>。老项目里”继承 Adapter + 重写 <code>configure()</code>“的写法在 Boot 3 上直接编译不过，必须改成 <strong>组件化的 <code>SecurityFilterChain</code> Bean + Lambda DSL</strong>（领域特定语言）：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 版本要求：Spring Boot 3.x / Spring Security 6.x</span></span><br><span class="line"><span class="meta">@Configuration</span></span><br><span class="line"><span class="meta">@EnableWebSecurity</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">SecurityConfig</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@Bean</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">SecurityFilterChain</span> <span class="title function_">securityFilterChain</span><span class="params">(HttpSecurity http)</span> <span class="keyword">throws</span> Exception &#123;</span><br><span class="line">        http</span><br><span class="line">            .authorizeHttpRequests(auth -&gt; auth          <span class="comment">// 替代 authorizeRequests()</span></span><br><span class="line">                .requestMatchers(<span class="string">&quot;/public/**&quot;</span>).permitAll() <span class="comment">// 替代 antMatchers()</span></span><br><span class="line">                .anyRequest().authenticated()</span><br><span class="line">            )</span><br><span class="line">            .csrf(csrf -&gt; csrf.disable());                <span class="comment">// .and() 链式 → lambda DSL</span></span><br><span class="line">        <span class="keyword">return</span> http.build();</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>对应关系要记牢：<code>authorizeRequests()</code> → <code>authorizeHttpRequests()</code>，<code>antMatchers()</code> &#x2F; <code>mvcMatchers()</code> → <code>requestMatchers()</code>，<code>.and()</code> 串联 → lambda 表达式。此外，Security 6 的默认行为更严格（例如部分端点不再默认放行），升级后要重新审视授权规则。</p>
+<h3 id="2-4-第四道：spring-factories-→-AutoConfiguration-imports（静默失效之王）"><a href="#2-4-第四道：spring-factories-→-AutoConfiguration-imports（静默失效之王）" class="headerlink" title="2.4 第四道：spring.factories → AutoConfiguration.imports（静默失效之王）"></a>2.4 第四道：<code>spring.factories</code> → <code>AutoConfiguration.imports</code>（静默失效之王）</h3><p>这一项最阴险，因为<strong>它不会报错</strong>。自动配置的注册入口发生了迁移：</p>
+<table>
+<thead>
+<tr>
+<th>版本</th>
+<th>自动配置注册方式</th>
+<th>其他扩展点（Listener 等）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>2.6 及以前</td>
+<td><code>META-INF/spring.factories</code> 中的 <code>EnableAutoConfiguration</code></td>
+<td><code>spring.factories</code></td>
+</tr>
+<tr>
+<td>2.7</td>
+<td>引入 <code>AutoConfiguration.imports</code>，两者兼容（<code>spring.factories</code> 标记废弃）</td>
+<td><code>spring.factories</code></td>
+</tr>
+<tr>
+<td>3.0+</td>
+<td><strong>仅</strong> <code>AutoConfiguration.imports</code></td>
+<td>仍用 <code>spring.factories</code></td>
+</tr>
+</tbody></table>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"># 迁移前：src/main/resources/META-INF/spring.factories</span><br><span class="line">org.springframework.boot.autoconfigure.EnableAutoConfiguration=\</span><br><span class="line">com.example.oss.OssAutoConfiguration</span><br><span class="line"></span><br><span class="line"># 迁移后：src/main/resources/META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports</span><br><span class="line"># 一行一个全限定类名，不再有 key=value</span><br><span class="line">com.example.oss.OssAutoConfiguration</span><br></pre></td></tr></table></figure>
+
+<p>注意路径中有 <code>org.springframework.boot.autoconfigure</code> 这一层中间目录，别和存放条件注解元数据的 <code>spring-autoconfigure-metadata.properties</code> 搞混。若只升了 parent 版本却没迁移这个文件，自定义 Starter 的 Bean 会<strong>全部静默消失</strong>，运行时报 <code>NoSuchBeanDefinitionException</code>，且启动日志无任何异常——这是升级后排障成本最高的一类问题。</p>
+<blockquote>
+<p>澄清一个常见误解：**<code>spring.factories</code> 并没有整体废弃**。它只是不再负责”自动配置注册”，<code>ApplicationListener</code>、<code>EnvironmentPostProcessor</code> 等扩展点依然通过它注册。</p>
+</blockquote>
+<h3 id="2-5-第五道：配置属性重命名"><a href="#2-5-第五道：配置属性重命名" class="headerlink" title="2.5 第五道：配置属性重命名"></a>2.5 第五道：配置属性重命名</h3><p>一批配置前缀在 3.x 发生了变化，最典型的是 Spring Data 相关属性统一加上 <code>data</code>：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 版本要求：Spring Boot 3.x</span></span><br><span class="line"><span class="comment"># 迁移前（Boot 2.x）</span></span><br><span class="line"><span class="attr">spring:</span></span><br><span class="line">  <span class="attr">redis:</span></span><br><span class="line">    <span class="attr">host:</span> <span class="string">localhost</span></span><br><span class="line">    <span class="attr">port:</span> <span class="number">6379</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 迁移后（Boot 3.x，Spring Data 3.x）</span></span><br><span class="line"><span class="attr">spring:</span></span><br><span class="line">  <span class="attr">data:</span></span><br><span class="line">    <span class="attr">redis:</span></span><br><span class="line">      <span class="attr">host:</span> <span class="string">localhost</span></span><br><span class="line">      <span class="attr">port:</span> <span class="number">6379</span></span><br></pre></td></tr></table></figure>
+
+<p>这类变更还包括部分 Actuator 端点配置、批量参数命名等。Boot 3 启动时会对废弃属性给出 warning，务必把启动日志里的 deprecated 提示当成待办清单逐条清理。另一个高频坑：Spring Data JPA 3.x 的 <code>@Query</code> 分页查询，如果 count 查询不显式指定，可能导致启动失败，需要补上 <code>countQuery</code>。</p>
+<h2 id="三、真正容易翻车的是版本对齐：Boot-Framework-Cloud-AI"><a href="#三、真正容易翻车的是版本对齐：Boot-Framework-Cloud-AI" class="headerlink" title="三、真正容易翻车的是版本对齐：Boot &#x2F; Framework &#x2F; Cloud &#x2F; AI"></a>三、真正容易翻车的是版本对齐：Boot &#x2F; Framework &#x2F; Cloud &#x2F; AI</h2><p>破坏性变更是”看得见的坑”，版本失配才是”看不见的雷”。Spring 生态不是一个版本单打独斗，而是 <strong>Boot → Framework → Cloud → AI</strong> 一条链，各条线有各自的<strong>版本对应规则</strong>。配错了通常是<strong>构建期依赖解析失败</strong>或<strong>运行期自动配置缺失</strong>。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    ROOT[&quot;Spring Boot 版本&quot;] --&gt; B34[&quot;3.4.x&lt;br/&gt;已 EOL&quot;]
+    ROOT --&gt; B35[&quot;3.5.x&lt;br/&gt;已 EOL 2026-06&quot;]
+    ROOT --&gt; B40[&quot;4.0 / 4.1 / 4.2&lt;br/&gt;支持中&quot;]
+
+    B34 --&gt; F34[&quot;Framework 6.2.x&quot;]
+    B34 --&gt; A34[&quot;Spring AI 1.0.x&quot;]
+
+    B35 --&gt; F35[&quot;Framework 6.2.x&quot;]
+    B35 --&gt; C35[&quot;Cloud 2025.0.x&lt;br/&gt;Northfields&quot;]
+    B35 --&gt; A35[&quot;Spring AI 1.1.x&quot;]
+
+    B40 --&gt; F40[&quot;Framework 7.0.x+&quot;]
+    B40 --&gt; C40[&quot;Cloud 2025.1.x+&lt;br/&gt;Oakwood&quot;]
+    B40 --&gt; A40[&quot;Spring AI 2.x&quot;]
+
+    classDef eol fill:#fef2f2,stroke:#dc2626,color:#991b1b
+    classDef ok fill:#dcfce7,stroke:#16a34a,color:#15803d
+    class B34,B35 eol
+    class B40 ok</code></pre>
+
+<blockquote>
+<p>图中”Boot↔Framework”由 BOM 强绑定；Cloud 用”年份.序号”命名，与 Boot 数字版本不在同一坐标系；Spring AI 大版本跟 Boot 代际走。完整对照见本节文字与表格。</p>
+</blockquote>
+<p>三条最实用的对应规则（截至 2026-11）：</p>
+<ol>
+<li><strong>Boot → Framework</strong>：Boot 3.x 基于 Framework 6.x，Boot 4.x 基于 Framework 7.0。这是绑定关系，由 Boot 的 BOM 自动管理，不要手动覆盖 Framework 版本。</li>
+<li><strong>Boot → Cloud</strong>：Boot 3.5.x 对应 Spring Cloud <strong>2025.0.x</strong>（代号 Northfields）；Boot 4.x 对应 Cloud 2025.1.x（Oakwood）及之后的代际。Cloud 用”年份.序号”命名，与 Boot 的数字版本不在同一坐标系，<strong>这是最容易凭直觉配错的地方</strong>。</li>
+<li><strong>Boot → AI</strong>：Spring AI 1.0.x 对应 Boot 3.4.x，<strong>Spring AI 1.1.x 对应 Boot 3.5.x</strong>，Spring AI 2.x 对应 Boot 4.x。官方 README 已把这三条线写死；拿 1.1.x 硬配 Boot 4，会直接解析失败。</li>
+</ol>
+<p>推荐用 BOM（Bill of Materials，物料清单）统一托管，而不是逐个手写版本号：</p>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">&lt;!-- 版本要求：Spring Boot 3.5.x + Spring Cloud 2025.0.x + Spring AI 1.1.x --&gt;</span></span><br><span class="line"><span class="tag">&lt;<span class="name">properties</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">spring-boot.version</span>&gt;</span>3.5.16<span class="tag">&lt;/<span class="name">spring-boot.version</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">spring-cloud.version</span>&gt;</span>2025.0.3<span class="tag">&lt;/<span class="name">spring-cloud.version</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">spring-ai.version</span>&gt;</span>1.1.8<span class="tag">&lt;/<span class="name">spring-ai.version</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">properties</span>&gt;</span></span><br><span class="line"></span><br><span class="line"><span class="tag">&lt;<span class="name">dependencyManagement</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">dependencies</span>&gt;</span></span><br><span class="line">        <span class="tag">&lt;<span class="name">dependency</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">groupId</span>&gt;</span>org.springframework.boot<span class="tag">&lt;/<span class="name">groupId</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">artifactId</span>&gt;</span>spring-boot-dependencies<span class="tag">&lt;/<span class="name">artifactId</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">version</span>&gt;</span>$&#123;spring-boot.version&#125;<span class="tag">&lt;/<span class="name">version</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">type</span>&gt;</span>pom<span class="tag">&lt;/<span class="name">type</span>&gt;</span><span class="tag">&lt;<span class="name">scope</span>&gt;</span>import<span class="tag">&lt;/<span class="name">scope</span>&gt;</span></span><br><span class="line">        <span class="tag">&lt;/<span class="name">dependency</span>&gt;</span></span><br><span class="line">        <span class="tag">&lt;<span class="name">dependency</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">groupId</span>&gt;</span>org.springframework.cloud<span class="tag">&lt;/<span class="name">groupId</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">artifactId</span>&gt;</span>spring-cloud-dependencies<span class="tag">&lt;/<span class="name">artifactId</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">version</span>&gt;</span>$&#123;spring-cloud.version&#125;<span class="tag">&lt;/<span class="name">version</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">type</span>&gt;</span>pom<span class="tag">&lt;/<span class="name">type</span>&gt;</span><span class="tag">&lt;<span class="name">scope</span>&gt;</span>import<span class="tag">&lt;/<span class="name">scope</span>&gt;</span></span><br><span class="line">        <span class="tag">&lt;/<span class="name">dependency</span>&gt;</span></span><br><span class="line">        <span class="comment">&lt;!-- Spring AI BOM 只管 AI 依赖，不管 Boot 版本，两者互不越界 --&gt;</span></span><br><span class="line">        <span class="tag">&lt;<span class="name">dependency</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">groupId</span>&gt;</span>org.springframework.ai<span class="tag">&lt;/<span class="name">groupId</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">artifactId</span>&gt;</span>spring-ai-bom<span class="tag">&lt;/<span class="name">artifactId</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">version</span>&gt;</span>$&#123;spring-ai.version&#125;<span class="tag">&lt;/<span class="name">version</span>&gt;</span></span><br><span class="line">            <span class="tag">&lt;<span class="name">type</span>&gt;</span>pom<span class="tag">&lt;/<span class="name">type</span>&gt;</span><span class="tag">&lt;<span class="name">scope</span>&gt;</span>import<span class="tag">&lt;/<span class="name">scope</span>&gt;</span></span><br><span class="line">        <span class="tag">&lt;/<span class="name">dependency</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;/<span class="name">dependencies</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">dependencyManagement</span>&gt;</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>版本选取原则：同一条线内尽量用<strong>该线的最新补丁</strong>（如 3.5.16 而非 3.5.13）拿到全部安全修复；跨线升级时，先锁死 Boot 基线，再按上表选配套的 Cloud 与 AI 版本，不要同时漂移多条线。</p>
+</blockquote>
+<h2 id="四、升级后值得立刻用起来的新特性"><a href="#四、升级后值得立刻用起来的新特性" class="headerlink" title="四、升级后值得立刻用起来的新特性"></a>四、升级后值得立刻用起来的新特性</h2><p>迁移成本这么高，升级后至少要把下面的能力用起来才”回本”。注意各自的版本门槛不同：</p>
+<table>
+<thead>
+<tr>
+<th>特性</th>
+<th>最低版本</th>
+<th>JDK 要求</th>
+<th>一句话价值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>ProblemDetail</code>（RFC 7807 问题详情）</td>
+<td>Boot 3.0 &#x2F; Framework 6.0</td>
+<td>17</td>
+<td>标准化错误响应结构</td>
+</tr>
+<tr>
+<td><code>RestClient</code></td>
+<td>Boot 3.2 &#x2F; Framework 6.1</td>
+<td>17</td>
+<td>替代 RestTemplate 的同步 HTTP 客户端</td>
+</tr>
+<tr>
+<td>虚拟线程</td>
+<td>Boot 3.2</td>
+<td><strong>21</strong></td>
+<td>高并发吞吐提升，代码写法不变</td>
+</tr>
+<tr>
+<td>JSON 结构化日志</td>
+<td>Boot 3.4</td>
+<td>17</td>
+<td>开箱即用的 ECS &#x2F; GELF &#x2F; Logstash 格式</td>
+</tr>
+</tbody></table>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 版本要求：Spring Boot 3.2+ 且 JDK 21+</span></span><br><span class="line"><span class="attr">spring:</span></span><br><span class="line">  <span class="attr">threads:</span></span><br><span class="line">    <span class="attr">virtual:</span></span><br><span class="line">      <span class="attr">enabled:</span> <span class="literal">true</span>   <span class="comment"># Tomcat / Jetty 自动切换到虚拟线程，业务代码零改动</span></span><br></pre></td></tr></table></figure>
+
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 版本要求：Spring Boot 3.2+（RestClient）</span></span><br><span class="line"><span class="type">RestClient</span> <span class="variable">client</span> <span class="operator">=</span> RestClient.create();</span><br><span class="line"><span class="type">String</span> <span class="variable">body</span> <span class="operator">=</span> client.get()</span><br><span class="line">    .uri(<span class="string">&quot;https://api.example.com/orders/&#123;id&#125;&quot;</span>, <span class="number">42</span>)</span><br><span class="line">    .retrieve()</span><br><span class="line">    .body(String.class);</span><br><span class="line"></span><br><span class="line"><span class="comment">// 版本要求：Spring Boot 3.0+（ProblemDetail，RFC 7807）</span></span><br><span class="line"><span class="meta">@GetMapping(&quot;/orders/&#123;id&#125;&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">ProblemDetail</span> <span class="title function_">getOrder</span><span class="params">(<span class="meta">@PathVariable</span> Long id)</span> &#123;</span><br><span class="line">    <span class="keyword">if</span> (notFound(id)) &#123;</span><br><span class="line">        <span class="type">ProblemDetail</span> <span class="variable">pd</span> <span class="operator">=</span> ProblemDetail.forStatusAndDetail(</span><br><span class="line">            HttpStatus.NOT_FOUND, <span class="string">&quot;订单不存在&quot;</span>);</span><br><span class="line">        pd.setTitle(<span class="string">&quot;资源未找到&quot;</span>);</span><br><span class="line">        <span class="keyword">return</span> pd;</span><br><span class="line">    &#125;</span><br><span class="line">    <span class="comment">// ... 正常返回</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>务必记住版本差异：<strong>虚拟线程需要 JDK 21</strong>，而 Boot 3 本身只需要 JDK 17。很多团队停在 JDK 17 却困惑”为什么开了 <code>virtual.enabled</code> 没生效”，原因就在这里。</p>
+<h2 id="五、一条可落地的平滑迁移路径"><a href="#五、一条可落地的平滑迁移路径" class="headerlink" title="五、一条可落地的平滑迁移路径"></a>五、一条可落地的平滑迁移路径</h2><p>把上面的内容串成五个阶段，每阶段可独立验证、随时回滚：</p>
+<ol>
+<li><strong>阶段 0 · 摸底</strong>：用 <code>mvn dependency:tree</code> 梳理全部依赖，标记出仍依赖 <code>javax.*</code> 的第三方库；确认目标 Boot 版本及其配套 Cloud &#x2F; AI 版本。</li>
+<li><strong>阶段 1 · JDK 先行</strong>：在 Boot 2.7 上升级到 JDK 17，清理所有 deprecated 告警，跑通全量测试。</li>
+<li><strong>阶段 2 · 机械迁移</strong>：全局精确替换 Jakarta 包名、配置属性前缀；重写 Security 配置；迁移 <code>AutoConfiguration.imports</code>。</li>
+<li><strong>阶段 3 · 版本对齐</strong>：按 BOM 统一托管 Boot &#x2F; Cloud &#x2F; AI，逐个升级卡在旧 Jakarta 版本的第三方库（如 MyBatis-Plus、ShardingSphere）。</li>
+<li><strong>阶段 4 · 验证加固</strong>：重点检查”静默失效”——用集成测试（Spring Context 真实 Bean，而非 Mock）确认各 Starter 自动配置生效；核对启动日志无 deprecated 与自动配置告警；最后做启动冒烟与关键接口回归。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li>**误区一：”所有 javax 都要改成 jakarta”**。错。<code>javax.crypto</code>、<code>javax.net</code>、<code>javax.sql</code> 属于 Java SE，从未改名，替换会导致编译失败。</li>
+<li>**误区二：”spring.factories 被废弃了，全删掉”**。错。只有其中的自动配置注册项迁移到了 <code>.imports</code>，Listener、EnvironmentPostProcessor 等扩展点仍用 <code>spring.factories</code>。</li>
+<li>**误区三：”编译通过 &#x3D; 升级成功”**。错。自动配置静默失效只有运行期才暴露，必须用真实 Spring Context 的集成测试兜底。</li>
+<li>**误区四：”Boot 3 必须 JDK 21”**。错。基线是 JDK 17，仅虚拟线程等特性需要 21+。</li>
+<li>**误区五：”停在 3.5.x 挺新，不用动”**。截至 2026-11，3.5 的开源支持已于 2026-06-30 结束，最后一个补丁是 3.5.16；继续停留意味着不再获得安全修复。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><strong>先定位坐标</strong>：截至 2026-11，3.x 全线已 EOL，最后一个 3.x 版本 3.5 的开源支持止于 2026-06-30，仍在开源支持的是 4.0 &#x2F; 4.1 &#x2F; 4.2。</li>
+<li><strong>五道破坏性变更</strong>要系统处理：JDK 17 基线、<code>javax</code>→<code>jakarta</code>（仅 EE 规范包）、Security 6 的 <code>SecurityFilterChain</code>、<code>spring.factories</code>→<code>AutoConfiguration.imports</code>、配置属性前缀重命名。</li>
+<li><strong>版本对齐是隐形成本</strong>：Boot↔Framework 绑定，Boot 3.5↔Cloud 2025.0.x（Northfields）↔AI 1.1.x，用 BOM 统一托管、同线取最新补丁。</li>
+<li><strong>警惕静默失效</strong>：自动配置迁移和 Jakarta 二进制不兼容不会在编译期报错，靠真实 Spring Context 的集成测试才能兜住。</li>
+<li><strong>升级要回本</strong>：按版本门槛用起 <code>ProblemDetail</code>、<code>RestClient</code>、虚拟线程（JDK 21+）、结构化日志，并按五阶段路径平滑迁移、逐段可回滚。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/SpringBoot/" rel="tag"># SpringBoot</a>
+              <a href="/tags/%E7%89%88%E6%9C%AC%E5%8D%87%E7%BA%A7/" rel="tag"># 版本升级</a>
+              <a href="/tags/Jakarta/" rel="tag"># Jakarta</a>
+              <a href="/tags/SpringCloud/" rel="tag"># SpringCloud</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-Agent%E9%95%BF%E4%BB%BB%E5%8A%A1%E7%A7%9F%E7%BA%A6/" rel="prev" title="Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计">
+                  <i class="fa fa-angle-left"></i> Agent 任务跑 2–10 分钟：从幂等提交到租约续跑的完整设计
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/02/%E9%9D%A2%E8%AF%95%E9%A2%98-%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%98%9F%E5%88%97%E6%BB%A1%E6%89%8D%E6%89%A9%E5%AE%B9/" rel="next" title="core&#x3D;4、max&#x3D;16，提交 1004 个任务线程还是 4 个：线程池扩容时机实测">
+                  core=4、max=16，提交 1004 个任务线程还是 4 个：线程池扩容时机实测 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

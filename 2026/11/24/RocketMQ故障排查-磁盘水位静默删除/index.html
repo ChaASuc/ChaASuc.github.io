@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除消息发送接口全部返回成功，消费者却报位点非法；回头一查，还没到保留期的消息不翼而飞。原因在 Broker：磁盘水位线之上，它按文件强制删除旧 CommitLog，生产者侧完全无感。apache&#x2F;rocketmq:5.3.0 上的一组 96 MB 内存盘实验，把”75% 删过期、85% 强制删、90% 短暂拒写">
+<meta property="og:type" content="article">
+<meta property="og:title" content="发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/RocketMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%A3%81%E7%9B%98%E6%B0%B4%E4%BD%8D%E9%9D%99%E9%BB%98%E5%88%A0%E9%99%A4/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除消息发送接口全部返回成功，消费者却报位点非法；回头一查，还没到保留期的消息不翼而飞。原因在 Broker：磁盘水位线之上，它按文件强制删除旧 CommitLog，生产者侧完全无感。apache&#x2F;rocketmq:5.3.0 上的一组 96 MB 内存盘实验，把”75% 删过期、85% 强制删、90% 短暂拒写">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="RocketMQ">
+<meta property="article:tag" content="磁盘水位线">
+<meta property="article:tag" content="CommitLog">
+<meta property="article:tag" content="强制删除">
+<meta property="article:tag" content="CODE 14">
+<meta property="article:tag" content="消息丢失">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/RocketMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%A3%81%E7%9B%98%E6%B0%B4%E4%BD%8D%E9%9D%99%E9%BB%98%E5%88%A0%E9%99%A4/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/RocketMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%A3%81%E7%9B%98%E6%B0%B4%E4%BD%8D%E9%9D%99%E9%BB%98%E5%88%A0%E9%99%A4/","path":"2026/11/24/RocketMQ故障排查-磁盘水位静默删除/","title":"发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%8F%91%E9%80%81%E5%85%A8%E9%83%A8%E6%88%90%E5%8A%9F%EF%BC%8C8126-%E6%9D%A1%E5%8D%B4%E8%A2%AB%E9%9D%99%E9%BB%98%E5%88%A0%E5%88%B0%E5%8F%AA%E5%89%A9-400%EF%BC%9ARocketMQ-%E7%A3%81%E7%9B%98%E6%B0%B4%E4%BD%8D%E7%BA%BF%E4%B8%8E%E5%BC%BA%E5%88%B6%E5%88%A0%E9%99%A4"><span class="nav-number">1.</span> <span class="nav-text">发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E5%8F%91%E9%80%81%E5%85%A8%E9%83%A8%E6%88%90%E5%8A%9F%EF%BC%8C%E6%B6%88%E6%81%AF%E5%8D%B4%E2%80%9D%E6%89%BE%E4%B8%8D%E5%88%B0%E4%BA%86%E2%80%9D"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：发送全部成功，消息却”找不到了”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E7%A1%AE%E8%AE%A4%E6%B6%88%E6%81%AF%E6%98%AF%E4%B8%8D%E6%98%AF%E5%B7%B2%E7%BB%8F%E8%A2%AB%E5%88%A0%E4%BA%86"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：先确认消息是不是已经被删了</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9A%E4%B8%89%E6%9D%A1%E6%B0%B4%E4%BD%8D%E7%BA%BF%E6%98%AF%E6%80%8E%E4%B9%88%E4%B8%80%E6%AD%A5%E6%AD%A5%E5%88%A0%E6%8E%89%E6%B6%88%E6%81%AF%E7%9A%84"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：三条水位线是怎么一步步删掉消息的</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E5%AE%9E%E9%AA%8C%E5%B8%83%E7%BD%AE"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 实验布置</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E8%A7%A6%E5%8F%91%E6%97%B6%E5%BA%8F"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 触发时序</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E6%B0%B4%E4%BD%8D%E7%BA%BF%E5%86%B3%E7%AD%96%E6%A0%91"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 水位线决策树</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-4-%E5%AE%9E%E6%B5%8B%E6%97%B6%E9%97%B4%E7%BA%BF"><span class="nav-number">1.3.4.</span> <span class="nav-text">3.4 实测时间线</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-5-%E6%8B%92%E5%86%99%E7%9A%84%E9%94%99%E8%AF%AF%E5%8E%9F%E6%96%87%E8%97%8F%E5%9C%A8-getCause-%E9%87%8C"><span class="nav-number">1.3.5.</span> <span class="nav-text">3.5 拒写的错误原文藏在 getCause() 里</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9A%E5%88%AB%E7%AD%89%E6%B0%B4%E4%BD%8D%E7%BA%BF%EF%BC%8C%E6%8C%89%E5%AE%B9%E9%87%8F%E5%92%8C%E5%91%8A%E8%AD%A6%E5%85%9C%E5%BA%95"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：别等水位线，按容量和告警兜底</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E5%88%A0%E6%96%87%E4%BB%B6%E5%89%8D-0-91-%E2%86%92-%E5%88%A0%E5%90%8E-0-57"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：删文件前 0.91 → 删后 0.57</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/RocketMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%A3%81%E7%9B%98%E6%B0%B4%E4%BD%8D%E9%9D%99%E9%BB%98%E5%88%A0%E9%99%A4/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="发送全部成功，8126-条却被静默删到只剩-400：RocketMQ-磁盘水位线与强制删除"><a href="#发送全部成功，8126-条却被静默删到只剩-400：RocketMQ-磁盘水位线与强制删除" class="headerlink" title="发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除"></a>发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除</h1><p>消息发送接口全部返回成功，消费者却报位点非法；回头一查，还没到保留期的消息不翼而飞。原因在 Broker：磁盘水位线之上，它<strong>按文件强制删除</strong>旧 CommitLog，生产者侧完全无感。<code>apache/rocketmq:5.3.0</code> 上的一组 96 MB 内存盘实验，把”75% 删过期、85% 强制删、90% 短暂拒写”三级水位跑了出来；止损和防复发各有对应动作。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：发送全部成功，消息却”找不到了”"><a href="#一、现象：发送全部成功，消息却”找不到了”" class="headerlink" title="一、现象：发送全部成功，消息却”找不到了”"></a>一、现象：发送全部成功，消息却”找不到了”</h2><p>典型现场有三种：消息明明没被消费、也没过保留时间，却再也查不到；消费者的位点落在已被删除的区间；或者发送突然报 <code>CODE: 14 … the broker&#39;s disk is full</code>，过十几秒又自己恢复。共同背景是<strong>消费者停了一阵 &#x2F; 积压很大，磁盘使用率冲到了 Broker 的水位线</strong>。</p>
+<p>RocketMQ 的清理逻辑里有三条水位线【实测，<code>getBrokerConfig</code> 核对；联网核查，截至 2026-11 与官方文档及 4.9.x 资料一致】：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>默认值</th>
+<th>越过之后发生什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>diskMaxUsedSpaceRatio</code></td>
+<td><code>75</code>（整数百分比）</td>
+<td>开始删除<strong>已过期</strong>文件（按 <code>fileReservedTime</code>）</td>
+</tr>
+<tr>
+<td><code>diskSpaceCleanForciblyRatio</code></td>
+<td><code>0.85</code>（85%，double）</td>
+<td><code>cleanImmediately = true</code>，配合 <code>cleanFileForciblyEnable</code> <strong>强制删除最旧文件，不管有没有过期、有没有被消费</strong></td>
+</tr>
+<tr>
+<td><code>diskSpaceWarningLevelRatio</code></td>
+<td><code>0.90</code>（90%，double）</td>
+<td>标记磁盘满，<strong>拒绝写入</strong></td>
+</tr>
+</tbody></table>
+<p>这里有个容易踩的配置坑：<strong>三个参数的形式不统一</strong>——<code>diskMaxUsedSpaceRatio</code> 是整数百分比，后两个是 0~1 的小数，且后两个通过 JVM 系统属性设置（如 <code>-Drocketmq.broker.diskSpaceCleanForciblyRatio=0.85</code>）。第四节那个”改了参数却没生效”的困惑就出在这。</p>
+<p>强制删除的开关是 <code>cleanFileForciblyEnable</code>，默认 <code>true</code>。源码逻辑是 <code>cleanAtOnce = isCleanFileForciblyEnable() &amp;&amp; cleanImmediately</code>：当磁盘占比超过 85% 时 <code>cleanImmediately</code> 被置为 true，于是”磁盘满且没有过期文件”时照样删文件，优先保服务可用；设为 <code>false</code> 则标记服务不可用、不删文件。删除以<strong>整个 CommitLog 文件</strong>为单位，不是逐条打标记——所以位点落在已删文件区间内的消息，就是真丢了。</p>
+<h2 id="二、止损：先确认消息是不是已经被删了"><a href="#二、止损：先确认消息是不是已经被删了" class="headerlink" title="二、止损：先确认消息是不是已经被删了"></a>二、止损：先确认消息是不是已经被删了</h2><p>第一步永远是保留现场，别急着重启 Broker：</p>
+<ol>
+<li><code>mqadmin brokerStatus -b &lt;broker&gt;</code> 看 <code>commitLogDiskRatio</code>、<code>consumeQueueDiskRatio</code>；</li>
+<li><code>topicStatus</code> 看各队列的 Min &#x2F; Max 位点，与消费者 <code>Consumer Offset</code> 对比——<strong>消费位点小于 Min Offset，就说明那一段已经被删除</strong>；</li>
+<li>确认水位：磁盘超过 75% 就要处理，不要等 90% 拒写。</li>
+</ol>
+<p>三个止血方向：让消费者追上积压、扩容磁盘、清理不再使用的主题。缩短 <code>fileReservedTime</code> 也是一招，但要注意<strong>官方最佳实践列出的默认值是 72 小时，而素材环境配置为 48 小时</strong>，不同版本可能不同【待核实：素材作者未测默认值，以自己环境的 <code>getBrokerConfig</code> 为准】。如果消息已经被强制删除，Broker 本地找不回来，只能从上游重放——这也是为什么”关键数据在上游保留可重放来源”不是可选项。</p>
+<h2 id="三、排查：三条水位线是怎么一步步删掉消息的"><a href="#三、排查：三条水位线是怎么一步步删掉消息的" class="headerlink" title="三、排查：三条水位线是怎么一步步删掉消息的"></a>三、排查：三条水位线是怎么一步步删掉消息的</h2><h3 id="3-1-实验布置"><a href="#3-1-实验布置" class="headerlink" title="3.1 实验布置"></a>3.1 实验布置</h3><p>为了把磁盘写满，另起一个把存储放在 <strong>96 MB 内存盘（tmpfs）</strong>上的临时 Broker <code>broker-d</code>：<code>commitlog</code> 单文件 <strong>16 MB</strong>，<code>fileReservedTime</code> 保持 48 小时，往一个主题连续发 <strong>4 KB 随机内容</strong>消息（每条间隔 5 ms 限速），<strong>没有任何消费者</strong>【实测】。</p>
+<h3 id="3-2-触发时序"><a href="#3-2-触发时序" class="headerlink" title="3.2 触发时序"></a>3.2 触发时序</h3><pre><code class="highlight mermaid">sequenceDiagram
+    participant P as 生产者
+    participant B as Broker 定时检查
+    participant S as CommitLog 文件
+    participant C as 消费者
+    Note over B: 每 10 秒检查一次磁盘占比
+    P-&gt;&gt;B: 持续发送 4KB 消息（无消费者）
+    B-&gt;&gt;B: 占比 &gt; 0.75：删已过期文件
+    B-&gt;&gt;B: 占比 &gt; 0.85：cleanImmediately=true
+    B-&gt;&gt;S: 强制删除最旧 commitlog（不管是否已消费）
+    Note over C: 位点落在已删区间 → 消息静默丢失
+    B-&gt;&gt;B: 占比 &gt; 0.90：mark disk full
+    P-&gt;&gt;B: 发送消息
+    B--&gt;&gt;P: CODE: 14（短暂拒写）
+    B-&gt;&gt;S: 删掉最旧两个文件（共 32 MB）
+    B-&gt;&gt;B: 占比降到 0.57，10 秒后 mark disk ok
+    P-&gt;&gt;B: 再次发送
+    B--&gt;&gt;P: 发送成功（自动恢复）</code></pre>
+
+<h3 id="3-3-水位线决策树"><a href="#3-3-水位线决策树" class="headerlink" title="3.3 水位线决策树"></a>3.3 水位线决策树</h3><pre><code class="highlight mermaid">flowchart TD
+    A[磁盘使用率] --&gt; B&#123;超过 75%?&#125;
+    B --&gt;|是| C[删除已过期文件&lt;br/&gt;按 fileReservedTime]
+    B --&gt;|否| Z[正常写入]
+    C --&gt; D&#123;超过 85%?&#125;
+    D --&gt;|是| E[强制删除最旧 commitlog&lt;br/&gt;不管是否过期或被消费]
+    D --&gt;|否| Z
+    E --&gt; F&#123;超过 90%?&#125;
+    F --&gt;|是| G[mark disk full&lt;br/&gt;拒写 CODE: 14]
+    F --&gt;|否| Z
+    G --&gt; H[删文件后占比下降&lt;br/&gt;约 10 秒自动恢复]
+    H --&gt; Z
+    classDef danger fill:#fee,stroke:#c33,color:#900
+    classDef warn fill:#fff4e0,stroke:#e80,color:#850
+    classDef ok fill:#e8f7e8,stroke:#3a3,color:#060
+    class E,G danger
+    class C warn
+    class Z,H ok</code></pre>
+
+<h3 id="3-4-实测时间线"><a href="#3-4-实测时间线" class="headerlink" title="3.4 实测时间线"></a>3.4 实测时间线</h3><table>
+<thead>
+<tr>
+<th>时间点</th>
+<th>现象【实测】</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>基线</td>
+<td><code>df</code> 已用 37 MB &#x2F; 96 MB（39%，预分配的文件）</td>
+</tr>
+<tr>
+<td>发送 60 秒、成功 <strong>8,126 条</strong>（<code>putMessageSizeTotal = 35,273,856</code> 字节，约 34 MB）</td>
+<td>第 8,127 条发送失败：<code>MQClientException: Send [1] times, still failed …</code></td>
+</tr>
+<tr>
+<td>Broker 日志 14:18:31</td>
+<td><code>commitLog disk maybe full soon, so reclaim space, 0.83</code></td>
+</tr>
+<tr>
+<td>14:18:41</td>
+<td><code>ERROR physic disk maybe full soon 0.91, so mark disk full</code> —— 占比 <strong>0.91</strong>，超过 90%，开始拒写</td>
+</tr>
+<tr>
+<td>同一秒</td>
+<td><code>delete file[REF:0] …00000000000000000000 OK</code>、<code>…00000000000016777216 OK</code> —— 删掉最旧两个 commitlog（共 32 MB）</td>
+</tr>
+<tr>
+<td>14:18:51</td>
+<td><code>physic disk space OK 0.57, so mark disk ok</code> —— 删文件后降到 0.57，10 秒后恢复写入</td>
+</tr>
+<tr>
+<td><code>topicStatus</code></td>
+<td>先 <code>Min Offset = 3865</code>、<code>Max Offset = 8126</code>；随后日志 <code>Compute logical min offset: 7729</code></td>
+</tr>
+</tbody></table>
+<p>结论很刺眼：<strong>8,126 条里最旧的约 7,729 条（95%）在没有任何消费者的情况下被删除，只剩约 400 条</strong>。发送端全程看到的是”成功”，直到第 8,127 条才失败。</p>
+<h3 id="3-5-拒写的错误原文藏在-getCause-里"><a href="#3-5-拒写的错误原文藏在-getCause-里" class="headerlink" title="3.5 拒写的错误原文藏在 getCause() 里"></a>3.5 拒写的错误原文藏在 <code>getCause()</code> 里</h3><p>第一次实验只记录了外层异常，为了拿到完整信息，在占比 0.57 时把 <code>diskSpaceWarningLevelRatio</code> 调到 50，再发一条【实测】：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">MQClientException: Send [3] times, still failed, cost [173]ms, Topic: diskf_49853, BrokersSent: [broker-d, broker-d, broker-d]</span><br><span class="line">原因=MQBrokerException: CODE: 14  DESC: service not available now. It may be caused by one of the following reasons: the broker&#x27;s disk is full [CL: 0.57 CQ: 0.57 INDEX: 0.57], messages are put to the slave, message store has been shut down, etc.</span><br></pre></td></tr></table></figure>
+
+<p>外层只说”发了 3 次还是失败”，**真正的原因在 <code>getCause()</code> 里的 <code>CODE: 14</code>**。括号里的 <code>CL / CQ / INDEX</code> 是 CommitLog、ConsumeQueue、Index 三类文件所在盘的占比。把参数调回 90 后，约 12 秒内发送恢复成功。</p>
+<h2 id="四、解决：别等水位线，按容量和告警兜底"><a href="#四、解决：别等水位线，按容量和告警兜底" class="headerlink" title="四、解决：别等水位线，按容量和告警兜底"></a>四、解决：别等水位线，按容量和告警兜底</h2><ul>
+<li><strong>容量规划</strong>：磁盘按”峰值积压 × 保留时间”算，留足余量，而不是按日常消息量。</li>
+<li><strong>提前告警</strong>：对 <code>commitLogDiskRatio</code> 设告警（超过 70% 即告警【经验值】），对消费者 <code>Diff</code>（积压）也设告警，<strong>两个告警都要有</strong>，别只盯磁盘。</li>
+<li><strong>保留时间匹配业务</strong>：<code>fileReservedTime</code> 与业务可接受的最长消费中断对齐；调大之前先算磁盘够不够，否则更快触发强制清理。</li>
+<li><strong>可重放来源</strong>：关键数据在上游（数据库、对象存储、数仓）留一份可重放的来源，消息系统不是归档系统。</li>
+<li><strong>发送端日志</strong>：失败时记录 <code>getCause()</code>，否则排查时只看到”发送失败”，不知道是磁盘满。</li>
+</ul>
+<h2 id="五、前后对比：删文件前-0-91-→-删后-0-57"><a href="#五、前后对比：删文件前-0-91-→-删后-0-57" class="headerlink" title="五、前后对比：删文件前 0.91 → 删后 0.57"></a>五、前后对比：删文件前 0.91 → 删后 0.57</h2><p>本节没有”修复前后”的业务数字——实验证明的是<strong>机制</strong>（强制删除、静默丢失、短暂拒写、自动恢复），不是某个修复方案的效果。真实的前后对比发生在 Broker 自己身上：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>磁盘占比</th>
+<th>状态</th>
+<th>发送</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>强制删除前</td>
+<td>0.91</td>
+<td><code>mark disk full</code></td>
+<td><code>CODE: 14</code> 拒写</td>
+</tr>
+<tr>
+<td>删除两个最旧文件（32 MB）后</td>
+<td>0.57</td>
+<td>10 秒后 <code>mark disk ok</code></td>
+<td>恢复成功</td>
+</tr>
+</tbody></table>
+<p>所谓”磁盘满就一直拒写”是误解：Broker 会删文件自救，拒写是<strong>短暂</strong>的；代价是那 95% 的消息已经静默消失。</p>
+<h2 id="六、防复发"><a href="#六、防复发" class="headerlink" title="六、防复发"></a>六、防复发</h2><ol>
+<li>磁盘水位（70% 告警）和消费者积压两个告警都配上；</li>
+<li>消费者长时间停机前先看磁盘水位，别让它冲到 85%；</li>
+<li>发布 &#x2F; 扩容演练时确认 <code>topicStatus</code> 的 Min Offset 没有追上消费者位点；</li>
+<li>发送失败日志必须包含 <code>getCause()</code>；</li>
+<li>重要消息在上游保留可重放来源。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>误区 1：发送成功 &#x3D; 消息安全落盘。</strong> 水位线之上 Broker 会按文件强制删除已入盘的消息，生产者的”成功”只代表写进了当时的 CommitLog，不代表之后还在。</li>
+<li><strong>误区 2：调了水位线参数却没生效，一定是参数不支持。</strong> 素材里把 <code>diskMaxUsedSpaceRatio</code> 或 <code>diskSpaceWarningLevelRatio</code> 调到 1 时发送仍成功、<code>getBrokerConfig</code> 也显示新值；但在临时 Broker 上把 <code>diskSpaceWarningLevelRatio</code> 调到 50（占比 57%）却立刻拒写。素材作者推测是”阈值有下限，审查时有人提到源码里拒写水位被限制在 [0.35, 0.90]”——<strong>这是推测，我没有读源码确认【待核实】</strong>。另一个更可能的解释是参数形式不统一（整数百分比 vs 0~1 小数）：若”1”被当成 1.0 即 100%，自然不会触发拒写。两者都未验证，真正原因待核实。</li>
+<li><strong>误区 3：不限速写满也只是先拒写。</strong> 素材里不限速时（约 2 MB&#x2F;s）写同一个 96 MB 内存盘，Broker <strong>进程直接崩溃</strong>（容器退出），没来得及拒写——写入快过每 10 秒一次的磁盘检查。这是 tmpfs 被 mmap 写满的表现，<strong>真实磁盘上的行为没有测</strong>，不要据此推断生产环境。</li>
+<li><strong>误区 4：<code>deleteExpiredCommitLog</code> 一定能降水位。</strong> 素材作者在临时 Broker 上试过 <code>fileReservedTime=0</code> 加 <code>deleteExpiredCommitLog</code>，15 秒后占比没有下降，原因未查；且那次实验用的是全 0 消息体，结果无参考价值、已作废。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>RocketMQ 有三条磁盘水位线：75% 删过期文件、<strong>85% 强制删最旧文件（不管是否被消费）</strong>、90% 短暂拒写（<code>CODE: 14</code>）。</li>
+<li>强制删除以 CommitLog <strong>文件</strong>为单位，<code>cleanFileForciblyEnable</code> 默认 <code>true</code>；消息被删后位点落在已删区间，生产端无感，只能从上游重放。</li>
+<li>实测中 8,126 条消息有约 7,729 条（95%）在 60 秒内被静默删除，只剩约 400 条；实验条件是 96 MB tmpfs、16 MB commitlog 文件、4 KB 消息、5 ms 限速、无消费者，不可外推为生产 SLA。</li>
+<li>拒写是短暂的：删文件后占比从 0.91 降到 0.57，约 10 秒自动恢复；<code>CODE: 14</code> 藏在 <code>MQClientException.getCause()</code> 里。</li>
+<li>防复发靠两点：磁盘水位 + 消费者积压双告警，以及关键数据在上游可重放。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/RocketMQ/" rel="tag"># RocketMQ</a>
+              <a href="/tags/%E7%A3%81%E7%9B%98%E6%B0%B4%E4%BD%8D%E7%BA%BF/" rel="tag"># 磁盘水位线</a>
+              <a href="/tags/CommitLog/" rel="tag"># CommitLog</a>
+              <a href="/tags/%E5%BC%BA%E5%88%B6%E5%88%A0%E9%99%A4/" rel="tag"># 强制删除</a>
+              <a href="/tags/CODE-14/" rel="tag"># CODE 14</a>
+              <a href="/tags/%E6%B6%88%E6%81%AF%E4%B8%A2%E5%A4%B1/" rel="tag"># 消息丢失</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%BF%9E%E6%8E%A5%E6%B1%A0%E5%A4%A7%E5%B0%8F/" rel="prev" title="2 核数据库连接池设 4 吞吐最高（1420&#x2F;s），设 128 只剩 780&#x2F;s">
+                  <i class="fa fa-angle-left"></i> 2 核数据库连接池设 4 吞吐最高（1420/s），设 128 只剩 780/s
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Redis%E7%A8%B3%E5%AE%9A%E6%80%A7-%E8%84%91%E8%A3%82%E4%B8%8Emin-replicas/" rel="next" title="脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条">
+                  脑裂丢 8900 条已确认写入：min-replicas-to-write 把损失降到 1000 条 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

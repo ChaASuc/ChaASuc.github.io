@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）面试官一句”说说 MVCC 怎么解决幻读”，你能答到第几层？本文把 20 个高频考点做成速记卡，按事务、索引、锁三大板块排列，每个点后附一句”常追问 → 怎么答”，帮你从”背结论”答到”讲原理”。最后附一节 Spring 事务传播行为（属于 Spring Framework 概念，非 MySQL 本身）。  最高频辨析，先给结论：Inn">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）">
+<meta property="og:url" content="https://chaasuc.github.io/2021/08/10/%E9%9D%A2%E8%AF%95%E9%A2%98-MySQL/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）面试官一句”说说 MVCC 怎么解决幻读”，你能答到第几层？本文把 20 个高频考点做成速记卡，按事务、索引、锁三大板块排列，每个点后附一句”常追问 → 怎么答”，帮你从”背结论”答到”讲原理”。最后附一节 Spring 事务传播行为（属于 Spring Framework 概念，非 MySQL 本身）。  最高频辨析，先给结论：Inn">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2021-08-10T14:45:54.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="面试">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2021/08/10/%E9%9D%A2%E8%AF%95%E9%A2%98-MySQL/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2021/08/10/%E9%9D%A2%E8%AF%95%E9%A2%98-MySQL/","path":"2021/08/10/面试题-MySQL/","title":"从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从 ACID 到间隙锁：MySQL 面试 20 问（附追问链） | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E-ACID-%E5%88%B0%E9%97%B4%E9%9A%99%E9%94%81%EF%BC%9AMySQL-%E9%9D%A2%E8%AF%95-20-%E9%97%AE%EF%BC%88%E9%99%84%E8%BF%BD%E9%97%AE%E9%93%BE%EF%BC%89"><span class="nav-number">1.</span> <span class="nav-text">从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E4%BA%8B%E5%8A%A1"><span class="nav-number">1.1.</span> <span class="nav-text">一、事务</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#1-MySQL-%E4%BA%8B%E5%8A%A1-ACID-%E7%89%B9%E5%BE%81"><span class="nav-number">1.1.1.</span> <span class="nav-text">1. MySQL 事务 ACID 特征</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-%E5%B9%B6%E5%8F%91%E4%BA%8B%E5%8A%A1%E5%B8%A6%E6%9D%A5%E7%9A%84%E9%97%AE%E9%A2%98"><span class="nav-number">1.1.2.</span> <span class="nav-text">2. 并发事务带来的问题</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-SQL-%E7%9A%84%E9%9A%94%E7%A6%BB%E7%BA%A7%E5%88%AB"><span class="nav-number">1.1.3.</span> <span class="nav-text">3. SQL 的隔离级别</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E7%B4%A2%E5%BC%95"><span class="nav-number">1.2.</span> <span class="nav-text">二、索引</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-%E4%BB%80%E4%B9%88%E6%98%AF%E7%B4%A2%E5%BC%95"><span class="nav-number">1.2.1.</span> <span class="nav-text">4. 什么是索引</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#5-%E7%B4%A2%E5%BC%95%E7%9A%84%E5%88%86%E7%B1%BB"><span class="nav-number">1.2.2.</span> <span class="nav-text">5. 索引的分类</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6-%E4%BB%80%E4%B9%88%E6%98%AF-B-%E6%A0%91%E7%B4%A2%E5%BC%95"><span class="nav-number">1.2.3.</span> <span class="nav-text">6. 什么是 B+树索引</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#7-%E4%BB%80%E4%B9%88%E6%98%AF%E5%9B%9E%E8%A1%A8"><span class="nav-number">1.2.4.</span> <span class="nav-text">7. 什么是回表</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#8-%E8%81%9A%E7%B0%87%E7%B4%A2%E5%BC%95%E5%92%8C%E9%9D%9E%E8%81%9A%E7%B0%87%E7%B4%A2%E5%BC%95%E7%9A%84%E5%8C%BA%E5%88%AB"><span class="nav-number">1.2.5.</span> <span class="nav-text">8. 聚簇索引和非聚簇索引的区别</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#9-%E5%89%8D%E7%BC%80%E7%B4%A2%E5%BC%95"><span class="nav-number">1.2.6.</span> <span class="nav-text">9. 前缀索引</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#10-%E8%81%94%E5%90%88%E7%B4%A2%E5%BC%95"><span class="nav-number">1.2.7.</span> <span class="nav-text">10. 联合索引</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#11-%E7%B4%A2%E5%BC%95%E4%B8%8B%E6%8E%A8%EF%BC%88ICP%EF%BC%89"><span class="nav-number">1.2.8.</span> <span class="nav-text">11. 索引下推（ICP）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#12-%E7%B4%A2%E5%BC%95%E5%8C%BA%E5%88%86%E5%BA%A6"><span class="nav-number">1.2.9.</span> <span class="nav-text">12. 索引区分度</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#13-%E4%BB%80%E4%B9%88%E6%97%B6%E5%80%99%E9%9C%80%E8%A6%81-%E4%B8%8D%E9%9C%80%E8%A6%81%E5%88%9B%E5%BB%BA%E7%B4%A2%E5%BC%95"><span class="nav-number">1.2.10.</span> <span class="nav-text">13. 什么时候需要 &#x2F; 不需要创建索引</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#14-%E4%BC%98%E5%8C%96%E7%B4%A2%E5%BC%95%E7%9A%84%E6%96%B9%E6%B3%95"><span class="nav-number">1.2.11.</span> <span class="nav-text">14. 优化索引的方法</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E9%94%81"><span class="nav-number">1.3.</span> <span class="nav-text">三、锁</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#15-MySQL-%E9%94%81"><span class="nav-number">1.3.1.</span> <span class="nav-text">15. MySQL 锁</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81Spring-%E4%BA%8B%E5%8A%A1%E4%BC%A0%E6%92%AD%E8%A1%8C%E4%B8%BA%EF%BC%88%E6%89%A9%E5%B1%95%EF%BC%89"><span class="nav-number">1.4.</span> <span class="nav-text">四、Spring 事务传播行为（扩展）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2021/08/10/%E9%9D%A2%E8%AF%95%E9%A2%98-MySQL/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从 ACID 到间隙锁：MySQL 面试 20 问（附追问链） | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2021-08-10 22:45:54" itemprop="dateCreated datePublished" datetime="2021-08-10T22:45:54+08:00">2021-08-10</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E9%9D%A2%E8%AF%95/" itemprop="url" rel="index"><span itemprop="name">面试</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从-ACID-到间隙锁：MySQL-面试-20-问（附追问链）"><a href="#从-ACID-到间隙锁：MySQL-面试-20-问（附追问链）" class="headerlink" title="从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）"></a>从 ACID 到间隙锁：MySQL 面试 20 问（附追问链）</h1><p>面试官一句”说说 MVCC 怎么解决幻读”，你能答到第几层？本文把 20 个高频考点做成速记卡，按事务、索引、锁三大板块排列，每个点后附一句”常追问 → 怎么答”，帮你从”背结论”答到”讲原理”。最后附一节 Spring 事务传播行为（属于 Spring Framework 概念，非 MySQL 本身）。</p>
+<blockquote>
+<p><strong>最高频辨析，先给结论</strong>：<strong>InnoDB 在 RR 级别下，快照读靠 MVCC、当前读靠 next-key lock，已基本解决幻读</strong>——标准 SQL 定义下 RR 允许幻读，这是面试最容易被追问的点。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="一、事务"><a href="#一、事务" class="headerlink" title="一、事务"></a>一、事务</h2><h3 id="1-MySQL-事务-ACID-特征"><a href="#1-MySQL-事务-ACID-特征" class="headerlink" title="1. MySQL 事务 ACID 特征"></a>1. MySQL 事务 ACID 特征</h3><ul>
+<li>原子性（Atomicity）：事务是最小执行单位，要么全部成功，要么全部失败。</li>
+<li>一致性（Consistency）：执行事务前后，数据保持一致。</li>
+<li>隔离性（Isolation）：一个用户的事务不被其他事务所干扰——干扰程度由隔离级别决定。</li>
+<li>持久性（Durability）：事务一旦提交，对数据的改变是永久的。</li>
+</ul>
+<blockquote>
+<p><strong>常追问</strong>：一致性是谁保证的？→ <strong>答法</strong>：原子性、隔离性、持久性共同保障一致性；一致性是”目的”，其余三性是”手段”。</p>
+</blockquote>
+<h3 id="2-并发事务带来的问题"><a href="#2-并发事务带来的问题" class="headerlink" title="2. 并发事务带来的问题"></a>2. 并发事务带来的问题</h3><ul>
+<li>脏读：事务 A 读取到事务 B 未提交的数据。</li>
+<li>丢失更新：事务 A 修改数据后，事务 B 也修改该数据，导致 A 的修改结果丢失。</li>
+<li>不可重复读：事务 A 因事务 B 的修改，前后两次读取的数据不一致。</li>
+<li>幻读：事务 A 因事务 B 的插入，前后查询发现多了原先不存在的数据。<ul>
+<li>MySQL 针对幻读的处理：<ul>
+<li>快照读（<code>SELECT</code>）：通过 MVCC 解决，<strong>读取的是本事务首次快照读时生成的 ReadView 所看到的数据版本</strong>（RC 级别每条 <code>SELECT</code> 新建 ReadView），即使发生插入也查不到新行。</li>
+<li>当前读（<code>SELECT ... FOR UPDATE</code>）：通过 next-key lock（记录锁 + 间隙锁）解决，执行时加 next-key lock，其他事务在锁范围内插入会被阻塞。</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<blockquote>
+<p><strong>常追问</strong>：MVCC 能解决所有幻读吗？→ <strong>答法</strong>：不能。MVCC 只解决快照读的幻读；当前读靠 next-key lock；混合快照读与当前读仍可能出现”phantom 行参与更新”的现象。</p>
+</blockquote>
+<h3 id="3-SQL-的隔离级别"><a href="#3-SQL-的隔离级别" class="headerlink" title="3. SQL 的隔离级别"></a>3. SQL 的隔离级别</h3><table>
+<thead>
+<tr>
+<th align="left">隔离级别</th>
+<th align="left">脏读</th>
+<th align="left">不可重复读</th>
+<th align="left">幻读（SQL 标准）</th>
+<th align="left">InnoDB 实际</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">读未提交（READ UNCOMMITTED）</td>
+<td align="left">可能</td>
+<td align="left">可能</td>
+<td align="left">可能</td>
+<td align="left">并发最高、开销最小，生产几乎不用</td>
+</tr>
+<tr>
+<td align="left">读已提交（READ COMMITTED）</td>
+<td align="left">避免</td>
+<td align="left">可能</td>
+<td align="left">可能</td>
+<td align="left">每条 <code>SELECT</code> 生成新 ReadView</td>
+</tr>
+<tr>
+<td align="left">可重复读（REPEATABLE READ）</td>
+<td align="left">避免</td>
+<td align="left">避免</td>
+<td align="left">可能</td>
+<td align="left">MVCC + next-key lock <strong>已基本解决</strong>幻读</td>
+</tr>
+<tr>
+<td align="left">串行化（SERIALIZABLE）</td>
+<td align="left">避免</td>
+<td align="left">避免</td>
+<td align="left">避免</td>
+<td align="left">事务逐个执行，并发最低</td>
+</tr>
+</tbody></table>
+<ul>
+<li>读未提交：读取未提交的数据，会导致脏读、不可重复读、幻读；它隔离性最差，但<strong>并发性能最高、开销最小</strong>，不是”最低效”。</li>
+<li>读已提交：读取已提交的数据，会导致不可重复读和幻读。</li>
+<li>可重复读：同一事务多次读取结果一致；标准定义下幻读仍可能发生，但 InnoDB 在 RR 级别通过 MVCC（快照读）+ next-key lock（当前读）已基本解决——面试时这样答更准确。</li>
+<li>串行化：事务逐个执行，能解决所有问题，但并发最低、开销最大。</li>
+</ul>
+<blockquote>
+<p>版本说明：截至 2026-11，MySQL 5.7 &#x2F; 8.0 &#x2F; 8.4 &#x2F; 9.x 默认隔离级别均为 REPEATABLE READ；8.4（LTS）与 9.x（创新版）的具体锁行为差异<strong>待核实</strong>。</p>
+</blockquote>
+<pre><code class="highlight mermaid">flowchart LR
+    RU[&quot;读未提交 RU&quot;] --&gt; P1[&quot;脏读 / 不可重复读 / 幻读&quot;]
+    RC[&quot;读已提交 RC&quot;] --&gt; P2[&quot;不可重复读 / 幻读&quot;]
+    RR[&quot;可重复读 RR&quot;] --&gt; P3[&quot;幻读：标准定义下可能&lt;br/&gt;InnoDB 已基本解决&quot;]
+    SE[&quot;串行化 SERIALIZABLE&quot;] --&gt; P4[&quot;均可避免&quot;]
+    classDef ok fill:#e6ffed,stroke:#22863a
+    class P4 ok</code></pre>
+
+<blockquote>
+<p><strong>常追问</strong>：为什么 MySQL 默认选 RR 而不是 RC？→ <strong>答法</strong>：历史原因（早期 binlog statement 格式在 RC 下有主从不一致风险）；RR 配合 MVCC 与 next-key lock 在性能与一致性间取得平衡。</p>
+</blockquote>
+<h2 id="二、索引"><a href="#二、索引" class="headerlink" title="二、索引"></a>二、索引</h2><h3 id="4-什么是索引"><a href="#4-什么是索引" class="headerlink" title="4. 什么是索引"></a>4. 什么是索引</h3><ul>
+<li>帮助存储引擎快速获取数据的一种<strong>排好序</strong>的数据结构。</li>
+</ul>
+<h3 id="5-索引的分类"><a href="#5-索引的分类" class="headerlink" title="5. 索引的分类"></a>5. 索引的分类</h3><ul>
+<li>「数据结构」分类：<strong>B+树索引、Hash 索引、Full-text 索引</strong>。</li>
+<li>「物理存储」分类：<strong>聚簇索引、非聚簇索引（辅助索引）</strong>。注意：InnoDB 中<strong>主键索引就是聚簇索引</strong>，二级索引（辅助索引）是非聚簇的。</li>
+<li>「字段特性」分类：<strong>主键索引、唯一索引、普通索引、前缀索引</strong>。</li>
+<li>「字段个数」分类：<strong>单列索引、联合索引</strong>。</li>
+</ul>
+<blockquote>
+<p><strong>常追问</strong>：一个表能有几个聚簇索引？→ <strong>答法</strong>：只能一个，因为数据本身只能按一种顺序物理组织； InnoDB 默认以主键构建聚簇索引。</p>
+</blockquote>
+<h3 id="6-什么是-B-树索引"><a href="#6-什么是-B-树索引" class="headerlink" title="6. 什么是 B+树索引"></a>6. 什么是 B+树索引</h3><ul>
+<li>B+Tree 是一种多叉树，叶子节点才存放数据，非叶子节点只存放索引且按索引排序。<strong>非叶子节点的 key 是下层节点分界值的副本，仅用于导航；真正的数据只在叶子节点</strong>。叶子节点用两个指针分别指向前后叶子，形成双向链表。</li>
+<li>为什么使用 B+树：<ul>
+<li>B+树存储千万级数据只需 3-4 层，最多 3-4 次磁盘 I&#x2F;O，查询效率高。</li>
+<li>与 B 树相比：B+树非叶子节点只存索引、叶子存数据，B 树所有节点都存数据；同样页大小下 B+树每页能放更多 key，扇出更大、树更矮；B+树叶子双向链表适合范围查询，B 树需跨层回溯。</li>
+<li>与二叉树相比：二叉树每节点最多两个子节点，数据量越大树越高、I&#x2F;O 越多；B+树千万级数据树高仅 3-4 层。</li>
+<li>与 Hash 相比：Hash 索引适合等值查询，不支持范围查找；B+树适用场景更广。</li>
+</ul>
+</li>
+</ul>
+<h3 id="7-什么是回表"><a href="#7-什么是回表" class="headerlink" title="7. 什么是回表"></a>7. 什么是回表</h3><ul>
+<li>回表一般发生在非聚簇索引中：查询的数据不在非聚簇索引里，于是根据主键值回到聚簇索引再查一次。</li>
+<li>如果查询的数据都在非聚簇索引中，则叫<strong>覆盖索引</strong>，无需回表。</li>
+</ul>
+<pre><code class="highlight mermaid">flowchart TD
+    W[&quot;查询 name, age WHERE name=&#x27;Alice&#x27;&quot;] --&gt; S[&quot;二级索引&lt;br/&gt;name + id&quot;]
+    S --&gt;|&quot;覆盖索引: age 也在索引中&quot;| OK[&quot;直接返回, 免回表&quot;]
+    S --&gt;|&quot;age 不在索引中&quot;| PK[&quot;取 id 查聚簇索引&quot;] --&gt; ROW[&quot;回表返回行数据&quot;]</code></pre>
+
+<blockquote>
+<p><strong>常追问</strong>：如何用 <code>EXPLAIN</code> 判断是否回表？→ <strong>答法</strong>：看 <code>Extra</code> 是否出现 <code>Using index</code>（覆盖索引，免回表）；出现 <code>Using index condition</code> 表示用了索引下推但仍可能回表。</p>
+</blockquote>
+<h3 id="8-聚簇索引和非聚簇索引的区别"><a href="#8-聚簇索引和非聚簇索引的区别" class="headerlink" title="8. 聚簇索引和非聚簇索引的区别"></a>8. 聚簇索引和非聚簇索引的区别</h3><ul>
+<li>区别在于<strong>叶子节点存什么</strong>：<strong>存完整行数据的是聚簇索引（InnoDB 中主键索引即聚簇索引），存主键值的是非聚簇索引（二级&#x2F;辅助索引），后者查询需回表</strong>。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th align="left">对比项</th>
+<th align="left">聚簇索引</th>
+<th align="left">非聚簇索引（二级索引）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">叶子节点存什么</td>
+<td align="left">整行数据</td>
+<td align="left">主键值</td>
+</tr>
+<tr>
+<td align="left">是否回表</td>
+<td align="left">不需要</td>
+<td align="left">需要（覆盖索引除外）</td>
+</tr>
+<tr>
+<td align="left">每张表数量</td>
+<td align="left">只能一个</td>
+<td align="left">可多个</td>
+</tr>
+<tr>
+<td align="left">InnoDB 中对应</td>
+<td align="left">主键索引</td>
+<td align="left">二级索引</td>
+</tr>
+</tbody></table>
+<h3 id="9-前缀索引"><a href="#9-前缀索引" class="headerlink" title="9. 前缀索引"></a>9. 前缀索引</h3><ul>
+<li>用字符串类型前面几个字符组成的索引，可减小索引项大小，但不支持 <code>ORDER BY</code>，也不能用作覆盖索引。</li>
+</ul>
+<h3 id="10-联合索引"><a href="#10-联合索引" class="headerlink" title="10. 联合索引"></a>10. 联合索引</h3><ul>
+<li>多个字段组合成一个索引。</li>
+<li>使用联合索引时存在<strong>最左匹配原则</strong>，按最左优先进行匹配，否则索引失效。</li>
+<li>并不是所有字段都能用于索引定位：**<code>WHERE a = 1 AND b &gt; 2</code><strong>：a 等值、b 范围，两列都能用于定位；</strong><code>WHERE a &gt; 1 AND b &gt; 2</code>**：a 是范围条件，b 通常无法用于定位（可能靠索引条件下推减少回表）。可用 <code>EXPLAIN</code> 的 <code>key_len</code> 判断用到了哪些字段。</li>
+</ul>
+<h3 id="11-索引下推（ICP）"><a href="#11-索引下推（ICP）" class="headerlink" title="11. 索引下推（ICP）"></a>11. 索引下推（ICP）</h3><ul>
+<li>在联合索引遍历过程中，对索引中包含的字段先做判断，直接过滤掉不满足条件的记录，减少回表次数。</li>
+</ul>
+<h3 id="12-索引区分度"><a href="#12-索引区分度" class="headerlink" title="12. 索引区分度"></a>12. 索引区分度</h3><ul>
+<li>建立联合索引时，一般把区分度大的字段排在前面，这样能被更多 SQL 复用。<strong>更通用的法则是”等值列在前、范围列在后”，区分度只用于同类型列之间的取舍</strong>；低基数列放前面时，MySQL 8.0.13+ 的索引跳跃扫描可部分缓解。</li>
+</ul>
+<h3 id="13-什么时候需要-不需要创建索引"><a href="#13-什么时候需要-不需要创建索引" class="headerlink" title="13. 什么时候需要 &#x2F; 不需要创建索引"></a>13. 什么时候需要 &#x2F; 不需要创建索引</h3><ul>
+<li>优缺点：索引提高查询效率，但索引越多维护成本越高、占用空间越大、增删改越慢。</li>
+<li>需要创建：<ul>
+<li>常用于 <code>WHERE</code>、<code>ORDER BY</code>、<code>GROUP BY</code> 的字段（索引本身有序）。</li>
+<li>需要唯一性约束的字段。</li>
+</ul>
+</li>
+<li>不需要创建：<ul>
+<li><code>WHERE</code>、<code>GROUP BY</code>、<code>ORDER BY</code> 里用不到的字段。</li>
+<li>存在大量重复数据的字段，优化器可能忽略索引而全表扫描。</li>
+<li>经常更新的字段。</li>
+</ul>
+</li>
+</ul>
+<h3 id="14-优化索引的方法"><a href="#14-优化索引的方法" class="headerlink" title="14. 优化索引的方法"></a>14. 优化索引的方法</h3><ul>
+<li><p>前缀索引优化：大字符串字段用前缀索引减小索引项大小；但 <code>ORDER BY</code> 无法使用，也不能用作覆盖索引。</p>
+</li>
+<li><p>覆盖索引优化：查询列都在非聚簇索引中，避免回表。</p>
+</li>
+<li><p>主键索引最好自增：</p>
+<ul>
+<li><strong>自增主键</strong>：新数据顺序追加到当前索引节点末尾，不移动已有数据。</li>
+<li><strong>非自增主键</strong>：新数据可能插入现有数据页中间的某个位置，需要移动其他数据甚至从一页复制数据到另一页，即<strong>页分裂</strong>；页分裂还会造成大量内存碎片，使索引结构不紧凑、影响查询效率。</li>
+</ul>
+</li>
+<li><p>索引最好设置 <code>NOT NULL</code>：</p>
+<ul>
+<li>避免让查询优化器的优化更复杂，NULL 会使索引与索引统计更复杂；<code>COUNT(列)</code> 会忽略 NULL，而 <code>COUNT(*)</code> 统计所有行。</li>
+<li>NULL 值虽无业务意义，但仍占用物理空间，带来存储开销。</li>
+</ul>
+</li>
+<li><p>防止索引失效：</p>
+<table>
+<thead>
+<tr>
+<th align="left">场景</th>
+<th align="left">反例（<code>%</code> 在开头 &#x2F; 操作列）</th>
+<th align="left">正例</th>
+<th align="left">版本解法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td align="left">左模糊 &#x2F; 全模糊</td>
+<td align="left"><code>LIKE &#39;%abc&#39;</code>、<code>LIKE &#39;%abc%&#39;</code></td>
+<td align="left"><code>LIKE &#39;abc%&#39;</code>（<code>%</code> 在末尾）可用索引</td>
+<td align="left">左模糊可考虑全文索引或反转存储</td>
+</tr>
+<tr>
+<td align="left">对列做计算&#x2F;函数&#x2F;类型转换</td>
+<td align="left"><code>WHERE YEAR(create_time) = 2026</code></td>
+<td align="left"><code>WHERE create_time &gt;= &#39;2026-01-01&#39; AND create_time &lt; &#39;2027-01-01&#39;</code></td>
+<td align="left">MySQL 8.0.13+ 函数索引</td>
+</tr>
+<tr>
+<td align="left">联合索引违背最左匹配</td>
+<td align="left">跳过首列直接查第二列</td>
+<td align="left">按最左前缀顺序查询</td>
+<td align="left">MySQL 8.0.13+ 索引跳跃扫描</td>
+</tr>
+<tr>
+<td align="left"><code>OR</code> 连接无条件索引列</td>
+<td align="left"><code>WHERE a = 1 OR b = 2</code>（b 无索引）</td>
+<td align="left">给 b 建索引或改写为 <code>UNION</code></td>
+<td align="left">与条件先后无关</td>
+</tr>
+<tr>
+<td align="left">隐式类型转换</td>
+<td align="left"><code>WHERE phone = 13800138000</code>（phone 为 VARCHAR）</td>
+<td align="left"><code>WHERE phone = &#39;13800138000&#39;</code></td>
+<td align="left">—</td>
+</tr>
+</tbody></table>
+<ul>
+<li><strong>模糊查询</strong>：<code>LIKE &#39;abc%&#39;</code>（<code>%</code> 在末尾）可用索引；<code>LIKE &#39;%abc&#39;</code> 或 <code>&#39;%abc%&#39;</code>（<code>%</code> 在开头&#x2F;两侧）索引失效。</li>
+<li><strong>OR 条件</strong>：<code>OR</code> 连接的条件中只要有一个条件列无可用索引，通常就无法用索引（可能退化为全表扫描）；各列都有索引时优化器才可能走 index merge——<strong>与条件出现在 OR 前还是后无关</strong>。</li>
+<li><strong>联合索引</strong>：遵循最左匹配原则，否则索引失效。</li>
+<li><strong>计算&#x2F;函数&#x2F;类型转换</strong>：避免对索引列做这些操作，否则索引失效（MySQL 8.0.13+ 可用函数索引）。</li>
+</ul>
+</li>
+</ul>
+<blockquote>
+<p>版本说明：截至 2026-11——MySQL 5.7 中 <code>DESC</code> 被静默忽略、函数导致索引失效无原生解；8.0.0 引入不可见索引与真降序索引；8.0.13 引入函数索引与索引跳跃扫描；8.0.17 引入多值索引（JSON 数组）；8.0.27 引入并行 DDL（<code>innodb_ddl_threads</code>）。MySQL 9.x 索引层变更<strong>待核实</strong>。</p>
+</blockquote>
+<h2 id="三、锁"><a href="#三、锁" class="headerlink" title="三、锁"></a>三、锁</h2><h3 id="15-MySQL-锁"><a href="#15-MySQL-锁" class="headerlink" title="15. MySQL 锁"></a>15. MySQL 锁</h3><ul>
+<li>表级锁<ul>
+<li>表锁：锁整张表。</li>
+<li>意向锁：对某记录加排他锁&#x2F;共享锁前，先在表级加意向共享锁&#x2F;意向排他锁，用于快速判断记录是否已被加锁。</li>
+</ul>
+</li>
+<li>行级锁<ul>
+<li>共享锁（S）：读读共享，读写互斥。</li>
+<li>排他锁（X）：写写互斥，读写互斥。</li>
+<li>类型划分：<ul>
+<li>记录锁（Record Lock）：锁住一条行数据。</li>
+<li>间隙锁（Gap Lock）：锁定一个范围，主要防止幻读（插入问题）；间隙锁之间<strong>不互斥</strong>，不会阻止其他事务获取同一范围的间隙锁。</li>
+<li>临键锁（Next-Key Lock）：记录锁 + 间隙锁，既锁范围也锁记录本身。</li>
+<li>插入意向锁：插入位置被其他事务加了间隙锁而阻塞时生成，表明该事务想在该区间插入新记录。</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant T1 as 事务 A
+    participant DB as InnoDB
+    participant T2 as 事务 B
+    T1-&gt;&gt;DB: SELECT ... FOR UPDATE (加 next-key lock)
+    Note over DB: 记录锁 + 间隙锁生效
+    T2-&gt;&gt;DB: INSERT 范围内新行
+    DB--&gt;&gt;T2: 阻塞 (插入意向锁冲突)
+    Note over T1,T2: 幻读被避免</code></pre>
+
+<ul>
+<li>死锁的常见原因：并发更新时，事务 A、B 各自持有对方需要的间隙锁，互相等待对方释放，形成死锁；典型表现是事务 A 插入被阻塞，最终抛出 <code>lock wait timeout</code> 异常。缓解手段：按固定顺序更新数据、缩小事务范围、合理设计索引以避免不必要的间隙锁。</li>
+</ul>
+<blockquote>
+<p><strong>常追问</strong>：间隙锁之间为什么不互斥？→ <strong>答法</strong>：间隙锁的目的只是阻止”往间隙里插入”，多个事务同时锁同一间隙并不冲突；真正冲突的是插入意向锁与间隙锁。</p>
+</blockquote>
+<h2 id="四、Spring-事务传播行为（扩展）"><a href="#四、Spring-事务传播行为（扩展）" class="headerlink" title="四、Spring 事务传播行为（扩展）"></a>四、Spring 事务传播行为（扩展）</h2><blockquote>
+<p>以下内容属于 Spring Framework 的 <code>TransactionDefinition</code> 概念，与 MySQL 本身无关，作为面试高频延伸附在文末。</p>
+</blockquote>
+<ul>
+<li><code>Propagation.REQUIRED</code>：默认级别，当前有事务则加入，无事务则新建。</li>
+<li><code>Propagation.SUPPORTS</code>：当前有事务则加入，无事务则以非事务方式运行。</li>
+<li><code>Propagation.MANDATORY</code>：当前有事务则加入，无事务则抛出异常。</li>
+<li><code>Propagation.REQUIRES_NEW</code>：新建事务；当前有事务则将其挂起，内外事务相互独立。</li>
+<li><code>Propagation.NOT_SUPPORTED</code>：以非事务方式运行，当前有事务则挂起。</li>
+<li><code>Propagation.NEVER</code>：以非事务方式运行，当前有事务则抛出异常。</li>
+<li><code>Propagation.NESTED</code>：当前有事务则创建嵌套事务；无事务时等价于 <code>REQUIRED</code>。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”主键索引是非聚簇索引”**——错误且与本文前文矛盾。InnoDB 中主键索引就是聚簇索引（叶子存整行数据），二级&#x2F;辅助索引才是非聚簇索引（叶子存主键值，需回表）。</li>
+<li>**”模糊查询右模糊&#x2F;左模糊说反”**——<code>LIKE &#39;abc%&#39;</code>（<code>%</code> 在末尾）可用索引；<code>LIKE &#39;%abc&#39;</code>、<code>&#39;%abc%&#39;</code>（<code>%</code> 在开头&#x2F;两侧）索引失效。</li>
+<li>**”COUNT 都会忽略 NULL”**——只有 <code>COUNT(列)</code> 忽略 NULL，<code>COUNT(*)</code> 与 <code>COUNT(1)</code> 统计所有行。</li>
+<li>**”RR 下 MVCC 解决了所有幻读”**——MVCC 只解决快照读；当前读靠 next-key lock；标准 SQL 定义下 RR 仍允许幻读，只是 InnoDB 已基本解决。</li>
+<li>**”OR 条件谁在前决定索引是否失效”**——与先后无关。只要有一个条件列无可用索引，通常就无法用索引；各列都有索引时才可能走 index merge。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>事务三高发点：ACID、并发异常（脏读&#x2F;丢失更新&#x2F;不可重复读&#x2F;幻读）、隔离级别；RR 下快照读靠 MVCC、当前读靠 next-key lock。</li>
+<li>ReadView 在 RR 下于<strong>首次快照读</strong>时生成并复用，RC 下每条 <code>SELECT</code> 新建；MVCC 只解决快照读的幻读。</li>
+<li>InnoDB 主键索引即聚簇索引，二级索引需回表；覆盖索引可免回表，<code>EXPLAIN</code> 的 <code>Extra = Using index</code> 是判断依据。</li>
+<li>防索引失效口诀：<code>%</code> 后置、不操作列、联合索引最左匹配、<code>OR</code> 各列都有索引；5.7 的限制可用 8.0.0&#x2F;8.0.13 的降序索引与函数索引破解（9.x 待核实）。</li>
+<li>锁的核心区分：记录锁&#x2F;间隙锁&#x2F;临键锁&#x2F;插入意向锁；间隙锁之间不互斥，与插入意向锁冲突才导致阻塞与死锁。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag"># 面试</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2021/03/05/Freemarker%E5%AD%A6%E4%B9%A0/" rel="prev" title="FreeMarker 语法速查 + 8 个高频坑：从插值到 macro 复用">
+                  <i class="fa fa-angle-left"></i> FreeMarker 语法速查 + 8 个高频坑：从插值到 macro 复用
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2022/01/30/%E5%8D%95%E4%BE%8B%E6%A8%A1%E5%BC%8F-%E5%8F%8D%E5%B0%84%E7%A0%B4%E5%9D%8F/" rel="next" title="反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫）">
+                  反射能打破你的单例吗？五种写法的攻防实测（枚举为何免疫） <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

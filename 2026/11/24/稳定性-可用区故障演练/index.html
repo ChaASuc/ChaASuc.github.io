@@ -1,0 +1,636 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill很多团队的可用区演练就是 kill 掉一台机器，看到流量秒切、成功率 100%，于是写下”高可用没问题”。但真实故障里更常见的是另一种形态：进程还在、端口还在监听、就是不响应。同一套 Nginx 默认配置下，kill 型故障成功率 100%，这种”冻结（stop）”型却只有 81.2%。更隐蔽的是排查环节：如果只看”最后一个上游地址”">
+<meta property="og:type" content="article">
+<meta property="og:title" content="冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%8F%AF%E7%94%A8%E5%8C%BA%E6%95%85%E9%9A%9C%E6%BC%94%E7%BB%83/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill很多团队的可用区演练就是 kill 掉一台机器，看到流量秒切、成功率 100%，于是写下”高可用没问题”。但真实故障里更常见的是另一种形态：进程还在、端口还在监听、就是不响应。同一套 Nginx 默认配置下，kill 型故障成功率 100%，这种”冻结（stop）”型却只有 81.2%。更隐蔽的是排查环节：如果只看”最后一个上游地址”">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="稳定性与运维">
+<meta property="article:tag" content="Nginx">
+<meta property="article:tag" content="可用区">
+<meta property="article:tag" content="故障演练">
+<meta property="article:tag" content="爆炸半径">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%8F%AF%E7%94%A8%E5%8C%BA%E6%95%85%E9%9A%9C%E6%BC%94%E7%BB%83/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%8F%AF%E7%94%A8%E5%8C%BA%E6%95%85%E9%9A%9C%E6%BC%94%E7%BB%83/","path":"2026/11/24/稳定性-可用区故障演练/","title":"冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%86%BB%E7%BB%93%E5%9E%8B%E6%95%85%E9%9A%9C%E9%BB%98%E8%AE%A4%E9%85%8D%E7%BD%AE%E5%8F%AA%E6%9C%89-81-%E6%88%90%E5%8A%9F%EF%BC%9A%E5%8F%AF%E7%94%A8%E5%8C%BA%E6%BC%94%E7%BB%83%E5%88%AB%E5%8F%AA%E5%81%9A-kill"><span class="nav-number">1.</span> <span class="nav-text">冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E6%BC%94%E7%BB%83%E7%9B%AE%E6%A0%87%E4%B8%8E%E5%AE%9E%E6%B5%8B%E7%8E%AF%E5%A2%83"><span class="nav-number">1.1.</span> <span class="nav-text">一、演练目标与实测环境</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%8D%95%E5%8F%B0%E5%9D%8F%E6%9C%BA%E5%99%A8%EF%BC%9A%E9%BB%98%E8%AE%A4-75-%EF%BC%8C%E9%87%8D%E8%AF%95-%E6%91%98%E9%99%A4%E5%90%8E-100"><span class="nav-number">1.2.</span> <span class="nav-text">二、单台坏机器：默认 75%，重试&#x2F;摘除后 100%</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E8%B8%A9%E5%9D%91%E5%A4%8D%E7%9B%98%EF%BC%9A%E5%8F%AA%E7%9C%8B%E2%80%9D%E6%9C%80%E5%90%8E%E4%B8%80%E4%B8%AA%E4%B8%8A%E6%B8%B8%E2%80%9D%EF%BC%8Cb2-%E5%B0%B1%E6%B6%88%E5%A4%B1%E4%BA%86"><span class="nav-number">1.3.</span> <span class="nav-text">三、踩坑复盘：只看”最后一个上游”，b2 就消失了</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%8F%AF%E7%94%A8%E5%8C%BA%E5%86%BB%E7%BB%93%E6%BC%94%E7%BB%83%EF%BC%9Akill-100-%EF%BC%8Cstop-81-2"><span class="nav-number">1.4.</span> <span class="nav-text">四、可用区冻结演练：kill 100%，stop 81.2%</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E8%B4%9F%E8%BD%BD%E8%B6%85%E8%BF%87%E5%89%A9%E4%BD%99%E5%AE%B9%E9%87%8F%EF%BC%9A%E6%9C%80%E5%A5%BD%E7%9A%84%E9%85%8D%E7%BD%AE%E4%B9%9F%E5%8F%AA%E6%9C%89-90-1"><span class="nav-number">1.5.</span> <span class="nav-text">五、负载超过剩余容量：最好的配置也只有 90.1%</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C%E4%B8%8E%E6%9C%AA%E6%B5%8B%E9%A1%B9"><span class="nav-number">1.6.</span> <span class="nav-text">六、适用边界与未测项</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%A8%B3%E5%AE%9A%E6%80%A7-%E5%8F%AF%E7%94%A8%E5%8C%BA%E6%95%85%E9%9A%9C%E6%BC%94%E7%BB%83/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%A8%B3%E5%AE%9A%E6%80%A7%E4%B8%8E%E8%BF%90%E7%BB%B4/" itemprop="url" rel="index"><span itemprop="name">稳定性与运维</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="冻结型故障默认配置只有-81-成功：可用区演练别只做-kill"><a href="#冻结型故障默认配置只有-81-成功：可用区演练别只做-kill" class="headerlink" title="冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill"></a>冻结型故障默认配置只有 81% 成功：可用区演练别只做 kill</h1><p>很多团队的可用区演练就是 <code>kill</code> 掉一台机器，看到流量秒切、成功率 100%，于是写下”高可用没问题”。但真实故障里更常见的是另一种形态：<strong>进程还在、端口还在监听、就是不响应</strong>。同一套 Nginx 默认配置下，<code>kill</code> 型故障成功率 100%，这种”冻结（stop）”型却只有 <strong>81.2%<strong>。更隐蔽的是排查环节：如果只看”最后一个上游地址”和客户端状态码，真正有问题的 b2 会在日志汇总里</strong>彻底消失</strong>。本文用一组”Nginx 代理 4 个后端、两个可用区”的实测，拆开 kill &#x2F; stop、默认 &#x2F; 调优、60 &#x2F; 100 rps 的差异，并重点复盘那个让我误判的逐跳日志坑。</p>
+<span id="more"></span>
+
+<h2 id="一、演练目标与实测环境"><a href="#一、演练目标与实测环境" class="headerlink" title="一、演练目标与实测环境"></a>一、演练目标与实测环境</h2><p>两个问题驱动这次实验：<strong>Q95</strong>（灰度里只有一台机器错误率升高，怎么查）和 <strong>Q196</strong>（可用区故障演练会发现什么）。参考答案里的方法论很朴素：对比这台机器和同版本其他机器的配置、依赖、数据、资源、流量差异，按实例维度聚合日志；演练的目标是验证容量与切换，注入故障要<strong>控制爆炸半径</strong>，观察指标，事后修复——预期发现容量不够、超时&#x2F;重试配置不当、健康检查不灵敏、依赖仍跨可用区。</p>
+<p>实测环境：Nginx 代理 4 个后端，可用区 a 有 a1、a2，可用区 b 有 b1、b2；每个节点容量约 40 请求&#x2F;秒，所以<strong>只剩可用区 a 时总共约 80 请求&#x2F;秒</strong>——这个数字是后面所有成功率分析的前提。</p>
+<pre><code class="highlight mermaid">flowchart TB
+    C[&quot;客户端&lt;br/&gt;60 / 100 rps&quot;] --&gt; NG[&quot;Nginx（4 个后端）&quot;]
+    subgraph AZ_A[&quot;可用区 a（剩余容量约 80 rps）&quot;]
+        A1[&quot;a1（40 rps）&quot;]
+        A2[&quot;a2（40 rps）&quot;]
+    end
+    subgraph AZ_B[&quot;可用区 b&quot;]
+        B1[&quot;b1（40 rps）&quot;]
+        B2[&quot;b2（Q95 返回 500 / Q196 被冻结）&quot;]
+    end
+    NG --&gt; A1
+    NG --&gt; A2
+    NG --&gt; B1
+    NG --&gt; B2
+    classDef fault fill:#ffe6e6,stroke:#c92a2a,color:#222
+    class B2 fault</code></pre>
+
+<h2 id="二、单台坏机器：默认-75-，重试-摘除后-100"><a href="#二、单台坏机器：默认-75-，重试-摘除后-100" class="headerlink" title="二、单台坏机器：默认 75%，重试&#x2F;摘除后 100%"></a>二、单台坏机器：默认 75%，重试&#x2F;摘除后 100%</h2><p>先做 Q95：让 b2 对所有请求返回 500，60 请求&#x2F;秒 × 30 秒。【实测，<code>q95_q196_az.out</code> &#x2F; <code>q95_bad_perhop.out</code>】</p>
+<table>
+<thead>
+<tr>
+<th>Nginx 配置</th>
+<th>总成功率</th>
+<th>逐跳日志里 b2（9204）被转发的次数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>默认（<code>proxy_next_upstream error timeout</code>，500 不算失败）</td>
+<td>**75.0%**（1350&#x2F;1799）</td>
+<td>449 次，**上游返回非 200 占 100%**；其他三台 0%</td>
+</tr>
+<tr>
+<td><code>proxy_next_upstream … http_500 …</code></td>
+<td>100%（1799&#x2F;1799）</td>
+<td><strong>只有 6 次</strong>（每次都被重试到别的节点）</td>
+</tr>
+<tr>
+<td>同上 + <code>max_fails=2 fail_timeout=5s</code></td>
+<td>100%</td>
+<td>14 次</td>
+</tr>
+</tbody></table>
+<p>两个配置事实先说清楚（已联网核查）：**<code>proxy_next_upstream</code> 默认就是 <code>error timeout</code>，不包含 <code>http_500</code>**；<code>upstream</code> 里 <strong><code>max_fails</code> 默认 1、<code>fail_timeout</code> 默认 10s</strong>。默认配置下 500 被当成正常响应直接返回给客户端，节点不会被摘除，所以每次落到 b2 的请求都是 500——这就是成功率只有 75%（4 台里坏 1 台）的原因。</p>
+<p>重试配置下 b2 只被转发了 6 次，并不是 <code>eject</code> 配置起了额外作用：<strong>Nginx 默认的 <code>max_fails=1, fail_timeout=10s</code> 已经在摘除</strong>——500 一旦被算作失败，节点就被临时摘除 10 秒，之后每 10 秒探测一次，30 秒里约 3 次探测加重试，所以 6 次和 14 次的差别不大。</p>
+<p>注意：<code>http_500</code> 重试会把非幂等请求（POST）也重试到另一个节点，上线前先确认幂等；另外自 Nginx 1.9.13 起，非幂等请求在已发给后端后默认不会被再次转发，除非显式写 <code>non_idempotent</code>【待核实：以所用 Nginx 版本的官方文档为准】。还有一点，题目原本是错误率 0.1% → 2% 的<strong>部分</strong>失败，这里的 b2 是 <strong>100% 失败</strong>，定位难度被大大降低了——真实的部分失败更难查。</p>
+<h2 id="三、踩坑复盘：只看”最后一个上游”，b2-就消失了"><a href="#三、踩坑复盘：只看”最后一个上游”，b2-就消失了" class="headerlink" title="三、踩坑复盘：只看”最后一个上游”，b2 就消失了"></a>三、踩坑复盘：只看”最后一个上游”，b2 就消失了</h2><p>这是本次实验最值钱的一个坑。作者第一版排查脚本只统计**”最后一个上游地址”<strong>和</strong>客户端看到的状态码<strong>。结果开了重试之后，b2 在汇总里</strong>完全消失**——因为请求最终是被别的节点成功处理的，客户端看到的是 200，”最后一个上游”记的是 a1 或 a2。于是”一眼定位到机器”这句话，只在不重试时成立。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant C as 客户端
+    participant NG as Nginx
+    participant B2 as b2（返回 500）
+    participant A1 as a1（返回 200）
+    C-&gt;&gt;NG: 请求
+    NG-&gt;&gt;B2: 第 1 跳（$upstream_addr=b2，$upstream_status=500）
+    B2--&gt;&gt;NG: 500
+    NG-&gt;&gt;A1: 第 2 跳：重试到别的节点
+    A1--&gt;&gt;NG: 200
+    NG--&gt;&gt;C: 200（客户端只看到成功）
+    Note over C,NG: 只看&quot;最后一个上游&quot;=a1 → b2 在汇总里彻底消失
+    Note over NG,B2: 逐跳看 $upstream_status 的非 200 → 一眼定位 b2</code></pre>
+
+<p>正确的做法是按 <strong><code>$upstream_addr</code> &#x2F; <code>$upstream_status</code> 逐跳汇总</strong> Nginx 访问日志（日志格式形如 <code>$upstream_addr|$status|$upstream_status|…</code>，逗号分隔的是依次尝试过的节点）。b2 的上游状态非 200 占 100%、其他三台 0%，一眼就能定位到机器。换句话说：**客户端状态码告诉你”请求成没成”，逐跳日志才告诉你”谁拖了后腿”**——这两者在有重试时不是一回事。</p>
+<h2 id="四、可用区冻结演练：kill-100-，stop-81-2"><a href="#四、可用区冻结演练：kill-100-，stop-81-2" class="headerlink" title="四、可用区冻结演练：kill 100%，stop 81.2%"></a>四、可用区冻结演练：kill 100%，stop 81.2%</h2><p>Q196：t &#x3D; 15 秒时冻结或杀掉可用区 b 的两个节点，t &#x3D; 45 秒恢复，观察 75 秒。【实测】</p>
+<table>
+<thead>
+<tr>
+<th>故障</th>
+<th>配置</th>
+<th>负载</th>
+<th>总成功率</th>
+<th>故障期间的表现</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>kill（连接被拒绝）</td>
+<td>默认</td>
+<td>60 rps</td>
+<td><strong>100%</strong></td>
+<td>瞬间被 Nginx 重试到其他节点，仅切换那几秒 P99 升到 338 ms</td>
+</tr>
+<tr>
+<td><strong>stop（冻结，连接成功但不响应）</strong></td>
+<td><strong>默认</strong></td>
+<td>60 rps</td>
+<td><strong>81.2%</strong></td>
+<td>15–40 秒成功率只有 50%（客户端 3 秒超时，Nginx 默认读超时 60 秒还在等）；恢复后 40–45 秒还有 P99 2.5 秒</td>
+</tr>
+<tr>
+<td>kill</td>
+<td>调优（连接超时 1s &#x2F; 读超时 3s &#x2F; 重试 &#x2F; 摘除）</td>
+<td>60 rps</td>
+<td>100%</td>
+<td>无明显影响</td>
+</tr>
+<tr>
+<td>stop</td>
+<td>调优</td>
+<td>60 rps</td>
+<td><strong>99.6%</strong></td>
+<td>切换的头 10 秒有 18 次失败，之后成功率 100%</td>
+</tr>
+<tr>
+<td>stop</td>
+<td>默认</td>
+<td>100 rps</td>
+<td><strong>81.0%</strong></td>
+<td>故障期间成功率稳定在约 50%（一半请求落到冻结的节点上超时）；恢复后约 5 秒回到 100%</td>
+</tr>
+<tr>
+<td>stop</td>
+<td>调优（<code>proxy_next_upstream … http_503</code>，<code>max_fails=2 fail_timeout=5s</code>）</td>
+<td>100 rps</td>
+<td>**74.9%**（上一轮 72.3%）</td>
+<td>成功率在 0.2%–92% 之间<strong>剧烈振荡</strong>，失败几乎全是 502（Nginx 找不到可用后端）；恢复后又过了约 10 秒才回到 100%</td>
+</tr>
+<tr>
+<td>stop</td>
+<td>调优但不把 503 当节点故障、不摘除（<code>proxy_next_upstream error timeout</code>）</td>
+<td>100 rps</td>
+<td><strong>90.1%</strong></td>
+<td>故障期间稳定在约 80%（失败全是 503 忙），正好是剩余容量 80 ÷ 负载 100；恢复后约 10 秒回到 100%</td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant C as 客户端（60 rps）
+    participant NG as Nginx
+    participant AZB as 可用区 b（b1+b2）
+    participant AZA as 可用区 a（a1+a2）
+    Note over C,AZA: t=0~15s 正常，成功率约 100%
+    Note over AZB,AZA: t=15s 冻结 b 区两节点：连接成功但不响应
+    C-&gt;&gt;NG: 持续请求
+    NG-&gt;&gt;AZB: 一半流量落到冻结节点
+    AZB--xNG: 不响应（客户端 3s 超时，Nginx 默认读超时 60s 仍在等）
+    NG-&gt;&gt;AZA: 重试到 a 区
+    Note over C,NG: 默认配置 81.2%：15~40s 成功率仅 50%
+    Note over AZB,AZA: t=45s 恢复
+    Note over C,NG: 默认配置恢复后 40~45s 仍有 P99 2.5s；调优配置 99.6%</code></pre>
+
+<p>关键结论：**<code>kill</code> 型故障默认配置就能扛住（100%，只有切换那几秒 P99 升到 338ms），所以演练只做 <code>kill</code> 会得出”没问题”的错误结论。** 真正难的是冻结型——连接建立成功、但请求永远没有响应。默认配置下客户端 3 秒就超时放弃了，Nginx 的默认读超时却还是 60 秒，还在傻等那个不会回来的响应；一半流量被冻结节点吃掉，成功率自然掉到 50%。把连接超时调到 1 秒、读超时调到 3 秒、配合重试和摘除后，冻结型从 81.2% 拉到 **99.6%**（头 10 秒 18 次失败，之后 100%）。</p>
+<h2 id="五、负载超过剩余容量：最好的配置也只有-90-1"><a href="#五、负载超过剩余容量：最好的配置也只有-90-1" class="headerlink" title="五、负载超过剩余容量：最好的配置也只有 90.1%"></a>五、负载超过剩余容量：最好的配置也只有 90.1%</h2><p>把负载提到 100 rps，而剩余容量只有 80 rps——这是演练最该暴露的问题之一。三组配置的结果耐人寻味：</p>
+<ul>
+<li><strong>默认</strong>：81.0%，故障期稳定在约 50%（一半流量落到冻结节点超时）。</li>
+<li><strong>“调优”（把 503 也当节点故障并摘除）</strong>：<strong>74.9%，反而比默认更低</strong>，成功率在 0.2%–92% 之间剧烈振荡，失败几乎全是 502（Nginx 找不到可用后端）。</li>
+<li><strong>调优但不把 503 当故障、不摘除</strong>：**90.1%**，故障期稳定在约 80%——正好等于剩余容量 80 ÷ 负载 100，失败全是 503 忙。</li>
+</ul>
+<p>这里的反直觉点必须讲透：<strong>过载的节点只是”忙”，不是”死”<strong>。把 503 也算作节点故障摘除，剩下的节点就更忙，进而也返回 503、也被摘除——形成</strong>级联摘除</strong>，直到 Nginx 找不到任何可用后端，返回 502。所以那个 72.3%（上一轮）和 74.9% <strong>不能简单读成”容量不足”<strong>：一部分是容量不够，另一部分是”调优”配置自己造成的级联。作者的原话很到位：演练最重要的发现之一通常是”剩下的可用区容量不够”，但</strong>配置同样重要</strong>——90.1% 与 74.9% 的差别，就是配置造成的。</p>
+<h2 id="六、适用边界与未测项"><a href="#六、适用边界与未测项" class="headerlink" title="六、适用边界与未测项"></a>六、适用边界与未测项</h2><p>【实测条件：Python 线程模拟节点，不是真实应用；每组多为单次运行，<code>tuned2</code> 配置只在 100 rps 下测了一次；单机小规模，不可外推成生产 SLA】</p>
+<p><strong>未测</strong>：真实的健康检查（Nginx 开源版没有主动检查，<code>health_check</code> 是 Nginx Plus 才有的）、DNS &#x2F; 注册中心的切换时间、数据库主从切换、跨可用区延迟。这几项恰恰是真实可用区故障里最容易出问题的环节——所以这份数据应视为”机制验证”，而不是”生产容量承诺”。</p>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li>**”演练 kill 一遍就够了”**——kill 型默认配置就是 100%，它掩盖问题；冻结（stop）型默认只有 81.2%，才是真正要练的场景。</li>
+<li>**”失败节点越多，重试&#x2F;摘除越激进越好”**——100 rps 下把 503 也摘除反而降到 74.9%（比默认 81.0% 还低），过载节点被摘除会引发级联。</li>
+<li>**”看客户端状态码和最后一个上游就能定位坏机器”**——有重试时 b2 会完全消失，必须按 <code>$upstream_addr</code> &#x2F; <code>$upstream_status</code> 逐跳统计。</li>
+<li>**”500 默认就会触发 Nginx 重试”**——默认 <code>proxy_next_upstream</code> 只有 <code>error timeout</code>，不含 <code>http_500</code>；<code>max_fails</code> 默认 1、<code>fail_timeout</code> 默认 10s（均已核查）。</li>
+<li>**”成功率低一定是容量不够”**——90.1% 和 74.9% 的差别是配置造成的级联摘除，不是单纯的容量问题。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>**kill 型默认 100%、冻结型默认 81.2%**：只做 kill 的可用区演练会得出”没问题”的错误结论，必须把”连接成功但不响应”纳入场景。</li>
+<li><strong>逐跳日志才能定位坏机器</strong>：只看最后一个上游和客户端状态码，开了重试后 b2 会在汇总里彻底消失；按 <code>$upstream_addr</code> &#x2F; <code>$upstream_status</code> 逐跳看非 200 才能一眼定位。</li>
+<li><strong>默认配置要点</strong>：<code>proxy_next_upstream</code> 默认 <code>error timeout</code> 不含 <code>http_500</code>；<code>max_fails</code> 默认 1、<code>fail_timeout</code> 默认 10s，500 一旦算失败就摘除 10 秒。</li>
+<li><strong>过载时”激进调优”是反效果</strong>：把 503 当节点故障摘除得 74.9%，比默认的 81.0% 还差；不摘除、让失败停在 503，反而拿到接近容量上限的 90.1%。</li>
+<li><strong>调优方向</strong>：连接超时 1s &#x2F; 读超时 3s &#x2F; 有限重试 &#x2F; 摘除，把冻结型从 81.2% 拉到 99.6%；但务必确认非幂等请求不会被重试到别的节点。</li>
+<li><strong>演练方法论</strong>：注入故障控制爆炸半径、按实例维度观察指标、事后修复；容量和配置同样重要，两者都要验证。</li>
+</ol>
+<blockquote>
+<p><strong>数据边界</strong>：以上数字来自单机小规模、Python 线程模拟节点的实验，部分配置每组只跑一次，仅用于说明机制与量级，不可外推为生产 SLA。</p>
+<p><strong>待核实</strong>：Nginx 1.9.13 起非幂等请求默认不重试（需显式 <code>non_idempotent</code>）的说法来自二手资料，以所用 Nginx 版本官方文档为准；真实健康检查、DNS&#x2F;注册中心切换、数据库主从切换、跨可用区延迟均未测。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E7%A8%B3%E5%AE%9A%E6%80%A7%E4%B8%8E%E8%BF%90%E7%BB%B4/" rel="tag"># 稳定性与运维</a>
+              <a href="/tags/Nginx/" rel="tag"># Nginx</a>
+              <a href="/tags/%E5%8F%AF%E7%94%A8%E5%8C%BA/" rel="tag"># 可用区</a>
+              <a href="/tags/%E6%95%85%E9%9A%9C%E6%BC%94%E7%BB%83/" rel="tag"># 故障演练</a>
+              <a href="/tags/%E7%88%86%E7%82%B8%E5%8D%8A%E5%BE%84/" rel="tag"># 爆炸半径</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%A8%B3%E5%AE%9A%E6%80%A7-%E9%87%8D%E8%AF%95%E6%94%BE%E5%A4%A7%E4%B8%8E%E8%B6%85%E6%97%B6%E9%A2%84%E7%AE%97/" rel="prev" title="重试放大：理论 27 倍、实测 3.38 倍，超时预算该怎么逐层递减">
+                  <i class="fa fa-angle-left"></i> 重试放大：理论 27 倍、实测 3.38 倍，超时预算该怎么逐层递减
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E6%85%A2%E8%AF%B7%E6%B1%82%E9%9A%94%E7%A6%BB%E8%88%B1%E5%A3%81/" rel="next" title="5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔">
+                  5% 慢请求把快请求拖到 4 秒；只隔离连接池反而更糟——舱壁要连线程池一起隔 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

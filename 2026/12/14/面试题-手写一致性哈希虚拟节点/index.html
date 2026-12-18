@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正把每节点虚拟节点从 50 个加到 200 个，10 万 key 的变异系数（coefficient of variation，CV）从 10.7% 只挪到 10.8%；加到 1000 个才降到 2.9%。换成 String.hashCode() 更直接：10 万个 key 全部落到节点 A，10 个和 200 个虚拟">
+<meta property="og:type" content="article">
+<meta property="og:title" content="200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E4%B8%80%E8%87%B4%E6%80%A7%E5%93%88%E5%B8%8C%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正把每节点虚拟节点从 50 个加到 200 个，10 万 key 的变异系数（coefficient of variation，CV）从 10.7% 只挪到 10.8%；加到 1000 个才降到 2.9%。换成 String.hashCode() 更直接：10 万个 key 全部落到节点 A，10 个和 200 个虚拟">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="并发">
+<meta property="article:tag" content="一致性哈希">
+<meta property="article:tag" content="虚拟节点">
+<meta property="article:tag" content="手写代码">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E4%B8%80%E8%87%B4%E6%80%A7%E5%93%88%E5%B8%8C%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E4%B8%80%E8%87%B4%E6%80%A7%E5%93%88%E5%B8%8C%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9/","path":"2026/12/14/面试题-手写一致性哈希虚拟节点/","title":"200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#200-%E4%B8%AA%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9%E5%B9%B6%E4%B8%8D%E6%AF%94-50-%E4%B8%AA%E5%9D%87%E5%8C%80%EF%BC%9A%E6%89%8B%E5%86%99%E4%B8%80%E8%87%B4%E6%80%A7%E5%93%88%E5%B8%8C%E7%9A%84-4-%E7%BB%84%E5%AE%9E%E6%B5%8B%E4%B8%8E-5-%E5%A4%84%E4%BF%AE%E6%AD%A3"><span class="nav-number">1.</span> <span class="nav-text">200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%8E%B0%E8%B1%A1%EF%BC%9A%E9%A2%98%E7%9B%AE%E7%9C%8B%E7%9D%80%E7%AE%80%E5%8D%95%EF%BC%8C%E9%9A%BE%E7%82%B9%E5%85%A8%E5%9C%A8%E7%BB%86%E8%8A%82"><span class="nav-number">1.1.</span> <span class="nav-text">现象：题目看着简单，难点全在细节</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%88%E8%B7%91%E9%80%9A%E5%9F%BA%E6%9C%AC%E7%94%A8%E4%BE%8B"><span class="nav-number">1.2.</span> <span class="nav-text">先跑通基本用例</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E4%B8%AA%E5%AE%9E%E6%B5%8B%E7%BB%93%E8%AE%BA%E9%80%90%E6%9D%A1%E5%B1%95%E5%BC%80"><span class="nav-number">1.3.</span> <span class="nav-text">四个实测结论逐条展开</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BB%93%E8%AE%BA%E4%B8%80%EF%BC%9A%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9%E6%95%B0%E5%88%B0-200-%E5%B0%B1%E7%9C%8B%E4%B8%8D%E5%88%B0%E6%98%8E%E6%98%BE%E6%94%B6%E7%9B%8A"><span class="nav-number">1.3.1.</span> <span class="nav-text">结论一：虚拟节点数到 200 就看不到明显收益</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BB%93%E8%AE%BA%E4%BA%8C%EF%BC%9AString-hashCode-%E8%AE%A9%E5%85%A8%E9%83%A8-key-%E8%90%BD%E5%88%B0%E4%B8%80%E4%B8%AA%E8%8A%82%E7%82%B9"><span class="nav-number">1.3.2.</span> <span class="nav-text">结论二：String.hashCode() 让全部 key 落到一个节点</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BB%93%E8%AE%BA%E4%B8%89%EF%BC%9A%E5%A2%9E%E5%88%A0%E8%8A%82%E7%82%B9%E5%8F%AA%E5%8A%A8%E9%82%BB%E5%B1%85%E7%9A%84-key"><span class="nav-number">1.3.3.</span> <span class="nav-text">结论三：增删节点只动邻居的 key</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BB%93%E8%AE%BA%E5%9B%9B%EF%BC%9A%E5%B9%B6%E5%8F%91%E8%AF%BB%E5%86%99-120-%E4%B8%87%E6%AC%A1%EF%BC%8C%E8%AF%BB%E5%88%B0%E7%A9%BA-0-%E6%AC%A1%E3%80%81%E9%9D%9E%E6%B3%95%E8%8A%82%E7%82%B9-0-%E4%B8%AA"><span class="nav-number">1.3.4.</span> <span class="nav-text">结论四：并发读写 120 万次，读到空 0 次、非法节点 0 个</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%80%90%E6%9D%A1%E4%BF%AE%E6%B3%95%EF%BC%9A%E4%BA%94%E4%B8%AA%E9%97%AE%E9%A2%98%E5%AF%B9%E5%BA%94%E4%BA%94%E5%A4%84%E6%94%B9%E5%8A%A8"><span class="nav-number">1.4.</span> <span class="nav-text">逐条修法：五个问题对应五处改动</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BF%AE%E6%B3%95-1%EF%BC%9A%E5%93%88%E5%B8%8C%E5%87%BD%E6%95%B0%E6%8D%A2%E6%88%90%E5%88%86%E5%B8%83%E8%89%AF%E5%A5%BD%E7%9A%84%E7%AE%97%E6%B3%95"><span class="nav-number">1.4.1.</span> <span class="nav-text">修法 1：哈希函数换成分布良好的算法</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BF%AE%E6%B3%95-2%EF%BC%9A%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9%E6%95%B0%E6%8C%89%E5%9D%87%E5%8C%80%E5%BA%A6%E7%9B%AE%E6%A0%87%E9%80%89%EF%BC%8C%E4%B8%8D%E7%9B%B2%E7%9B%AE%E5%8A%A0%E5%80%8D"><span class="nav-number">1.4.2.</span> <span class="nav-text">修法 2：虚拟节点数按均匀度目标选，不盲目加倍</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BF%AE%E6%B3%95-3%EF%BC%9A%E5%A2%9E%E5%88%A0%E8%B5%B0%E2%80%9D%E5%A4%8D%E5%88%B6%E7%8E%AF-%E5%8F%AA%E5%88%A0%E8%87%AA%E5%B7%B1%E7%9A%84%E7%82%B9%E2%80%9D"><span class="nav-number">1.4.3.</span> <span class="nav-text">修法 3：增删走”复制环 + 只删自己的点”</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BF%AE%E6%B3%95-4%EF%BC%9A%E8%AF%BB%E8%B7%AF%E5%BE%84%E7%94%A8%E5%86%99%E6%97%B6%E5%A4%8D%E5%88%B6%EF%BC%8C%E4%B8%8D%E6%AF%8F%E6%AC%A1%E8%AF%BB%E5%8A%A0%E9%94%81"><span class="nav-number">1.4.4.</span> <span class="nav-text">修法 4：读路径用写时复制，不每次读加锁</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BF%AE%E6%B3%95-5%EF%BC%9A%E8%99%9A%E6%8B%9F%E7%82%B9%E6%98%A0%E5%B0%84%E7%94%A8-putIfAbsent-%E5%B8%A6%E5%80%BC-remove"><span class="nav-number">1.4.5.</span> <span class="nav-text">修法 5：虚拟点映射用 putIfAbsent + 带值 remove</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94"><span class="nav-number">1.5.</span> <span class="nav-text">前后对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E4%B8%80%E8%87%B4%E6%80%A7%E5%93%88%E5%B8%8C%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-14 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-14T00:00:00+08:00">2026-12-14</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E5%90%8E%E7%AB%AF%E9%9D%A2%E8%AF%95/" itemprop="url" rel="index"><span itemprop="name">后端面试</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="200-个虚拟节点并不比-50-个均匀：手写一致性哈希的-4-组实测与-5-处修正"><a href="#200-个虚拟节点并不比-50-个均匀：手写一致性哈希的-4-组实测与-5-处修正" class="headerlink" title="200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正"></a>200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正</h1><p>把每节点虚拟节点从 50 个加到 200 个，10 万 key 的变异系数（coefficient of variation，CV）从 10.7% 只挪到 10.8%；加到 1000 个才降到 2.9%。换成 <code>String.hashCode()</code> 更直接：10 万个 key 全部落到节点 A，10 个和 200 个虚拟节点都是这个结果。下线一个节点只迁走 20.3% 的 key，取模哈希做同样的事要迁 75%。这四组数字来自 38 号素材的 4 节点 &#x2F; 10 万 key 实测，我按手写题的实现顺序把它们挨个落到位。</p>
+<span id="more"></span>
+
+<h2 id="现象：题目看着简单，难点全在细节"><a href="#现象：题目看着简单，难点全在细节" class="headerlink" title="现象：题目看着简单，难点全在细节"></a>现象：题目看着简单，难点全在细节</h2><p>面试题是「手写带虚拟节点的一致性哈希（consistent hashing），支持增删节点、按 key 查节点，读多写少」。原答案给了 MD5（Message Digest Algorithm 5，消息摘要算法 5）+ 有序映射（红黑树，red-black tree）+ 写时复制的写法，看着没问题。我照着跑了一遍 4 节点、10 万 key 的实验，四个关键结论里有两个跟直觉相反：虚拟节点加倍的收益几乎看不见，而一个”分布不够均匀”的哈希函数直接让全部数据落到一个节点。</p>
+<p>下面先跑通基本用例，再把四组实测拆开，每一组对应一处具体修法。数字都是 38 号素材的【原始实测】：同一台机器、4 节点、10 万 key，用来比较处理前后的相对关系，<strong>不外推生产 SLA</strong>。</p>
+<h2 id="先跑通基本用例"><a href="#先跑通基本用例" class="headerlink" title="先跑通基本用例"></a>先跑通基本用例</h2><p>先照 12 号原答案把基本结构搭起来，确保空环、查找、回绕（wrap-around）、增删这四个基本行为能跑。这份代码已经包含了后文要展开的几处修正，我保留原结构，只补中文注释说明设计意图：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.nio.charset.StandardCharsets;</span><br><span class="line"><span class="keyword">import</span> java.security.MessageDigest;</span><br><span class="line"><span class="keyword">import</span> java.security.NoSuchAlgorithmException;</span><br><span class="line"><span class="keyword">import</span> java.util.Map;</span><br><span class="line"><span class="keyword">import</span> java.util.TreeMap;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">ConsistentHash</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">int</span> vnodes;</span><br><span class="line">    <span class="comment">// 环是只读快照：修改时整体构造一个新 TreeMap 再切换引用，读线程不加锁</span></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">volatile</span> <span class="type">TreeMap</span>&lt;Long, String&gt; <span class="variable">ring</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">TreeMap</span>&lt;&gt;();</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">ConsistentHash</span><span class="params">(<span class="type">int</span> vnodes)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.vnodes = vnodes;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">synchronized</span> <span class="type">void</span> <span class="title function_">addNode</span><span class="params">(String node)</span> &#123;</span><br><span class="line">        <span class="type">TreeMap</span>&lt;Long, String&gt; <span class="variable">next</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">TreeMap</span>&lt;&gt;(ring);   <span class="comment">// 复制一份再改，不动读者手里的快照</span></span><br><span class="line">        <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">i</span> <span class="operator">=</span> <span class="number">0</span>; i &lt; vnodes; i++) &#123;</span><br><span class="line">            <span class="comment">// putIfAbsent：哈希冲突时保留先到者，别覆盖别人的虚拟点</span></span><br><span class="line">            next.putIfAbsent(hash(node + <span class="string">&quot;#&quot;</span> + i), node);</span><br><span class="line">        &#125;</span><br><span class="line">        ring = next;                                        <span class="comment">// volatile 引用一次性切换，读者看到完整新环</span></span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">synchronized</span> <span class="type">void</span> <span class="title function_">removeNode</span><span class="params">(String node)</span> &#123;</span><br><span class="line">        <span class="type">TreeMap</span>&lt;Long, String&gt; <span class="variable">next</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">TreeMap</span>&lt;&gt;(ring);</span><br><span class="line">        <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">i</span> <span class="operator">=</span> <span class="number">0</span>; i &lt; vnodes; i++) &#123;</span><br><span class="line">            <span class="comment">// 带值的 remove：只有这个点确实属于该节点才删，避免误删冲突点</span></span><br><span class="line">            next.remove(hash(node + <span class="string">&quot;#&quot;</span> + i), node);</span><br><span class="line">        &#125;</span><br><span class="line">        ring = next;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">String</span> <span class="title function_">getNode</span><span class="params">(String key)</span> &#123;</span><br><span class="line">        <span class="type">TreeMap</span>&lt;Long, String&gt; <span class="variable">snapshot</span> <span class="operator">=</span> ring;              <span class="comment">// 只读一次引用，整次查找用同一份快照</span></span><br><span class="line">        <span class="keyword">if</span> (snapshot.isEmpty()) <span class="keyword">return</span> <span class="literal">null</span>;                <span class="comment">// 空环约定：返回 null</span></span><br><span class="line">        Map.<span class="type">Entry</span>&lt;Long, String&gt; <span class="variable">e</span> <span class="operator">=</span> snapshot.ceilingEntry(hash(key));</span><br><span class="line">        <span class="comment">// 向右找到 &gt;= key 哈希的第一个点；越过最大点就回绕到环起点</span></span><br><span class="line">        <span class="keyword">return</span> (e != <span class="literal">null</span> ? e : snapshot.firstEntry()).getValue();</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="type">long</span> <span class="title function_">hash</span><span class="params">(String s)</span> &#123;</span><br><span class="line">        <span class="keyword">try</span> &#123;</span><br><span class="line">            <span class="type">byte</span>[] <span class="variable">d</span> <span class="operator">=</span> MessageDigest.getInstance(<span class="string">&quot;MD5&quot;</span>).digest(s.getBytes(StandardCharsets.UTF_8));</span><br><span class="line">            <span class="type">long</span> <span class="variable">h</span> <span class="operator">=</span> <span class="number">0</span>;</span><br><span class="line">            <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">i</span> <span class="operator">=</span> <span class="number">0</span>; i &lt; <span class="number">8</span>; i++) h = (h &lt;&lt; <span class="number">8</span>) | (d[i] &amp; <span class="number">0xFF</span>);   <span class="comment">// 取摘要前 8 字节作环上的 long 坐标</span></span><br><span class="line">            <span class="keyword">return</span> h;</span><br><span class="line">        &#125; <span class="keyword">catch</span> (NoSuchAlgorithmException e) &#123;</span><br><span class="line">            <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">IllegalStateException</span>(e);</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>基本用例的结果【原始实测】：空环 <code>getNode</code> 返回 <code>null</code>；5 个节点 × 200 个虚拟节点共 1000 个虚拟点，没有哈希冲突丢点；重新加入下线节点后 10 万个 key 全部恢复原归属。到这一步代码能跑，但”能跑”和”分布对、迁移少、并发安全”是两回事。</p>
+<h2 id="四个实测结论逐条展开"><a href="#四个实测结论逐条展开" class="headerlink" title="四个实测结论逐条展开"></a>四个实测结论逐条展开</h2><h3 id="结论一：虚拟节点数到-200-就看不到明显收益"><a href="#结论一：虚拟节点数到-200-就看不到明显收益" class="headerlink" title="结论一：虚拟节点数到 200 就看不到明显收益"></a>结论一：虚拟节点数到 200 就看不到明显收益</h3><p>MD5 环、4 节点、10 万 key，虚拟节点数从 1 拉到 1000【原始实测】：</p>
+<table>
+<thead>
+<tr>
+<th>每节点虚拟节点数</th>
+<th>最多 &#x2F; 最少（key 数）</th>
+<th>比值</th>
+<th>变异系数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>55514 &#x2F; 1415</td>
+<td>39.2</td>
+<td>93.6%</td>
+</tr>
+<tr>
+<td>10</td>
+<td>40178 &#x2F; 12157</td>
+<td>3.30</td>
+<td>40.4%</td>
+</tr>
+<tr>
+<td>50</td>
+<td>28967 &#x2F; 22536</td>
+<td>1.29</td>
+<td>10.7%</td>
+</tr>
+<tr>
+<td>200</td>
+<td>26876 &#x2F; 20343</td>
+<td>1.32</td>
+<td>10.8%</td>
+</tr>
+<tr>
+<td>1000</td>
+<td>25990 &#x2F; 23989</td>
+<td>1.08</td>
+<td><strong>2.9%</strong></td>
+</tr>
+</tbody></table>
+<p>虚拟节点越多越均匀；<strong>200 个并不比 50 个明显更均匀</strong>（随机性），1000 个才到 3%。这里要留意一个反向信号：200 个的比值是 1.32，比 50 个的 1.29 还略大，说明这点差异被随机性淹没了。【待核实】38 号原文明确写了「虚拟节点 50 与 200 的均匀度差异在单次运行里被随机性淹没，没有多次取平均」，所以这两行不能当成”200 更差”的证据，只能说单次实验里没测出差别。</p>
+<p>顺带对上原答案的说法【文档，原始答案】：12 号里写”四个节点各约 2.6 万、D 节点约 2.06 万”，和这里 200 个虚拟节点的结果（26876 &#x2F; 20343）一致。</p>
+<h3 id="结论二：String-hashCode-让全部-key-落到一个节点"><a href="#结论二：String-hashCode-让全部-key-落到一个节点" class="headerlink" title="结论二：String.hashCode() 让全部 key 落到一个节点"></a>结论二：<code>String.hashCode()</code> 让全部 key 落到一个节点</h3><p>原答案说”不能用 <code>String.hashCode()</code>“，理由是分布不够均匀、相近字符串哈希值相近、只有 32 位冲突多【文档，原始答案】。我把哈希函数换成 <code>hashCode</code> 实测了一次，结果比这句话严重得多【原始实测】：<strong>10 万个 key 全部落到第一个节点 A</strong>（<code>&#123;A=100000&#125;</code>，10 个和 200 个虚拟节点都是如此）。</p>
+<p>原因是 <code>&quot;A#0&quot;</code> 这类短字符串的 <code>hashCode</code> 都很小，所有虚拟点聚在环的很小一段，而 <code>&quot;key-12345&quot;</code> 的哈希值更大，全部越过最后一个点、回绕到第一个点。这是 38 号原文给出的分析：原答案的说法不但成立，而且比”分布不均”更严重——那不是”稍微偏一点”，是整张环退化成一个点。</p>
+<h3 id="结论三：增删节点只动邻居的-key"><a href="#结论三：增删节点只动邻居的-key" class="headerlink" title="结论三：增删节点只动邻居的 key"></a>结论三：增删节点只动邻居的 key</h3><p>下线节点 D【原始实测】：迁移 20343 个 key（20.3%），其中原本不属于 D 的 <strong>0 个</strong>。对比取模哈希（% 4 → % 3）迁移 **75%**。新增第 5 个节点迁移 18.6%（理想 20%），取模哈希（% 4 → % 5）迁移 **80%**。D 重新加入后 10 万个 key 全部恢复原归属。</p>
+<p>环上定位和删除后的迁移路径画出来是这样：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;一个 key 的哈希值&quot;] --&gt; B&#123;&quot;环上有没有 &gt;= 它的虚拟点?&quot;&#125;
+    B --&gt;|&quot;有&quot;| C[&quot;取 ceilingEntry：向右第一个虚拟点&quot;]
+    B --&gt;|&quot;没有&quot;| D[&quot;回绕到环的第一个虚拟点&quot;]
+    C --&gt; E[&quot;虚拟点映射回真实节点&quot;]
+    D --&gt; E
+    E --&gt; F[&quot;下线节点 D：移除 D 的全部虚拟点&quot;]
+    F --&gt; G[&quot;原属于 D 的 key 改投邻居&lt;br/&gt;实测迁移 20343 个 / 20.3%&quot;]
+    F --&gt; H[&quot;原本不属于 D 的 key 不动&lt;br/&gt;实测 0 个&quot;]</code></pre>
+
+<p>两种哈希在同样增删下的迁移量差距，单独对比更直观：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    subgraph S1[&quot;取模哈希 key % 节点数&quot;]
+        A1[&quot;4 节点&quot;] --&gt; A2[&quot;下线变 3 节点&lt;br/&gt;迁移 75%&quot;]
+        A1 --&gt; A3[&quot;新增到 5 节点&lt;br/&gt;迁移 80%&quot;]
+    end
+    subgraph S2[&quot;一致性哈希 + 虚拟节点&quot;]
+        B1[&quot;4 节点&quot;] --&gt; B2[&quot;下线 D&lt;br/&gt;迁移 20.3%&quot;]
+        B1 --&gt; B3[&quot;新增第 5 节点&lt;br/&gt;迁移 18.6%（理想 20%）&quot;]
+    end</code></pre>
+
+<h3 id="结论四：并发读写-120-万次，读到空-0-次、非法节点-0-个"><a href="#结论四：并发读写-120-万次，读到空-0-次、非法节点-0-个" class="headerlink" title="结论四：并发读写 120 万次，读到空 0 次、非法节点 0 个"></a>结论四：并发读写 120 万次，读到空 0 次、非法节点 0 个</h3><p>边界项【原始实测】：虚拟点总数 1000（5 × 200，无哈希冲突丢点）；一个线程反复增删节点、4 个线程并发读 120 万次，读到空 0 次、非法节点 0 个。空环 <code>getNode</code> 返回 <code>null</code> 这一条也算在基本用例里。</p>
+<p>这组数字验证的是写时复制（copy-on-write，COW）这条路径：写线程 <code>synchronized</code> 串行改，每次复制整张环、改完切 <code>volatile</code> 引用；读线程只取一次引用，拿着不可变快照走完 <code>ceilingEntry</code>，全程不加锁。【经验值】读多写少用这种姿势，别让每次读都去抢锁——锁会把一致性哈希的读性能优势抵消掉。</p>
+<h2 id="逐条修法：五个问题对应五处改动"><a href="#逐条修法：五个问题对应五处改动" class="headerlink" title="逐条修法：五个问题对应五处改动"></a>逐条修法：五个问题对应五处改动</h2><h3 id="修法-1：哈希函数换成分布良好的算法"><a href="#修法-1：哈希函数换成分布良好的算法" class="headerlink" title="修法 1：哈希函数换成分布良好的算法"></a>修法 1：哈希函数换成分布良好的算法</h3><p>问题（<code>&#123;A=100000&#125;</code>【原始实测】）→ 修法：把 <code>hash()</code> 固定用 MD5（或 MurmurHash 这类分布良好的非加密哈希），别图省事用 <code>String.hashCode()</code>。为什么：环的坐标靠哈希值打散，<code>&quot;node#0&quot;</code>、<code>&quot;node#1&quot;</code> 这种短字符串用 <code>hashCode</code> 算出来挨得很近，虚拟点全挤一段，key 的哈希值更大就集体回绕到第一个点。边界：这里只要求分布均匀，不涉及安全，MD5 够用；如果连 MD5 都懒得引依赖，至少别用一个会让短字符串聚类的函数。</p>
+<p>复测方法：固定 4 节点、10 万 key，跑 <code>hash()</code> 两个版本，打印各节点 key 数。改前 <code>&#123;A=100000&#125;</code>，改后是 200 个虚拟节点下的 26876 &#x2F; 20343 那一组。</p>
+<h3 id="修法-2：虚拟节点数按均匀度目标选，不盲目加倍"><a href="#修法-2：虚拟节点数按均匀度目标选，不盲目加倍" class="headerlink" title="修法 2：虚拟节点数按均匀度目标选，不盲目加倍"></a>修法 2：虚拟节点数按均匀度目标选，不盲目加倍</h3><p>问题（50 与 200 的 CV 只差 0.1 个百分点【原始实测】）→ 修法：先把虚拟节点数定在 200，它已经把 CV 从 1 个虚拟节点的 93.6% 压到 10.8%；真要把 CV 做到 3% 这一档，直接上 1000 个。为什么：50 到 200 这一段的改善被随机性淹没，多花内存换不到可见的均匀度。边界：虚拟点越多，环越大、内存和查找成本越高，1000 个是 5 节点 × 200 的实测规模，节点数变化时按总虚拟点数估算。</p>
+<h3 id="修法-3：增删走”复制环-只删自己的点”"><a href="#修法-3：增删走”复制环-只删自己的点”" class="headerlink" title="修法 3：增删走”复制环 + 只删自己的点”"></a>修法 3：增删走”复制环 + 只删自己的点”</h3><p>问题（下线 D 有 20343 个 key 要改归属，取模要迁 75%【原始实测】）→ 修法：就是前面代码里的 <code>addNode</code> &#x2F; <code>removeNode</code>——复制环、增删该节点的虚拟点、切引用，环本身只给新归属，不做数据搬迁。为什么：虚拟点分散在整条环上，删掉一个节点只影响它虚拟点右侧那一小段，其余 key 的 <code>ceilingEntry</code> 结果不变，所以实测”原本不属于 D 的 0 个”。边界：节点下线后数据迁移本身不在环里——缓存场景可以直接让数据重新加载，存储场景需要显式搬迁【文档，原始答案】；节点有权重差异时按权重分配不同数量的虚拟节点。</p>
+<h3 id="修法-4：读路径用写时复制，不每次读加锁"><a href="#修法-4：读路径用写时复制，不每次读加锁" class="headerlink" title="修法 4：读路径用写时复制，不每次读加锁"></a>修法 4：读路径用写时复制，不每次读加锁</h3><p>问题（120 万次并发读要稳【原始实测】）→ 修法：<code>ring</code> 声明 <code>volatile</code>，写方法 <code>synchronized</code> 且复制整环后整体切换，<code>getNode</code> 只读一次 <code>ring</code> 到局部变量。为什么：读者手里的快照始终是一张完整、不再被修改的环，不需要锁就能一致；写者复制的开销只在低频增删时出现。边界：这是【经验值】的选型——写很频繁时复制整环的成本会上去，那种场景要换别的方案；另外 <code>getNode</code> 里必须先判空环再取 <code>ceilingEntry</code>，漏了回绕（<code>e != null ? e : firstEntry()</code>）会在 key 哈希超过最大虚拟点时返回 <code>null</code>。</p>
+<h3 id="修法-5：虚拟点映射用-putIfAbsent-带值-remove"><a href="#修法-5：虚拟点映射用-putIfAbsent-带值-remove" class="headerlink" title="修法 5：虚拟点映射用 putIfAbsent + 带值 remove"></a>修法 5：虚拟点映射用 <code>putIfAbsent</code> + 带值 <code>remove</code></h3><p>问题（题库参考代码的冲突处理）→ 修法：按 12 号原答案的写法，<code>addNode</code> 用 <code>next.putIfAbsent(hash(...), node)</code>，<code>removeNode</code> 用 <code>next.remove(hash(...), node)</code>。【文档，原始答案】题库代码在虚拟节点哈希冲突时有一个小缺陷：<code>put</code> 会覆盖别人的点，<code>remove</code> 又会把属于别人的点删掉；这里改成带值的 <code>remove(key, value)</code>，只有点确实属于该节点才删。为什么：冲突时”后来者覆盖”会让先到的节点凭空丢虚拟点，而普通 <code>remove(key)</code> 只看坐标不看归属，会误删别人的点。边界：MD5 取 8 字节的冲突概率极低，但边界要想到；这条在实测里没有构造出冲突场景【待核实】，是原答案指出的代码级修正，不属于 38 号的实测数字。</p>
+<h2 id="前后对比"><a href="#前后对比" class="headerlink" title="前后对比"></a>前后对比</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>改前 &#x2F; 对照</th>
+<th>改后 &#x2F; 本实现【原始实测】</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>10 万 key 的节点归属（<code>hashCode</code>）</td>
+<td>全部落节点 A，<code>&#123;A=100000&#125;</code></td>
+<td>MD5 + 200 虚拟节点：26876 &#x2F; 20343</td>
+</tr>
+<tr>
+<td>CV（1 → 200 虚拟节点）</td>
+<td>93.6%</td>
+<td>10.8%（1000 个才到 2.9%）</td>
+</tr>
+<tr>
+<td>下线 D 的迁移量</td>
+<td>取模 % 4 → % 3：75%</td>
+<td>20343 个 &#x2F; 20.3%，非 D 的 key 动 0 个</td>
+</tr>
+<tr>
+<td>新增第 5 节点迁移量</td>
+<td>取模 % 4 → % 5：80%</td>
+<td>18.6%（理想 20%）</td>
+</tr>
+<tr>
+<td>虚拟节点哈希冲突</td>
+<td><code>put</code> 覆盖 + <code>remove(key)</code> 误删【文档，原始答案】</td>
+<td><code>putIfAbsent</code> + 带值 <code>remove</code></td>
+</tr>
+<tr>
+<td>1 写 4 读 120 万次</td>
+<td>每次读加锁【经验值】</td>
+<td>写时复制：读到空 0 次、非法节点 0 个</td>
+</tr>
+</tbody></table>
+<p>数字是单机、单次、小规模实验，给的是量级和方法，不外推生产 SLA。</p>
+<h2 id="防复发"><a href="#防复发" class="headerlink" title="防复发"></a>防复发</h2><ul>
+<li>哈希函数写死在 <code>hash()</code> 里用 MD5 &#x2F; MurmurHash，加单测断言”10 万 key 不能全落一个节点”，防止有人换成 <code>String.hashCode()</code>；</li>
+<li>虚拟节点数配置化，默认 200，改数之前先对照均匀度表，别凭感觉加倍；</li>
+<li><code>addNode</code> &#x2F; <code>removeNode</code> 固定用”复制 + 切引用”模板，code review 看到 <code>ring.put</code> 直接打回；</li>
+<li><code>putIfAbsent</code> 和带值 <code>remove</code> 写进代码模板，禁止在虚拟点映射上用裸 <code>put</code> &#x2F; <code>remove(key)</code>；</li>
+<li><code>getNode</code> 的判空和回绕两个分支各配一个单测：空环返回 <code>null</code>、key 哈希大于最大虚拟点时落到第一个点；</li>
+<li>增删迁移的验收口径固定成”非目标节点的 key 动 0 个”，用一次下线 + 一次重新加入的归属全量比对来验。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「虚拟节点越多越好，200 肯定比 50 均匀」</strong> —— 实测 50 的 CV 是 10.7%、200 是 10.8%，单次实验没测出差别；38 号原文明确说这组差异被随机性淹没、没有多次取平均【待核实】。要降到 3% 得看 1000 个那一档。</li>
+<li><strong>「<code>hashCode()</code> 只是分布差一点，将就能用」</strong> —— 实测是直接退化：10 万 key 全落节点 A，10 个和 200 个虚拟节点都一样，整张环塌成一个点，偏差远不止”稍微”。</li>
+<li><strong>「一致性哈希增删节点完全不用迁移数据」</strong> —— 环只告诉你新归属。下线 D 仍迁了 20343 个 key（20.3%），只是其他节点的 0 个被动过；缓存可以靠重新加载，存储要显式搬迁。</li>
+<li><strong>「加了 <code>volatile</code> 就不用判空环 &#x2F; 不用回绕」</strong> —— <code>volatile</code> 只保证看到完整快照，空环时 <code>firstEntry()</code> 会 NPE，key 哈希超过最大虚拟点时 <code>ceilingEntry</code> 返回 <code>null</code> 也要回绕，这两个分支跟并发无关。</li>
+<li><strong>「虚拟点冲突概率极低，不用管」</strong> —— 概率低不代表写法可以错：<code>put</code> 覆盖会丢点，<code>remove(key)</code> 会误删别人的点。这是代码级缺陷【文档，原始答案】，实测没有构造出冲突场景【待核实】。</li>
+<li><strong>边界与证据范围</strong> —— 全部是 38 号素材的【原始实测】，规模固定为 4 节点 &#x2F; 10 万 key、同一台机器单次运行；原答案代码的说法标【文档，原始答案】，写时复制的选型标【经验值】，不外推生产 SLA。本次只在 JDK 21 下跑过，JDK 8 &#x2F; 17 等版本未测【待核实】。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>四组必记数字【原始实测】：200 个虚拟节点 CV 10.8%、50 个 10.7%（差异被随机性淹没），1000 个 2.9%；<code>hashCode</code> 下 10 万 key 全落 A；下线 D 迁 20343 个 &#x2F; 20.3%、非 D 的 0 个，取模迁 75%；新增第 5 节点迁 18.6%，取模 80%。</li>
+<li>五处修正对位：哈希函数用 MD5；虚拟节点数按均匀度目标定在 200（要 3% 上 1000）；增删复制环只删自己的点；读路径写时复制并保留判空与回绕；虚拟点映射用 <code>putIfAbsent</code> + 带值 <code>remove</code>。</li>
+<li>并发的验收口径是 1 写 4 读 120 万次、读到空 0 次 &#x2F; 非法节点 0 个，靠 <code>volatile</code> 快照切换实现，不让每次读加锁。</li>
+<li>下线节点后数据搬迁不在环内；缓存可重新加载，存储要显式搬迁；有权重差异时按权重分配虚拟节点数。</li>
+<li>所有数字是 4 节点 &#x2F; 10 万 key 的单机单次实测，用来比较相对关系；50 与 200 的差异和哈希冲突场景没有多次实验支撑，标【待核实】。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E5%B9%B6%E5%8F%91/" rel="tag"># 并发</a>
+              <a href="/tags/%E4%B8%80%E8%87%B4%E6%80%A7%E5%93%88%E5%B8%8C/" rel="tag"># 一致性哈希</a>
+              <a href="/tags/%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9/" rel="tag"># 虚拟节点</a>
+              <a href="/tags/%E6%89%8B%E5%86%99%E4%BB%A3%E7%A0%81/" rel="tag"># 手写代码</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E9%99%90%E6%B5%81%E4%B8%89%E4%BB%B6%E5%A5%97/" rel="prev" title="while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑">
+                  <i class="fa fa-angle-left"></i> while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E5%8D%95%E4%BE%8B%E7%BA%BF%E7%A8%8B%E5%AE%89%E5%85%A8DCL%E4%B8%8Evolatile/" rel="next" title="40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界">
+                  40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

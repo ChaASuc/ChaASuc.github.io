@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 520" width="1000" height="520" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <rect width="1000" height="520" fill="#f8fafc"/>
+  <text x="500" y="34" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">Redis 五种基础数据结构：差异只在 value 的组织方式</text>
+  <text x="500" y="58" text-anchor="middle" font-size="12.5" fill="#64748b">所有结构都以唯一的 key 字符串命名，区别在 value —— 附现代底层实现（Redis 7+）</text>
+
+  <g font-size="13">
+    <!-- String -->
+    <rect x="30" y="85" width="290" height="120" rx="10" fill="#ffffff" stroke="#dc2626" stroke-width="2"/>
+    <text x="50" y="112" font-size="16" font-weight="700" fill="#991b1b">String</text>
+    <text x="50" y="136" fill="#475569">类比 Java：String</text>
+    <text x="50" y="158" fill="#475569">底层：SDS（简单动态字符串）</text>
+    <text x="50" y="180" fill="#475569">场景：缓存用户信息（JSON）</text>
+    <text x="255" y="195" text-anchor="end" font-size="11" fill="#dc2626">value 上限 512MB</text>
+
+    <!-- List -->
+    <rect x="355" y="85" width="290" height="120" rx="10" fill="#ffffff" stroke="#f59e0b" stroke-width="2"/>
+    <text x="375" y="112" font-size="16" font-weight="700" fill="#92400e">List</text>
+    <text x="375" y="136" fill="#475569">类比 Java：LinkedList</text>
+    <text x="375" y="158" fill="#475569">底层：quicklist（链表+压缩列表）</text>
+    <text x="375" y="180" fill="#475569">场景：异步队列、消息流</text>
+    <text x="375" y="198" font-size="11" fill="#f59e0b">头尾增删 O(1)，索引 O(n)</text>
+
+    <!-- Hash -->
+    <rect x="680" y="85" width="290" height="120" rx="10" fill="#ffffff" stroke="#2563eb" stroke-width="2"/>
+    <text x="700" y="112" font-size="16" font-weight="700" fill="#1e3a8a">Hash</text>
+    <text x="700" y="136" fill="#475569">类比 Java：HashMap</text>
+    <text x="700" y="158" fill="#475569">底层：listpack / hashtable</text>
+    <text x="700" y="180" fill="#475569">场景：对象字段部分存取</text>
+    <text x="700" y="198" font-size="11" fill="#2563eb">小对象用 listpack 省内存</text>
+
+    <!-- Set -->
+    <rect x="180" y="235" width="290" height="120" rx="10" fill="#ffffff" stroke="#16a34a" stroke-width="2"/>
+    <text x="200" y="262" font-size="16" font-weight="700" fill="#166534">Set</text>
+    <text x="200" y="286" fill="#475569">类比 Java：HashSet</text>
+    <text x="200" y="308" fill="#475569">底层：hashtable / intset</text>
+    <text x="200" y="330" fill="#475569">场景：去重、共同好友</text>
+    <text x="200" y="348" font-size="11" fill="#16a34a">无序、唯一，value 均为 NULL</text>
+
+    <!-- ZSet -->
+    <rect x="530" y="235" width="290" height="120" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+    <text x="550" y="262" font-size="16" font-weight="700" fill="#5b21b6">ZSet</text>
+    <text x="550" y="286" fill="#475569">类比 Java：SortedSet+HashMap</text>
+    <text x="550" y="308" fill="#475569">底层：skiplist（跳跃表）+ hashtable</text>
+    <text x="550" y="330" fill="#475569">场景：粉丝列表、成绩排名</text>
+    <text x="550" y="348" font-size="11" fill="#7c3aed">score 作为排序权重</text>
+  </g>
+
+  <!-- 底部提示 -->
+  <rect x="30" y="385" width="940" height="115" rx="8" fill="#dbeafe"/>
+  <text x="50" y="410" font-size="14" font-weight="700" fill="#1e3a8a">高版本底层演进（Redis 3.x → 7.x）</text>
+  <text x="50" y="435" font-size="12.5" fill="#1e3a8a">· list：早期 ziplist + 双向链表 → Redis 3.2 起统一为 quicklist　· hash/set/zset 小对象：ziplist → Redis 7.0 起改为 listpack</text>
+  <text x="50" y="458" font-size="12.5" fill="#1e3a8a">· Redis 7.0：listpack 全面替代 ziplist，更省内存、无级联更新问题</text>
+  <text x="50" y="481" font-size="12.5" fill="#1e3a8a">· 记忆技巧：这些数据结构的底层都是"小对象用紧凑连续内存，大对象才用链表/哈希表"</text>
+</svg>

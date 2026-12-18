@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 480" width="900" height="480" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#2563eb"/>
+    </marker>
+    <marker id="b" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#dc2626"/>
+    </marker>
+  </defs>
+  <rect width="900" height="480" fill="#f8fafc"/>
+  <text x="450" y="34" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">双亲委派模型：先向上委托，失败后自己加载</text>
+
+  <!-- 四层加载器 -->
+  <rect x="330" y="60" width="240" height="52" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="2"/>
+  <text x="450" y="82" text-anchor="middle" font-size="15" font-weight="700" fill="#1e3a8a">启动类加载器 Bootstrap</text>
+  <text x="450" y="102" text-anchor="middle" font-size="11.5" fill="#1e40af">C++ 实现 / JDK 9+ 内置 · 加载核心类库</text>
+
+  <rect x="330" y="150" width="240" height="52" rx="8" fill="#e0f2fe" stroke="#0284c7" stroke-width="2"/>
+  <text x="450" y="172" text-anchor="middle" font-size="15" font-weight="700" fill="#075985">扩展类加载器 Extension</text>
+  <text x="450" y="192" text-anchor="middle" font-size="11.5" fill="#0369a1">加载 ext 目录（JDK 9+ 改为平台类加载器）</text>
+
+  <rect x="330" y="240" width="240" height="52" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+  <text x="450" y="262" text-anchor="middle" font-size="15" font-weight="700" fill="#166534">系统类加载器 Application</text>
+  <text x="450" y="282" text-anchor="middle" font-size="11.5" fill="#15803d">加载 CLASSPATH 下的应用类</text>
+
+  <rect x="330" y="330" width="240" height="52" rx="8" fill="#fef3c7" stroke="#d97706" stroke-width="2"/>
+  <text x="450" y="352" text-anchor="middle" font-size="15" font-weight="700" fill="#92400e">自定义类加载器 Custom</text>
+  <text x="450" y="372" text-anchor="middle" font-size="11.5" fill="#b45309">继承 ClassLoader，重写 findClass</text>
+
+  <!-- 向上委托箭头（蓝色） -->
+  <line x1="420" y1="330" x2="420" y2="284" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="420" y1="240" x2="420" y2="204" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+  <line x1="420" y1="150" x2="420" y2="114" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+  <text x="255" y="130" font-size="12.5" fill="#2563eb" font-weight="600">① 向上委托</text>
+  <text x="255" y="150" font-size="11.5" fill="#2563eb">loadClass 逐层委托父加载器</text>
+
+  <!-- 向下加载箭头（红色） -->
+  <line x1="480" y1="114" x2="480" y2="148" stroke="#dc2626" stroke-width="2" marker-end="url(#b)"/>
+  <line x1="480" y1="204" x2="480" y2="238" stroke="#dc2626" stroke-width="2" marker-end="url(#b)"/>
+  <line x1="480" y1="294" x2="480" y2="328" stroke="#dc2626" stroke-width="2" marker-end="url(#b)"/>
+  <text x="640" y="250" font-size="12.5" fill="#dc2626" font-weight="600">② 父加载不了</text>
+  <text x="640" y="270" font-size="11.5" fill="#dc2626">才由自己尝试加载</text>
+
+  <text x="450" y="440" text-anchor="middle" font-size="13" fill="#475569">设计目的：避免类重复加载 + 保护 Java 核心类库不被篡改（如自定义 java.lang.String 永远不会被加载）</text>
+</svg>

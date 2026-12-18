@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清源码编译能自定义模块和版本，yum 胜在省事且自带 systemd。但在 2026 年的 CentOS 7 上，两条路都得先过 EOL 换源和防火墙这两关，否则命令敲完、服务起来，浏览器照样打不开。本文按”照着做能跑”的标准，把依赖、编译、用户、放行 80、验证逐条串起来，顺手把最容易踩的 6 个坑标出来。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清">
+<meta property="og:url" content="https://chaasuc.github.io/2019/02/13/Nginx-CentOS7.x/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清源码编译能自定义模块和版本，yum 胜在省事且自带 systemd。但在 2026 年的 CentOS 7 上，两条路都得先过 EOL 换源和防火墙这两关，否则命令敲完、服务起来，浏览器照样打不开。本文按”照着做能跑”的标准，把依赖、编译、用户、放行 80、验证逐条串起来，顺手把最容易踩的 6 个坑标出来。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2019-02-13T10:21:45.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Linux">
+<meta property="article:tag" content="Nginx">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/02/13/Nginx-CentOS7.x/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/02/13/Nginx-CentOS7.x/","path":"2019/02/13/Nginx-CentOS7.x/","title":"CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#CentOS-7-%E8%A3%85-Nginx-%E7%85%A7%E7%9D%80%E5%81%9A%E5%B0%B1%E8%B8%A9%E7%9A%84-6-%E4%B8%AA%E5%9D%91%EF%BC%9A%E7%BC%96%E8%AF%91%E3%80%81EPEL-%E4%B8%8E%E9%98%B2%E7%81%AB%E5%A2%99%E4%B8%80%E6%AC%A1%E8%AE%B2%E6%B8%85"><span class="nav-number">1.</span> <span class="nav-text">CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%85%88%E7%9C%8B%E6%B8%85%EF%BC%9A%E7%85%A7%E7%9D%80%E5%81%9A%E6%9C%80%E5%AE%B9%E6%98%93%E8%B8%A9%E7%9A%84-6-%E4%B8%AA%E5%9D%91"><span class="nav-number">1.1.</span> <span class="nav-text">一、先看清：照着做最容易踩的 6 个坑</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%AE%89%E8%A3%85%E5%89%8D%E5%87%86%E5%A4%87"><span class="nav-number">1.2.</span> <span class="nav-text">二、安装前准备</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E5%86%85%E6%A0%B8%E4%B8%8E-I-O-%E6%A8%A1%E5%9E%8B"><span class="nav-number">1.2.1.</span> <span class="nav-text">2.1 内核与 I&#x2F;O 模型</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E4%BE%9D%E8%B5%96%E5%AE%89%E8%A3%85"><span class="nav-number">1.2.2.</span> <span class="nav-text">2.2 依赖安装</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-EOL-%E5%90%8E%E7%9A%84%E6%8D%A2%E6%BA%90%EF%BC%88%E5%85%B3%E9%94%AE%E5%89%8D%E6%8F%90%EF%BC%89"><span class="nav-number">1.2.3.</span> <span class="nav-text">2.3 EOL 后的换源（关键前提）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%BA%90%E7%A0%81%E7%BC%96%E8%AF%91%E5%AE%89%E8%A3%85"><span class="nav-number">1.3.</span> <span class="nav-text">三、源码编译安装</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%90%AF%E5%8A%A8%E3%80%81%E6%94%BE%E8%A1%8C%E4%B8%8E%E9%AA%8C%E8%AF%81"><span class="nav-number">1.4.</span> <span class="nav-text">四、启动、放行与验证</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E5%B8%B8%E7%94%A8%E6%93%8D%E4%BD%9C%E5%91%BD%E4%BB%A4"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 常用操作命令</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E6%BA%90%E7%A0%81%E7%BC%96%E8%AF%91%E6%96%B9%E5%BC%8F%E7%9A%84-systemd-%E6%89%98%E7%AE%A1"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 源码编译方式的 systemd 托管</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E6%94%BE%E8%A1%8C-80-%E7%AB%AF%E5%8F%A3%E5%B9%B6%E9%AA%8C%E8%AF%81"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 放行 80 端口并验证</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81yum-%E5%AE%89%E8%A3%85-Nginx"><span class="nav-number">1.5.</span> <span class="nav-text">五、yum 安装 Nginx</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E7%89%88%E6%9C%AC%E4%B8%8E%E9%AB%98%E7%89%88%E6%9C%AC%E6%8F%90%E7%A4%BA"><span class="nav-number">1.6.</span> <span class="nav-text">六、版本与高版本提示</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/02/13/Nginx-CentOS7.x/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-02-13 18:21:45" itemprop="dateCreated datePublished" datetime="2019-02-13T18:21:45+08:00">2019-02-13</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Nginx/" itemprop="url" rel="index"><span itemprop="name">Nginx</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="CentOS-7-装-Nginx-照着做就踩的-6-个坑：编译、EPEL-与防火墙一次讲清"><a href="#CentOS-7-装-Nginx-照着做就踩的-6-个坑：编译、EPEL-与防火墙一次讲清" class="headerlink" title="CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清"></a>CentOS 7 装 Nginx 照着做就踩的 6 个坑：编译、EPEL 与防火墙一次讲清</h1><p>源码编译能自定义模块和版本，yum 胜在省事且自带 systemd。但在 2026 年的 CentOS 7 上，<strong>两条路都得先过 EOL 换源和防火墙这两关</strong>，否则命令敲完、服务起来，浏览器照样打不开。本文按”照着做能跑”的标准，把依赖、编译、用户、放行 80、验证逐条串起来，顺手把最容易踩的 6 个坑标出来。</p>
+<span id="more"></span>
+
+<h2 id="一、先看清：照着做最容易踩的-6-个坑"><a href="#一、先看清：照着做最容易踩的-6-个坑" class="headerlink" title="一、先看清：照着做最容易踩的 6 个坑"></a>一、先看清：照着做最容易踩的 6 个坑</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>坑</th>
+<th>后果</th>
+<th>本文解法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>CentOS 7 已 EOL，官方 yum 源归档</td>
+<td><code>yum install</code> 直接失败</td>
+<td>第二节的 vault 换源（<strong>待核实</strong>实际可用性）</td>
+</tr>
+<tr>
+<td>2</td>
+<td>依赖没装齐</td>
+<td><code>./configure</code> 报 <code>PCRE library not found</code> 等</td>
+<td>GCC &#x2F; PCRE &#x2F; zlib &#x2F; OpenSSL 一次装齐</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>make&amp;make install</code> 写成单个 <code>&amp;</code></td>
+<td>make 还在后台跑，install 已经开始</td>
+<td>必须用 <code>&amp;&amp;</code>（前一步成功才执行后一步）</td>
+</tr>
+<tr>
+<td>4</td>
+<td>只说”用 nginx 用户跑”却没创建用户</td>
+<td>启动报错或被迫 root 运行</td>
+<td>幂等的 <code>groupadd</code> &#x2F; <code>useradd</code> 命令</td>
+</tr>
+<tr>
+<td>5</td>
+<td>装完不放行 80 端口</td>
+<td>页面打不开，”明明启动成功”</td>
+<td><code>firewall-cmd</code> + 云安全组 + <code>curl</code> 验证</td>
+</tr>
+<tr>
+<td>6</td>
+<td>只有手动启动，没做托管与验证</td>
+<td>重启后服务消失，出问题无从定位</td>
+<td>手写 <code>nginx.service</code> + <code>nginx -t</code> + <code>ps</code> 检查</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p><strong>时代前提（截至 2026-11）</strong>：CentOS 7 已于 <strong>2024-06-30 EOL</strong>，官方源归档，默认的 <code>mirrorlist.centos.org</code> 大多已不可解析。新项目请直接使用 <strong>CentOS Stream 9 &#x2F; Rocky Linux 9 &#x2F; AlmaLinux 9</strong>；本文命令用于维护存量环境。换源后能否正常安装<strong>待核实</strong>，取决于读者机器的实际源状态。</p>
+</blockquote>
+<h2 id="二、安装前准备"><a href="#二、安装前准备" class="headerlink" title="二、安装前准备"></a>二、安装前准备</h2><h3 id="2-1-内核与-I-O-模型"><a href="#2-1-内核与-I-O-模型" class="headerlink" title="2.1 内核与 I&#x2F;O 模型"></a>2.1 内核与 I&#x2F;O 模型</h3><ol>
+<li><strong>Linux 内核 2.6 及以上</strong>：只有 2.6 之后才支持 <strong>epoll</strong>（Linux 2.6 起内核支持的 I&#x2F;O 多路复用机制）；在此之前使用 select&#x2F;poll 多路复用 I&#x2F;O 模型，无法解决高并发压力问题。查看内核版本：</li>
+</ol>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">uname</span> -a</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-2-依赖安装"><a href="#2-2-依赖安装" class="headerlink" title="2.2 依赖安装"></a>2.2 依赖安装</h3><ul>
+<li><strong>GCC 编译器</strong>：Nginx 不直接提供二进制程序，需下载源码编译；</li>
+<li><strong>PCRE 库</strong>：支持正则表达式（location 正则匹配依赖它）；</li>
+<li><strong>zlib 库</strong>：用于对 HTTP 包内容做 gzip 压缩；</li>
+<li><strong>OpenSSL 开发库</strong>：支持 HTTPS（SSL 协议）及 MD5、SHA1 等散列函数。</li>
+</ul>
+<p>统一安装：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">yum -y install make zlib zlib-devel gcc-c++ libtool openssl openssl-devel pcre pcre-devel</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-3-EOL-后的换源（关键前提）"><a href="#2-3-EOL-后的换源（关键前提）" class="headerlink" title="2.3 EOL 后的换源（关键前提）"></a>2.3 EOL 后的换源（关键前提）</h3><p>EOL 后默认源不可用，先把基础源切到 vault 归档，再重建缓存：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 将 mirrorlist 注释掉，并把 baseurl 指向 vault 归档</span></span><br><span class="line">sed -i <span class="string">&#x27;s|^mirrorlist=|#mirrorlist=|; s|^#baseurl=http://mirror.centos.org|baseurl=https://vault.centos.org|&#x27;</span> \</span><br><span class="line">  /etc/yum.repos.d/CentOS-Base.repo</span><br><span class="line">yum makecache</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>注意”先靠旧源装 wget、再用 wget 换源”的死循环：换源期间用系统自带 <code>curl</code> 下载文件，别依赖尚未安装的 wget。上述命令在 2026-11 的实际效果<strong>待核实</strong>，请以本机 <code>yum makecache</code> 结果为准。</p>
+</blockquote>
+<h2 id="三、源码编译安装"><a href="#三、源码编译安装" class="headerlink" title="三、源码编译安装"></a>三、源码编译安装</h2><p>先看整体流程与失败分支，再逐条执行命令：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;安装依赖&lt;br/&gt;gcc pcre zlib openssl&quot;] --&gt; B[&quot;下载 nginx-1.8.1.tar.gz&quot;]
+    B --&gt; C[&quot;解压到 /usr/local/&quot;]
+    C --&gt; D[&quot;创建 nginx 用户与组&quot;]
+    D --&gt; E[&quot;configure 配置模块与安装路径&quot;]
+    E --&gt; F[&quot;make&quot;]
+    F --&gt; G&#123;&quot;编译成功?&quot;&#125;
+    G --&gt;|&quot;是&quot;| H[&quot;make install&quot;]
+    G --&gt;|&quot;否&quot;| I[&quot;看报错排错后重试&quot;]
+    H --&gt; J[&quot;nginx -t 校验后启动&quot;]</code></pre>
+
+<p>下载与解压。优先用系统自带 <code>curl</code>，避免 EOL 后 wget 装不上：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">curl -O https://nginx.org/download/nginx-1.8.1.tar.gz</span><br><span class="line"><span class="comment"># 或：wget https://nginx.org/download/nginx-1.8.1.tar.gz  # 需已安装 wget</span></span><br><span class="line">tar -zxvf nginx-1.8.1.tar.gz -C /usr/local/</span><br></pre></td></tr></table></figure>
+
+<p>创建 nginx 用户和组。用 <code>getent</code> &#x2F; <code>id</code> 做幂等判断，脚本整段重跑不会因”用户已存在”中断：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">getent group nginx &gt;/dev/null || groupadd nginx</span><br><span class="line"><span class="built_in">id</span> -u nginx &gt;/dev/null || useradd nginx -g nginx -s /sbin/nologin</span><br><span class="line"><span class="built_in">mkdir</span> -p /usr/local/nginx</span><br><span class="line"><span class="built_in">cd</span> /usr/local/nginx-1.8.1/</span><br></pre></td></tr></table></figure>
+
+<p>配置编译参数并安装：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">./configure \</span><br><span class="line">  --user=nginx \</span><br><span class="line">  --group=nginx \</span><br><span class="line">  --prefix=/usr/local/nginx \</span><br><span class="line">  --with-http_stub_status_module \</span><br><span class="line">  --with-http_ssl_module</span><br><span class="line">make &amp;&amp; make install   <span class="comment"># &amp;&amp; 表示前一步成功才执行后一步，勿写成单个 &amp;</span></span><br></pre></td></tr></table></figure>
+
+<p>各参数的含义：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>--prefix</code></td>
+<td>安装根目录，决定后续的 <code>/usr/local/nginx/sbin/nginx</code> 与配置路径</td>
+</tr>
+<tr>
+<td><code>--user</code> &#x2F; <code>--group</code></td>
+<td>worker 进程降权运行时使用的用户&#x2F;组</td>
+</tr>
+<tr>
+<td><code>--with-http_stub_status_module</code></td>
+<td>开启状态监控端点 <code>/nginx_status</code>，便于采集连接数</td>
+</tr>
+<tr>
+<td><code>--with-http_ssl_module</code></td>
+<td>启用 HTTPS（SSL&#x2F;TLS）支持</td>
+</tr>
+</tbody></table>
+<p>关于运行用户，有一点必须说清：<strong>master 进程必须以 root 启动</strong>，因为 80 是小于 1024 的特权端口，只有 root 能 <code>bind()</code>；worker 则由 master 按 <code>--user=nginx</code> 自动降权。若全程用非 root 执行 <code>./sbin/nginx</code>，会报 <code>bind() to 0.0.0.0:80 failed (13: Permission denied)</code>。改用 8080 等高端口则无此限制。</p>
+<h2 id="四、启动、放行与验证"><a href="#四、启动、放行与验证" class="headerlink" title="四、启动、放行与验证"></a>四、启动、放行与验证</h2><h3 id="4-1-常用操作命令"><a href="#4-1-常用操作命令" class="headerlink" title="4.1 常用操作命令"></a>4.1 常用操作命令</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">cd</span> /usr/local/nginx</span><br><span class="line">./sbin/nginx              <span class="comment"># 启动（root 启动 master，worker 自动降权）</span></span><br><span class="line">./sbin/nginx -s reload    <span class="comment"># 平滑重载配置，不中断现有连接</span></span><br><span class="line">./sbin/nginx -s quit      <span class="comment"># 优雅停止：处理完存量请求再退出</span></span><br><span class="line">./sbin/nginx -s stop      <span class="comment"># 快速停止</span></span><br><span class="line">./sbin/nginx -t           <span class="comment"># 校验配置文件语法</span></span><br></pre></td></tr></table></figure>
+
+<p>查看进程与强制停止：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">ps -ef | grep nginx</span><br><span class="line"><span class="built_in">kill</span> &lt;进程号&gt;              <span class="comment"># 优先用 TERM 优雅停止；无响应时再考虑 kill -9</span></span><br></pre></td></tr></table></figure>
+
+<p>注意 <code>reload</code> 是<strong>平滑重载</strong>而非”重启”：master 校验配置后派生新 worker 接管连接，旧 worker 处理完存量请求再退出，整个过程不断连。</p>
+<h3 id="4-2-源码编译方式的-systemd-托管"><a href="#4-2-源码编译方式的-systemd-托管" class="headerlink" title="4.2 源码编译方式的 systemd 托管"></a>4.2 源码编译方式的 systemd 托管</h3><p>手动 <code>./sbin/nginx</code> 启动，机器重启后不会自动拉起。源码编译没有自带单元文件，需手写 <code>/etc/systemd/system/nginx.service</code>（yum 安装自带，无需手写）：</p>
+<figure class="highlight ini"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="section">[Unit]</span></span><br><span class="line"><span class="attr">Description</span>=nginx</span><br><span class="line"><span class="attr">After</span>=network.target</span><br><span class="line"></span><br><span class="line"><span class="section">[Service]</span></span><br><span class="line"><span class="attr">Type</span>=forking</span><br><span class="line"><span class="attr">PIDFile</span>=/usr/local/nginx/logs/nginx.pid</span><br><span class="line"><span class="attr">ExecStart</span>=/usr/local/nginx/sbin/nginx</span><br><span class="line"><span class="attr">ExecReload</span>=/usr/local/nginx/sbin/nginx -s reload</span><br><span class="line"><span class="attr">ExecStop</span>=/usr/local/nginx/sbin/nginx -s quit</span><br><span class="line"><span class="attr">PrivateTmp</span>=<span class="literal">true</span></span><br><span class="line"></span><br><span class="line"><span class="section">[Install]</span></span><br><span class="line"><span class="attr">WantedBy</span>=multi-user.target</span><br></pre></td></tr></table></figure>
+
+<p><code>PIDFile</code> 需与 <code>nginx.conf</code> 中的 <code>pid logs/nginx.pid;</code> 保持一致。启用服务：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">systemctl daemon-reload</span><br><span class="line">systemctl <span class="built_in">enable</span> nginx</span><br><span class="line">systemctl start nginx</span><br><span class="line">systemctl status nginx</span><br></pre></td></tr></table></figure>
+
+<h3 id="4-3-放行-80-端口并验证"><a href="#4-3-放行-80-端口并验证" class="headerlink" title="4.3 放行 80 端口并验证"></a>4.3 放行 80 端口并验证</h3><p>为什么放行 80 是必需的一环：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    C[&quot;客户端&quot;] --&gt; FW[&quot;firewalld / 云安全组&lt;br/&gt;放行 80&quot;]
+    FW --&gt; P[&quot;80 端口&quot;]
+    P --&gt; M[&quot;master 进程&lt;br/&gt;root 绑定特权端口&quot;]
+    M --&gt; W[&quot;worker 进程&lt;br/&gt;降权为 nginx 用户&quot;]</code></pre>
+
+<p>CentOS 7 默认 <code>firewalld</code> 的 zone 只放行 ssh、dhcpv6-client 等，http 不在其中。放行并验证：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">firewall-cmd --permanent --add-service=http</span><br><span class="line">firewall-cmd --reload</span><br><span class="line"></span><br><span class="line">nginx -t                       <span class="comment"># 或 /usr/local/nginx/sbin/nginx -t</span></span><br><span class="line">curl -I http://127.0.0.1       <span class="comment"># 期望 200 OK / nginx 响应头</span></span><br><span class="line">ps -ef | grep nginx            <span class="comment"># 期望看到 1 个 master + N 个 worker</span></span><br></pre></td></tr></table></figure>
+
+<p>云服务器还需在<strong>安全组</strong>放行 80；若本机 <code>curl</code> 通、外网不通，八成是安全组或 SELinux 的问题。最后再用浏览器访问服务器 IP，看到欢迎页即成功。</p>
+<h2 id="五、yum-安装-Nginx"><a href="#五、yum-安装-Nginx" class="headerlink" title="五、yum 安装 Nginx"></a>五、yum 安装 Nginx</h2><p>yum 方式更省事，但需先安装 EPEL 扩展源（CentOS 默认源不含 nginx）。两条路径的产物与维护方式对比如下：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;源码编译&quot;] --&gt; A1[&quot;./configure 自定义模块&quot;] --&gt; A2[&quot;make &amp;&amp; make install&quot;] --&gt; A3[&quot;/usr/local/nginx/sbin/nginx&quot;]
+    A3 --&gt; A4[&quot;手写 nginx.service 托管&quot;]
+    B[&quot;yum / EPEL&quot;] --&gt; B1[&quot;yum install nginx&quot;] --&gt; B2[&quot;/etc/nginx/nginx.conf&quot;]
+    B2 --&gt; B3[&quot;systemd 单元自带&quot;] --&gt; B4[&quot;升级靠仓库&quot;]</code></pre>
+
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 前提：按第二节完成 vault 换源；仍失败请核实源状态</span></span><br><span class="line">yum install -y epel-release</span><br><span class="line">yum install -y nginx</span><br><span class="line"><span class="comment"># 启动</span></span><br><span class="line">systemctl start nginx</span><br><span class="line"><span class="comment"># 开机自启</span></span><br><span class="line">systemctl <span class="built_in">enable</span> nginx</span><br><span class="line"><span class="comment"># 重启 / 停止 / 配置校验</span></span><br><span class="line">nginx -s reload</span><br><span class="line">nginx -s stop</span><br><span class="line">nginx -t</span><br></pre></td></tr></table></figure>
+
+<p>配置文件路径：<code>/etc/nginx/nginx.conf</code>，站点配置在 <code>/etc/nginx/conf.d/</code>。同样要放行 80（见 4.3）并用 <code>curl</code> 验证。</p>
+<p><strong>源码编译 vs yum &#x2F; 官方仓库，怎么选：</strong></p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>源码编译</th>
+<th>yum &#x2F; 官方仓库</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>版本可控性</td>
+<td>完全自选（含 1.8.1 这类历史版本）</td>
+<td>受仓库版本约束</td>
+</tr>
+<tr>
+<td>自定义模块</td>
+<td><code>--with-xxx</code> 随意增删</td>
+<td>只能用发行方已编译的模块</td>
+</tr>
+<tr>
+<td>升级复杂度</td>
+<td>手动重新编译、替换，成本高</td>
+<td><code>yum update</code> 一条命令</td>
+</tr>
+<tr>
+<td>systemd 集成</td>
+<td>需手写单元文件</td>
+<td>自带，开箱即用</td>
+</tr>
+<tr>
+<td>适用场景</td>
+<td>特殊模块、合规版本锁定、复现历史环境</td>
+<td>生产常规部署、追求可维护性</td>
+</tr>
+</tbody></table>
+<h2 id="六、版本与高版本提示"><a href="#六、版本与高版本提示" class="headerlink" title="六、版本与高版本提示"></a>六、版本与高版本提示</h2><p>版本演进脉络（具体小版本<strong>待核实</strong>，以 nginx.org 为准）：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;1.8.1 · 2016&quot;] --&gt; B[&quot;1.20&quot;] --&gt; C[&quot;1.24 stable&quot;] --&gt; D[&quot;1.26 / 1.28 stable&lt;br/&gt;具体版本待核实&quot;]
+    C --&gt; E[&quot;HTTP/2&lt;br/&gt;--with-http_v2_module&quot;]
+    D --&gt; F[&quot;HTTP/3 QUIC&lt;br/&gt;1.25+ mainline · 待核实&quot;]</code></pre>
+
+<ul>
+<li><strong>版本选择</strong>：nginx-1.8.1 是 2016 年的版本，本文保留它只为<strong>复现历史环境</strong>。截至 2026-11，stable 分支已演进到 1.26&#x2F;1.28 系列（<strong>待核实</strong>，以 nginx.org 为准）。1.8.1 生命周期内曝出的 HTTP&#x2F;2、resolver 等方向的安全问题均无修复，生产环境请升级到 stable 或 mainline 最新版。</li>
+<li><strong>HTTP&#x2F;2 与 HTTP&#x2F;3</strong>：HTTP&#x2F;2 用 <code>--with-http_v2_module</code>；HTTP&#x2F;3（QUIC）需 1.25+ mainline 的 <code>--with-http_v3_module</code> 并替换 SSL 库（quictls &#x2F; BoringSSL &#x2F; LibreSSL 等），当前 stable 是否已合入<strong>待核实</strong>。</li>
+<li><strong>推荐包安装</strong>：yum &#x2F; dnf 或 nginx 官方仓库安装会自动配置 systemd 服务，比”源码编译 + 手写启动脚本”更易维护。</li>
+<li><strong>迁移方向</strong>：新机器直接用 CentOS Stream 9 &#x2F; Rocky Linux 9 &#x2F; AlmaLinux 9，用 <code>dnf install nginx</code> 装 1.26+，不必再走 vault 换源这条路。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”<code>-s reload</code> 就是重启 Nginx”**：错。reload 是平滑重载配置，不中断现有连接；要彻底停服务用 <code>-s quit</code>（优雅）或 <code>-s stop</code>（快速）。</li>
+<li>**”为了安全，worker 也该由 root 跑”**：错。正确姿势是 master 以 root 绑定 80，worker 降权为 nginx 用户；worker 用 root 反而放大风险面。</li>
+<li>**”yum 装完就能浏览器访问”**：错。必须先放行 firewall &#x2F; 安全组的 80 端口，再用 <code>curl -I</code> 验证，否则”启动成功但页面打不开”。</li>
+<li><strong>“CentOS 7 上 yum 命令照抄就能跑”<strong>：截至 2026-11 不一定，EOL 后需先做 vault 换源（效果</strong>待核实</strong>），或干脆迁移到 Rocky &#x2F; AlmaLinux。</li>
+<li>**”源码编译就没法开机自启”**：错。手写 <code>nginx.service</code> 即可纳入 systemd 托管，与 yum 安装体验一致。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>编译前装齐 GCC、PCRE、zlib、OpenSSL 依赖；内核 2.6+ 才支持 epoll；EOL 后先完成 vault 换源。</li>
+<li>编译安装用 <code>make &amp;&amp; make install</code>，并用幂等命令创建 nginx 用户；master 以 root 启动、worker 自动降权。</li>
+<li>常用命令：<code>nginx</code>（启动）、<code>-s reload</code>（平滑重载）、<code>-s quit</code>（优雅停止）、<code>-t</code>（校验配置）；源码编译需手写 systemd 单元。</li>
+<li>yum 安装先装 EPEL，再用 systemd 管理；无论哪种方式，都要放行 80 并用 <code>curl -I</code> + <code>ps -ef</code> 完成验证。</li>
+<li>1.8.1 仅作历史复现，生产请用 1.26&#x2F;1.28 stable（具体版本<strong>待核实</strong>），并规划迁移到 CentOS Stream 9 &#x2F; Rocky &#x2F; AlmaLinux。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Linux/" rel="tag"># Linux</a>
+              <a href="/tags/Nginx/" rel="tag"># Nginx</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/02/13/Hexo-%E9%98%85%E8%AF%BB%E4%B8%8E%E8%AF%84%E8%AE%BA%E5%8A%9F%E8%83%BD/" rel="prev" title="从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战">
+                  <i class="fa fa-angle-left"></i> 从 Valine+LeanCloud 到 Waline+不蒜子：Hexo 评论与阅读量的迁移实战
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/02/15/Nginx%E5%B7%A5%E4%BD%9C%E5%8E%9F%E7%90%86%E8%AF%A6%E8%A7%A3/" rel="next" title="为什么几个 Nginx worker 能扛住上万并发？进程模型、epoll 与惊群一次讲透">
+                  为什么几个 Nginx worker 能扛住上万并发？进程模型、epoll 与惊群一次讲透 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

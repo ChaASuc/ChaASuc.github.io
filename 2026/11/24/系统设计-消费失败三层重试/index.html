@@ -1,0 +1,576 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理“下游抖动时消息该重试几次？死信队列堆了几万条怎么办？怎么防止重试风暴？”这三个问题其实是同一道题的三个面：错误分类决定去哪，重试预算决定能不能撑住，死信治理决定这些消息是不是真的”处理完了”。很多人把重试等同于 requeue，结果一条毒消息把整个队列卡死——那种经典队列 requeue 死循环的实测分析是另一篇故障排查文章的主题，">
+<meta property="og:type" content="article">
+<meta property="og:title" content="消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B6%88%E8%B4%B9%E5%A4%B1%E8%B4%A5%E4%B8%89%E5%B1%82%E9%87%8D%E8%AF%95/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理“下游抖动时消息该重试几次？死信队列堆了几万条怎么办？怎么防止重试风暴？”这三个问题其实是同一道题的三个面：错误分类决定去哪，重试预算决定能不能撑住，死信治理决定这些消息是不是真的”处理完了”。很多人把重试等同于 requeue，结果一条毒消息把整个队列卡死——那种经典队列 requeue 死循环的实测分析是另一篇故障排查文章的主题，">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="死信队列">
+<meta property="article:tag" content="幂等">
+<meta property="article:tag" content="消息重试">
+<meta property="article:tag" content="退避">
+<meta property="article:tag" content="重试风暴">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B6%88%E8%B4%B9%E5%A4%B1%E8%B4%A5%E4%B8%89%E5%B1%82%E9%87%8D%E8%AF%95/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B6%88%E8%B4%B9%E5%A4%B1%E8%B4%A5%E4%B8%89%E5%B1%82%E9%87%8D%E8%AF%95/","path":"2026/11/24/系统设计-消费失败三层重试/","title":"消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E6%B6%88%E6%81%AF%E6%B6%88%E8%B4%B9%E5%A4%B1%E8%B4%A5%E6%80%8E%E4%B9%88%E9%87%8D%E8%AF%95%EF%BC%9F%E4%B8%89%E5%B1%82%E9%87%8D%E8%AF%95%E4%B8%8E%E9%98%B2%E9%A3%8E%E6%9A%B4%EF%BC%8C%E6%AD%BB%E4%BF%A1%E9%98%9F%E5%88%97%E5%A0%86%E5%87%A0%E4%B8%87%E6%9D%A1%E6%80%8E%E4%B9%88%E5%A4%84%E7%90%86"><span class="nav-number">1.</span> <span class="nav-text">消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%85%88%E9%97%AE%E6%B8%85%E4%B8%89%E4%BB%B6%E4%BA%8B"><span class="nav-number">1.1.</span> <span class="nav-text">一、先问清三件事</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%90%84-MQ-%E7%9A%84%E7%8E%B0%E6%88%90%E6%9C%BA%E5%88%B6%EF%BC%9A%E4%BB%A5%E7%89%88%E6%9C%AC%E4%B8%BA%E5%87%86"><span class="nav-number">1.2.</span> <span class="nav-text">二、各 MQ 的现成机制：以版本为准</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#RocketMQ"><span class="nav-number">1.2.1.</span> <span class="nav-text">RocketMQ</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#Kafka"><span class="nav-number">1.2.2.</span> <span class="nav-text">Kafka</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#RabbitMQ"><span class="nav-number">1.2.3.</span> <span class="nav-text">RabbitMQ</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0%EF%BC%9A%E9%94%99%E8%AF%AF%E5%88%86%E7%B1%BB%E5%86%B3%E5%AE%9A%E5%8E%BB%E5%90%91"><span class="nav-number">1.3.</span> <span class="nav-text">三、关键实现：错误分类决定去向</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E9%87%8D%E8%AF%95%E9%A2%84%E7%AE%97%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E9%87%8D%E8%AF%95%E4%BC%9A%E6%94%BE%E5%A4%A7%E6%95%85%E9%9A%9C"><span class="nav-number">1.4.</span> <span class="nav-text">四、重试预算：为什么重试会放大故障</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%AD%BB%E4%BF%A1%E9%98%9F%E5%88%97%E5%A0%86%E4%BA%86%E5%87%A0%E4%B8%87%E6%9D%A1%EF%BC%9A%E5%A4%84%E7%90%86%E6%B5%81%E7%A8%8B"><span class="nav-number">1.5.</span> <span class="nav-text">五、死信队列堆了几万条：处理流程</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、没测到的与边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B6%88%E8%B4%B9%E5%A4%B1%E8%B4%A5%E4%B8%89%E5%B1%82%E9%87%8D%E8%AF%95/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理"><a href="#消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理" class="headerlink" title="消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理"></a>消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理</h1><p>“下游抖动时消息该重试几次？死信队列堆了几万条怎么办？怎么防止重试风暴？”这三个问题其实是同一道题的三个面：<strong>错误分类决定去哪，重试预算决定能不能撑住，死信治理决定这些消息是不是真的”处理完了”<strong>。很多人把重试等同于 <code>requeue</code>，结果一条毒消息把整个队列卡死——那种经典队列 requeue 死循环的实测分析是另一篇故障排查文章的主题，本文不重复，这里聚焦的是</strong>通用的三层重试架构与死信处理体系</strong>：本地即时重试 → 延迟重试队列 → 死信队列，外加贯穿三层的重试预算。</p>
+<span id="more"></span>
+
+<h2 id="一、先问清三件事"><a href="#一、先问清三件事" class="headerlink" title="一、先问清三件事"></a>一、先问清三件事</h2><ol>
+<li><strong>失败原因分类</strong>：<strong>可重试</strong>（下游超时、限流、临时 5xx、数据库死锁）和<strong>不可重试</strong>（参数非法、业务规则不满足、消息体解析失败即”毒消息”）的处理完全不同。分类错了，后面全错。</li>
+<li><strong>消息有没有顺序要求</strong>：顺序消费一条失败会<strong>阻塞同一队列后面的所有消息</strong>，这是重试策略里最大的约束。</li>
+<li><strong>业务能容忍多久</strong>：重试几次、总共多久必须有结果？这决定重试窗口，而不是”重试次数越多越可靠”。</li>
+</ol>
+<p>核心结论先给出：<strong>重试分三层——本地即时重试（少量）→ 延迟重试队列（阶梯退避）→ 死信队列（人工 &#x2F; 工具处理）；不可重试的错误直接进死信，不重试；重试必须有总量预算，避免放大。</strong></p>
+<table>
+<thead>
+<tr>
+<th>层</th>
+<th>做法</th>
+<th>要点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>本地即时重试</td>
+<td>同一线程内立即重试 1～2 次，间隔几十到几百毫秒</td>
+<td>只对瞬时故障有效；次数少，否则占住消费线程</td>
+</tr>
+<tr>
+<td>延迟重试队列</td>
+<td>失败消息发到”重试主题”，阶梯延迟再投回（如 10 秒、30 秒、1 分钟、5 分钟、30 分钟）</td>
+<td>不阻塞主队列；每一级有最大次数</td>
+</tr>
+<tr>
+<td>死信队列（DLQ）</td>
+<td>超过最大次数或判定不可重试</td>
+<td>保留原始消息 + 失败原因 + 重试次数 + 异常栈；有告警和处理工具</td>
+</tr>
+</tbody></table>
+<h2 id="二、各-MQ-的现成机制：以版本为准"><a href="#二、各-MQ-的现成机制：以版本为准" class="headerlink" title="二、各 MQ 的现成机制：以版本为准"></a>二、各 MQ 的现成机制：以版本为准</h2><h3 id="RocketMQ"><a href="#RocketMQ" class="headerlink" title="RocketMQ"></a>RocketMQ</h3><p>集群消费、并发消费失败（返回 <code>RECONSUME_LATER</code>）后会按阶梯间隔重试，<strong>最大重试次数默认 16 次</strong>，由消费者分组的元数据控制；超过后进入死信队列，广播模式不重试【联网核查：RocketMQ 5.0 官方文档，截至 2026-11】。无序消息的重试间隔是 16 档：<strong>10 秒、30 秒、1 分、2 分、3 分、4 分、5 分、6 分、7 分、8 分、9 分、10 分、20 分、30 分、1 小时、2 小时</strong>；超过 16 次后每次间隔都是 2 小时。顺序消息则用固定间隔，一条毒消息会卡住整个队列，必须显式设最大重试次数、超过后送死信再继续消费。</p>
+<p>这里有个极易混淆的点需要澄清：**”消费重试的阶梯间隔”和”定时消息的延迟等级”是两回事<strong>。前者是上面那 16 档重试间隔；后者是发送定时 &#x2F; 延迟消息时的 <code>delay level</code>，</strong>4.x &#x2F; 5.x 都是 18 级<strong>（level 1 从 <strong>1 秒</strong>起，1s、5s、10s、30s、1m、2m…2h）【联网核查：RocketMQ 官方文档】。5.x 真正新增的是</strong>任意时间（毫秒精度）定时消息**，并不是把固定等级从 16 扩到 18。</p>
+<p>那”16 档”是怎么来的？消费重试从 <code>delay level 3</code>（10 秒）开始逐级递增到 level 18（2 小时），只借用了延迟等级表的一个子集，所以是 16 档——<strong>并不是 delay level 只有 16 级</strong>。16 与 18 的差别正是”重试档位数”与”等级总数”的差别，把两者混为一谈会导致重试配置写成定时等级，行为完全对不上。</p>
+<h3 id="Kafka"><a href="#Kafka" class="headerlink" title="Kafka"></a>Kafka</h3><p>Kafka <strong>没有内置的重试和死信</strong>，要自己实现：Spring Kafka 的 <code>DefaultErrorHandler</code> + <code>DeadLetterPublishingRecoverer</code>，或 <code>@RetryableTopic</code> 的非阻塞重试（失败消息转到重试主题，主主题不阻塞）。注意非阻塞重试会<strong>打破同一个 key 的顺序</strong>，要求顺序的主题不能用。</p>
+<h3 id="RabbitMQ"><a href="#RabbitMQ" class="headerlink" title="RabbitMQ"></a>RabbitMQ</h3><p>用死信交换机（DLX）+ 队列 TTL 实现延迟重试，每个延迟档建一个队列。quorum 队列用 <code>delivery-limit</code> 限制重投次数，超过进 DLX。关于默认值有一处必须更新的事实：<strong>quorum 队列的 delivery limit 在 RabbitMQ 4.0+ 默认是 20，3.x 是无限（unlimited）</strong>，可用 <code>x-delivery-limit = -1</code> 显式禁用【联网核查：RabbitMQ 官方文档，截至 2026-11】；超过限制的消息会被丢弃或死信，所以官方建议所有 quorum 队列都配某种死信配置。prefetch 大于 1 时，整批未确认的投递可能因为反复一起 requeue 而被这个机制全部丢弃。</p>
+<h2 id="三、关键实现：错误分类决定去向"><a href="#三、关键实现：错误分类决定去向" class="headerlink" title="三、关键实现：错误分类决定去向"></a>三、关键实现：错误分类决定去向</h2><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">try</span> &#123;</span><br><span class="line">    handle(msg);</span><br><span class="line">    ack();</span><br><span class="line">&#125; <span class="keyword">catch</span> (NonRetryableException | JsonParseException e) &#123;</span><br><span class="line">    sendToDlq(msg, e, <span class="string">&quot;NON_RETRYABLE&quot;</span>);   <span class="comment">// 毒消息：直接进死信，不重试</span></span><br><span class="line">    ack();</span><br><span class="line">&#125; <span class="keyword">catch</span> (Exception e) &#123;</span><br><span class="line">    <span class="type">int</span> <span class="variable">n</span> <span class="operator">=</span> retryCount(msg);</span><br><span class="line">    <span class="keyword">if</span> (n &gt;= MAX_RETRIES) &#123;</span><br><span class="line">        sendToDlq(msg, e, <span class="string">&quot;RETRY_EXHAUSTED&quot;</span>);</span><br><span class="line">        ack();</span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        sendToRetryTopic(msg, backoff(n + <span class="number">1</span>));   <span class="comment">// 阶梯延迟，主队列不阻塞</span></span><br><span class="line">        ack();</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>Spring Kafka 的非阻塞重试写法示意（<code>attempts</code> <strong>含首次尝试</strong>）：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@RetryableTopic(</span></span><br><span class="line"><span class="meta">    attempts = &quot;5&quot;,</span></span><br><span class="line"><span class="meta">    backoff = @Backoff(delay = 10000, multiplier = 3.0, maxDelay = 1800000),</span></span><br><span class="line"><span class="meta">    // 共 5 次尝试 = 1 次原始 + 4 次重试，延迟为 10s、30s、90s、270s</span></span><br><span class="line"><span class="meta">    // 这里 maxDelay 用不到；想触发 30 分钟上限，attempts 要 7 以上</span></span><br><span class="line"><span class="meta">    dltTopicSuffix = &quot;.dlt&quot;, retryTopicSuffix = &quot;.retry&quot;,</span></span><br><span class="line"><span class="meta">    include = &#123;RetryableException.class&#125;      // 只对可重试异常重试</span></span><br><span class="line"><span class="meta">)</span></span><br><span class="line"><span class="meta">@KafkaListener(topics = &quot;sms.callback&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">void</span> <span class="title function_">on</span><span class="params">(String m)</span> &#123; handle(m); &#125;</span><br><span class="line"></span><br><span class="line"><span class="meta">@DltHandler</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">void</span> <span class="title function_">dlt</span><span class="params">(String m, <span class="meta">@Header(KafkaHeaders.EXCEPTION_MESSAGE)</span> String reason)</span> &#123;</span><br><span class="line">    alertAndStore(m, reason);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>三层路由与消息流转分别如下两图。第一张图强调<strong>分类在前、重试分层</strong>：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;消息到达消费者&quot;] --&gt; B&#123;&quot;错误分类&quot;&#125;
+    B --&gt;|&quot;可重试&quot;| C[&quot;第一层 本地即时重试 1 到 2 次&quot;]
+    B --&gt;|&quot;不可重试 毒消息&quot;| G[&quot;死信队列&quot;]
+    C --&gt;|&quot;成功&quot;| E[&quot;提交位点&quot;]
+    C --&gt;|&quot;仍失败&quot;| D[&quot;第二层 延迟重试主题 阶梯退避&quot;]
+    D --&gt;|&quot;成功&quot;| E
+    D --&gt;|&quot;达到最大次数&quot;| G
+    G --&gt; F[&quot;告警 分类 限速回放 审计&quot;]</code></pre>
+
+<p>第二张图强调主主题不被重试阻塞：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant P as 生产者
+    participant M as 主主题
+    participant C as 消费者组
+    participant R as 重试主题
+    participant D as 死信主题
+    P-&gt;&gt;M: 发送消息
+    M-&gt;&gt;C: 投递
+    C-&gt;&gt;C: 处理失败 判定可重试
+    C-&gt;&gt;R: 转投重试主题 记录 attempt
+    C-&gt;&gt;M: 提交位点 主队列不阻塞
+    R-&gt;&gt;C: 阶梯延迟后重投
+    alt 重试成功
+        C-&gt;&gt;C: 处理完成
+    else 超过最大次数
+        R-&gt;&gt;D: 转入死信主题
+        D-&gt;&gt;D: 告警 分类 限速回放
+    end
+    Note over M,D: 回放只投本消费组专属主题 幂等键用原始业务 ID</code></pre>
+
+<h2 id="四、重试预算：为什么重试会放大故障"><a href="#四、重试预算：为什么重试会放大故障" class="headerlink" title="四、重试预算：为什么重试会放大故障"></a>四、重试预算：为什么重试会放大故障</h2><p>重试不是免费的。下游已经过载时，重试流量会加重过载——只有两跳都重试时，最底层看到的是 <code>(1+3)² = 16</code> 倍请求，三跳都重试是 <code>4³ = 64</code> 倍【引用已有分析：重试放大与超时预算】。所以必须有预算：</p>
+<ul>
+<li><strong>设比例上限</strong>：重试量占消费总量的比例设上限（如不超过 10%【假设】）；超过说明下游有问题，应触发<strong>熔断 &#x2F; 暂停重试</strong>，而不是继续放大。</li>
+<li><strong>出队限速</strong>：重试队列的出队速率要限速，避免下游刚恢复就被积压的重试打垮（”恢复风暴”）。</li>
+<li><strong>加抖动</strong>：重试时间加抖动，避免大量消息在同一时刻重试形成尖峰。</li>
+<li><strong>窗口要有限</strong>：如果下游故障通常 1～2 分钟恢复，重试窗口覆盖 10 分钟就够；窗口无限长只会把积压推迟。</li>
+</ul>
+<h2 id="五、死信队列堆了几万条：处理流程"><a href="#五、死信队列堆了几万条：处理流程" class="headerlink" title="五、死信队列堆了几万条：处理流程"></a>五、死信队列堆了几万条：处理流程</h2><p>DLQ 不是垃圾桶，”只写不看等于丢消息”。标准流程分四步：</p>
+<ol>
+<li><strong>告警</strong>：DLQ 新增速率 &#x2F; 积压数超阈值告警，附最近错误原因分布（按异常类型聚合）。积压必须有负责人。</li>
+<li><strong>分类</strong>：按失败原因分组——代码 bug（修复后可重放）、数据问题（需人工修正）、下游持续不可用（恢复后重放）、确认不需要处理（丢弃并记录）。</li>
+<li><strong>回放工具</strong>：从 DLQ 读出消息，<strong>限速</strong>重新投回。<strong>不要直接投回多个消费组共用的主主题</strong>——其他已经成功处理过的消费组会再收到一次；要投到<strong>该消费组专属的重试主题</strong>（RocketMQ 的 <code>%RETRY%&#123;group&#125;</code> 就是这个原因），或在消息头带目标消费组、其他组过滤掉。回放会产生新的 msgId &#x2F; offset，所以**幂等键必须是原始业务 ID &#x2F; <code>event_id</code>**，<code>replay_batch_id</code> 只用于审计；回放前先确认根因已修复。</li>
+<li><strong>保留与审计</strong>：DLQ 消息要保留足够久——RocketMQ 的 DLQ 主题和普通主题一样受 broker <code>fileReservedTime</code>（默认 72 小时）约束，想保留更久要导出到数据库或对象存储【联网核查 + 经验值，具体默认值按所用版本核实】；其他场景保留 7～14 天以上【经验值】。记录谁在何时回放 &#x2F; 丢弃了什么。</li>
+</ol>
+<p>面对”DLQ 有 5 万条”这种具体问题，不要一上来全量回放。先看原因分布，通常大部分是同一个原因【经验值】；然后<strong>修复根因 → 小批量回放验证（先 100 条）→ 限速全量回放 → 校验结果</strong>。跳过验证直接全量回放，很可能把刚恢复的下游再打挂一次。</p>
+<h2 id="六、没测到的与边界"><a href="#六、没测到的与边界" class="headerlink" title="六、没测到的与边界"></a>六、没测到的与边界</h2><p>本篇是设计推导，没有运行代码或实测，各 MQ 的行为以联网核查的官方文档为准，标注为【待核实】的默认值请在自己环境确认。以下边界要特别留意：</p>
+<ul>
+<li><strong>顺序消息失败</strong>：不能无限重试阻塞队列。设最大重试次数，超过后把该消息转死信并<strong>继续</strong>处理后面的（接受这一条丢失或人工补偿），或者按业务键隔离——一个业务键失败只阻塞该键，不阻塞整个分区，但这需要额外设计。</li>
+<li><strong>消息体里的信息会过期</strong>：延迟重试数小时后，消息中的状态可能已过时（订单已取消还去发货）——消费时先校验当前业务状态，不要盲目执行。</li>
+<li><strong>毒消息尽早识别</strong>：同一条消息反复失败且异常相同，应尽早判定为不可重试（重试 2～3 次且异常类型一致【经验值】），别让它在重试链上一直占资源。</li>
+<li><strong>重试必然产生重复</strong>：消费端必须幂等，这不是可选项。</li>
+</ul>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li>**”重试次数越多越可靠”**——错。窗口无限长只是把积压推迟，还会放大下游故障；可靠来自分类、预算和兜底，不是次数。</li>
+<li>**”失败就 requeue 回原队列”**——这是毒消息死循环的经典成因，本文不展开那组实测，但结论一致：不可重试的消息必须直接进死信，可重试的也要走延迟重试主题，不能原地打转。</li>
+<li>**”DLQ 里的消息回放回主主题就行”**——会让其他消费组重复收到；必须投本组专属重试主题，并带原始业务 ID 做幂等。</li>
+<li>**”RocketMQ 的 16 档重试间隔就是延迟消息的 16 个等级”**——两回事。前者是消费重试间隔（从 level 3 的 10 秒起，共 16 档），后者是定时消息的 delay level：4.x 与 5.x 的固定等级都是 18 级（level 1 从 1 秒起），5.x 新增的是任意时间定时消息。16 是重试档位数，不是等级数。</li>
+<li>**”RabbitMQ quorum 队列默认 20 次，所有版本一样”**——不是。4.0+ 默认 20，3.x 是无限；升级或跨版本部署时必须核对实际行为。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>重试分三层：<strong>本地即时（1～2 次）→ 延迟重试队列（阶梯退避）→ 死信队列</strong>；不可重试的消息直接进死信，分类比次数重要。</li>
+<li>各 MQ 机制以版本为准：RocketMQ 默认最多 16 次重试且超过后进 DLQ；Kafka 无内置重试，要用 <code>@RetryableTopic</code> 等自建；RabbitMQ quorum 的 delivery limit 在 4.0+ 默认 20、3.x 无限。</li>
+<li>重试必须有<strong>总量预算</strong>：比例上限、出队限速、时间抖动、有限窗口，防的是重试放大下游故障。</li>
+<li>DLQ 处理四步：告警、分类、限速回放、保留审计；回放只投本消费组专属主题，幂等键用原始业务 ID，5 万条要先小批量验证再全量。</li>
+<li>顺序消息要显式设最大重试次数避免卡队列；延迟重试后要先校验业务当前状态；消费端幂等是重试体系的前提，不是附加题。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E6%AD%BB%E4%BF%A1%E9%98%9F%E5%88%97/" rel="tag"># 死信队列</a>
+              <a href="/tags/%E5%B9%82%E7%AD%89/" rel="tag"># 幂等</a>
+              <a href="/tags/%E6%B6%88%E6%81%AF%E9%87%8D%E8%AF%95/" rel="tag"># 消息重试</a>
+              <a href="/tags/%E9%80%80%E9%81%BF/" rel="tag"># 退避</a>
+              <a href="/tags/%E9%87%8D%E8%AF%95%E9%A3%8E%E6%9A%B4/" rel="tag"># 重试风暴</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%83%AD%E7%82%B9%E8%A1%8C%E5%88%86%E6%A1%B6%E9%A2%84%E6%89%A3/" rel="prev" title="一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行">
+                  <i class="fa fa-angle-left"></i> 一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E7%BE%A4%E5%8F%91%E8%B0%83%E5%BA%A6/" rel="next" title="5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发">
+                  5000 万条群发 2 小时发完：分片、租约、防护令牌，宁可少发不重发 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="单 Agent 还是多 Agent：一个采购审批流的拆分决策“需求理解、比价、合规检查、生成审批单、提交审批”——看到一个五步采购审批流，很多团队的第一反应是给每步配一个 Agent：需求分析 Agent、比价 Agent、合规 Agent……理由听着都成立，但上线后往往发现 token 翻了几倍、延迟上去了、出错还没法归因。Anthropic 的工程结论很直接：多数企业工作流单 Agent 就够">
+<meta property="og:type" content="article">
+<meta property="og:title" content="单 Agent 还是多 Agent：一个采购审批流的拆分决策">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%8D%95%E5%A4%9AAgent%E6%8B%86%E5%88%86/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="单 Agent 还是多 Agent：一个采购审批流的拆分决策“需求理解、比价、合规检查、生成审批单、提交审批”——看到一个五步采购审批流，很多团队的第一反应是给每步配一个 Agent：需求分析 Agent、比价 Agent、合规 Agent……理由听着都成立，但上线后往往发现 token 翻了几倍、延迟上去了、出错还没法归因。Anthropic 的工程结论很直接：多数企业工作流单 Agent 就够">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="Agent">
+<meta property="article:tag" content="多Agent">
+<meta property="article:tag" content="架构决策">
+<meta property="article:tag" content="工作流">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%8D%95%E5%A4%9AAgent%E6%8B%86%E5%88%86/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%8D%95%E5%A4%9AAgent%E6%8B%86%E5%88%86/","path":"2026/11/24/AI工程-单多Agent拆分/","title":"单 Agent 还是多 Agent：一个采购审批流的拆分决策"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>单 Agent 还是多 Agent：一个采购审批流的拆分决策 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%8D%95-Agent-%E8%BF%98%E6%98%AF%E5%A4%9A-Agent%EF%BC%9A%E4%B8%80%E4%B8%AA%E9%87%87%E8%B4%AD%E5%AE%A1%E6%89%B9%E6%B5%81%E7%9A%84%E6%8B%86%E5%88%86%E5%86%B3%E7%AD%96"><span class="nav-number">1.</span> <span class="nav-text">单 Agent 还是多 Agent：一个采购审批流的拆分决策</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E4%B8%80%E4%B8%AA%E2%80%9D%E7%9C%8B%E8%B5%B7%E6%9D%A5%E8%AF%A5%E6%8B%86%E2%80%9D%E7%9A%84%E9%87%87%E8%B4%AD%E5%AE%A1%E6%89%B9%E6%B5%81"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：一个”看起来该拆”的采购审批流</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E9%BB%98%E8%AE%A4%E6%96%B9%E6%A1%88%EF%BC%9A%E5%8D%95-Agent-%E5%9B%BA%E5%AE%9A%E5%B7%A5%E4%BD%9C%E6%B5%81"><span class="nav-number">1.2.</span> <span class="nav-text">二、默认方案：单 Agent + 固定工作流</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E4%BB%80%E4%B9%88%E6%97%B6%E5%80%99%E6%89%8D%E5%80%BC%E5%BE%97%E6%8B%86%EF%BC%9A%E5%9B%9B%E7%B1%BB%E4%BF%A1%E5%8F%B7"><span class="nav-number">1.3.</span> <span class="nav-text">三、什么时候才值得拆：四类信号</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%88%A4%E6%96%AD%E6%A0%87%E5%87%86%EF%BC%9A%E6%94%B6%E7%9B%8A-%E5%8D%8F%E8%B0%83%E6%88%90%E6%9C%AC"><span class="nav-number">1.3.1.</span> <span class="nav-text">判断标准：收益 &gt; 协调成本</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%8B%86%E7%9A%84%E4%BB%A3%E4%BB%B7%EF%BC%9A%E5%8D%8F%E8%B0%83%E6%88%90%E6%9C%AC"><span class="nav-number">1.4.</span> <span class="nav-text">四、拆的代价：协调成本</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%8B%86%E5%88%86%E5%86%B3%E7%AD%96%E6%B5%81%E7%A8%8B"><span class="nav-number">1.5.</span> <span class="nav-text">五、拆分决策流程</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E6%8B%86%E5%88%86%E5%90%8E%E7%9A%84%E5%8D%8F%E8%B0%83%E6%88%90%E6%9C%AC%E6%8E%A7%E5%88%B6"><span class="nav-number">1.6.</span> <span class="nav-text">六、拆分后的协调成本控制</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94"><span class="nav-number">1.7.</span> <span class="nav-text">七、前后对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%8D%95%E5%A4%9AAgent%E6%8B%86%E5%88%86/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="单 Agent 还是多 Agent：一个采购审批流的拆分决策 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          单 Agent 还是多 Agent：一个采购审批流的拆分决策
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="单-Agent-还是多-Agent：一个采购审批流的拆分决策"><a href="#单-Agent-还是多-Agent：一个采购审批流的拆分决策" class="headerlink" title="单 Agent 还是多 Agent：一个采购审批流的拆分决策"></a>单 Agent 还是多 Agent：一个采购审批流的拆分决策</h1><p>“需求理解、比价、合规检查、生成审批单、提交审批”——看到一个五步采购审批流，很多团队的第一反应是给每步配一个 Agent：需求分析 Agent、比价 Agent、合规 Agent……理由听着都成立，但上线后往往发现 token 翻了几倍、延迟上去了、出错还没法归因。Anthropic 的工程结论很直接：<strong>多数企业工作流单 Agent 就够，多 Agent 只在少数场景里胜出，超出这些场景协调成本通常大于收益</strong>。本文用这个采购审批流做主线，给出”默认单 Agent + 固定工作流”的做法，列出<strong>值得拆的四类信号</strong>，并算清协调成本。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>事实核查声明</strong>：Anthropic 官方文章《Building multi-agent systems: When and how to use them》（截至 2026-11 在线可查）明确了多 Agent 胜出的三类场景——上下文污染、可并行、专业化，并称”超出这些场景协调成本通常超过收益”，还给出”多 Agent 等价任务通常比单 Agent 多耗 3–10 倍 token”的测试结论；同文提到团队常投入数月搭复杂多 Agent，最后靠改进单 Agent 提示词达到同等效果。另一篇 Anthropic 工程文章给出”agent 约为聊天 4 倍、多 Agent 约为聊天 15 倍 token”及”Opus 4 主导 + Sonnet 4 子代理在内部研究评测上优于单 Opus 4 达 90.2%”——<strong>该 90.2% 是厂商自评、研究检索领域特定结果，不可外推到客服或审批流</strong>。Google 的”并行 +80.8%、顺序规划 -39%<del>70%”与 Berkeley 的”41%</del>86.7% 失败率”为二手来源转述，<strong>标待核实原始论文</strong>。本文所有数字均是<strong>引用&#x2F;转述</strong>，不是作者实测。四类拆分信号中”上下文隔离、权限隔离、可并行、不同模型”来自素材 Q138 的工程经验；资金相关最终审批无论怎么拆都要人确认。</p>
+</blockquote>
+<h2 id="一、问题现象：一个”看起来该拆”的采购审批流"><a href="#一、问题现象：一个”看起来该拆”的采购审批流" class="headerlink" title="一、问题现象：一个”看起来该拆”的采购审批流"></a>一、问题现象：一个”看起来该拆”的采购审批流</h2><p>采购审批流拆成五个环节：</p>
+<table>
+<thead>
+<tr>
+<th>环节</th>
+<th>做什么</th>
+<th>特性</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>需求理解</td>
+<td>把员工的自然语言申请结构化</td>
+<td>需要模型判断</td>
+</tr>
+<tr>
+<td>比价</td>
+<td>检索多家供应商报价</td>
+<td>需访问外网，结果信息量大</td>
+</tr>
+<tr>
+<td>合规检查</td>
+<td>对照预算与采购政策</td>
+<td>规则固定，需访问内网</td>
+</tr>
+<tr>
+<td>生成审批单</td>
+<td>套模板填字段</td>
+<td>步骤固定</td>
+</tr>
+<tr>
+<td>提交审批</td>
+<td>写入审批系统</td>
+<td>步骤固定，有副作用</td>
+</tr>
+</tbody></table>
+<p>一眼看去”环节多 &#x3D; 该拆成多 Agent”，但这里有个关键观察：<strong>五步里只有”需求理解、比价”真正需要模型决策</strong>，合规检查、套模板、提交都是<strong>步骤固定的代码活</strong>。把它们交给模型，等于用不确定性去替代确定性——每一步都多一次模型调用、多一次上下文传递、多一个失败点。</p>
+<h2 id="二、默认方案：单-Agent-固定工作流"><a href="#二、默认方案：单-Agent-固定工作流" class="headerlink" title="二、默认方案：单 Agent + 固定工作流"></a>二、默认方案：单 Agent + 固定工作流</h2><p>正确起点是<strong>一个 Agent 处理需要判断的环节，固定步骤用代码编排</strong>：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;员工提交采购申请&quot;] --&gt; B[&quot;单 Agent: 需求理解&lt;br/&gt;结构化字段&quot;]
+    B --&gt; C&#123;&quot;代码编排的固定流程&quot;&#125;
+    C --&gt; D[&quot;代码: 调比价接口&lt;br/&gt;只回摘要, 不塞满上下文&quot;]
+    D --&gt; E[&quot;代码: 合规规则校验&lt;br/&gt;预算/政策硬规则&quot;]
+    E --&gt; F&#123;&quot;金额超阈值?&quot;&#125;
+    F -- 是 --&gt; G[&quot;人工审批&quot;]
+    F -- 否 --&gt; H[&quot;代码: 套审批单模板&quot;]
+    H --&gt; I[&quot;代码: 提交审批系统&lt;br/&gt;状态条件更新, 幂等&quot;]
+    G --&gt; I
+    I --&gt; J[&quot;结果回给 Agent, 生成回复&quot;]</code></pre>
+
+<p>注意图里的分工：<strong>模型只在 B 和 J 两个点介入</strong>，中间的比价调用、规则校验、套模板、提交都是代码。这样上下文不会被比价结果污染，规则执行是确定的，也不存在 Agent 之间传丢细节的问题。Anthropic 把这类”步骤由代码预先定义”的系统称为 <strong>workflow（工作流）</strong>，与”模型自行决定流程”的 agent 明确区分——采购审批流属于前者。</p>
+<h2 id="三、什么时候才值得拆：四类信号"><a href="#三、什么时候才值得拆：四类信号" class="headerlink" title="三、什么时候才值得拆：四类信号"></a>三、什么时候才值得拆：四类信号</h2><p>默认单 Agent 不等于永远不拆。素材 Q138 给出四类信号，逐条落到采购审批流上：</p>
+<table>
+<thead>
+<tr>
+<th>信号</th>
+<th>含义</th>
+<th>采购审批流中的对应</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>上下文隔离</strong></td>
+<td>某环节产生大量中间信息，不想污染主流程</td>
+<td>比价返回几十家报价全文，单独 Agent 只回 Top3 摘要</td>
+</tr>
+<tr>
+<td><strong>权限隔离</strong></td>
+<td>不同环节需要不同访问域</td>
+<td>比价 Agent 能上外网；合规 Agent 只能内网，绝不暴露外网工具</td>
+</tr>
+<tr>
+<td><strong>可并行</strong></td>
+<td>子任务互不依赖，能同时跑</td>
+<td>同时查供应商 A&#x2F;B&#x2F;C 的报价，互不等待</td>
+</tr>
+<tr>
+<td><strong>不同提示词或模型</strong></td>
+<td>环节需要专业化或不同档位模型</td>
+<td>需求理解用强模型；格式校验用小模型；合规判断用带政策提示词的专用 Agent</td>
+</tr>
+</tbody></table>
+<p>Anthropic 官方的三类场景——<strong>上下文污染、可并行、专业化</strong>——与这张表高度吻合：它把”不同模型&#x2F;专业化”归入 specialization，把”权限隔离”可看作上下文与工具边界隔离的一种。判断口径一致：<strong>只有当拆分解决了单 Agent 确实解决不了的问题时才拆</strong>。</p>
+<h3 id="判断标准：收益-协调成本"><a href="#判断标准：收益-协调成本" class="headerlink" title="判断标准：收益 &gt; 协调成本"></a>判断标准：收益 &gt; 协调成本</h3><p>一句可操作的判断标准：<strong>收益（隔离、并行、专业化）是否大于协调成本</strong>。先做单 Agent，用评测找到具体瓶颈，再决定拆哪一刀。</p>
+<h2 id="四、拆的代价：协调成本"><a href="#四、拆的代价：协调成本" class="headerlink" title="四、拆的代价：协调成本"></a>四、拆的代价：协调成本</h2><p>多 Agent 的成本是结构性的，主要体现在下面几项：</p>
+<table>
+<thead>
+<tr>
+<th>成本项</th>
+<th>表现</th>
+<th>数据（来源&#x2F;性质）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Token 放大</td>
+<td>上下文重复、协调消息、交接摘要</td>
+<td>等价任务多耗 <strong>3–10×</strong>（Anthropic 官方测试）；多 Agent 约为聊天 <strong>15×</strong>（Anthropic 工程文章转述）</td>
+</tr>
+<tr>
+<td>延迟上升</td>
+<td>每多一个 Agent 多一轮调用与等待</td>
+<td>串行环节拆分只会增加跳数，<strong>并行</strong>才能把 token 换成墙钟时间</td>
+</tr>
+<tr>
+<td>细节丢失</td>
+<td>交接摘要必然有损</td>
+<td>“每个交接点都丢上下文”是团队撤掉多 Agent 的常见原因</td>
+</tr>
+<tr>
+<td>归因困难</td>
+<td>出错难定位到哪个 Agent</td>
+<td>failures 中约 44% 来自系统设计、32% 来自 Agent 间不对齐、24% 来自验证不足（Berkeley 研究，<strong>二手转述，待核实</strong>）</td>
+</tr>
+<tr>
+<td>一致性更难</td>
+<td>多 Agent 各自决策可能冲突</td>
+<td>顺序规划任务反而下降 <strong>39%~70%<strong>（Google 研究，</strong>二手转述，待核实</strong>）</td>
+</tr>
+</tbody></table>
+<p><strong>两组数字要一起读</strong>：Anthropic 内部研究评测里”Opus 4 主导 + Sonnet 4 子代理”比单 Opus 4 高 <strong>90.2%<strong>，但这是厂商在自己的研究检索基准上自评、且该领域天然适合并行探索；</strong>它不能自动迁移到采购审批、客服路由或数据录入</strong>。能迁移的是成本结构：多 Agent 的 token 开销是结构性的，几乎放之四海皆准。所以看到”90.2%”先别激动，先问：我的任务有那么多独立可并行的分支吗？</p>
+<h2 id="五、拆分决策流程"><a href="#五、拆分决策流程" class="headerlink" title="五、拆分决策流程"></a>五、拆分决策流程</h2><p>把”什么时候拆”固化成一个流程，避免凭感觉拍板：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;默认: 单 Agent + 固定工作流&quot;] --&gt; B[&quot;用评测集找具体瓶颈&quot;]
+    B --&gt; C&#123;&quot;命中四类信号之一?&quot;&#125;
+    C -- 否 --&gt; Z[&quot;不拆: 优化提示词或代码编排&quot;]
+    C -- 是 --&gt; D[&quot;用一句话写清交接契约:&lt;br/&gt;什么数据跨过边界&quot;]
+    D --&gt; E&#123;&quot;说不清?&quot;&#125;
+    E -- 是 --&gt; Z
+    E -- 否 --&gt; F[&quot;只拆那一刀, 保留其余固定流程&quot;]
+    F --&gt; G&#123;&quot;评测对比胜出&lt;br/&gt;且含成本?&quot;&#125;
+    G -- 否 --&gt; Z
+    G -- 是 --&gt; H[&quot;上线, 全身日志可追溯&quot;]
+    H --&gt; I&#123;&quot;资金/不可逆动作?&quot;&#125;
+    I -- 是 --&gt; J[&quot;无论拓扑如何, 人工确认&quot;]
+    I -- 否 --&gt; K[&quot;结束&quot;]</code></pre>
+
+<p>流程里两个闸门最容易被跳过：</p>
+<ul>
+<li>**”一句话说清交接契约”**：如果无法用一句话说清两个 Agent 之间传什么数据，说明还没有接口，只有一个”更大的提示词 + 更多步骤 + 更高账单”。</li>
+<li>**”评测对比含成本”**：多 Agent 版本必须在你自己的评测集上胜出，且把 token&#x2F;延迟算进去。benchmark 上的漂亮数字不算数。</li>
+</ul>
+<h2 id="六、拆分后的协调成本控制"><a href="#六、拆分后的协调成本控制" class="headerlink" title="六、拆分后的协调成本控制"></a>六、拆分后的协调成本控制</h2><p>真要拆，这些控制项决定它是生产系统还是脆弱的 demo：</p>
+<ul>
+<li><strong>交接最小化</strong>：框架通常提供输入过滤与载荷 schema，明确”什么跨边界”，不要默认继承整段对话——继承得越多，token 越贵、真正的指令越被埋没。</li>
+<li><strong>给每个子任务明确描述与预算</strong>：早期版本曾因子代理过多、无休止检索、重复劳动而失败，修复手段是详细的任务描述和”这个查询该花多少精力”的显式规则。</li>
+<li><strong>结果校验而非逐步校验</strong>：Agent 可能用不同路径达到同一正确结果，逐步检查会误杀；改用面向结果的评估 + LLM 裁判 + 人工抽检。</li>
+<li><strong>可恢复检查点</strong>：Agent 有状态，前期一个小失败会带偏后面全部；检查点续跑、优雅降级、全链路 tracing 是必备。</li>
+<li><strong>资金动作永远在人</strong>：这一条与拓扑无关——涉及资金的最终审批，无论单 Agent 还是多 Agent，都要人确认。</li>
+</ul>
+<h2 id="七、前后对比"><a href="#七、前后对比" class="headerlink" title="七、前后对比"></a>七、前后对比</h2><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>一上来多 Agent</th>
+<th>单 Agent + 按需拆</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>起点</td>
+<td>每环节一个 Agent</td>
+<td>一个 Agent + 固定工作流</td>
+</tr>
+<tr>
+<td>固定步骤</td>
+<td>交给模型，不确定性高</td>
+<td>代码编排，确定性执行</td>
+</tr>
+<tr>
+<td>比价结果</td>
+<td>全文进主上下文，污染判断</td>
+<td>子 Agent 只回摘要，或代码截断</td>
+</tr>
+<tr>
+<td>权限边界</td>
+<td>各 Agent 工具混用</td>
+<td>比价外网、合规内网，按 Agent 隔离</td>
+</tr>
+<tr>
+<td>Token 成本</td>
+<td>等价任务 3–10× 起</td>
+<td>基线，按需增加</td>
+</tr>
+<tr>
+<td>归因</td>
+<td>交接点丢细节，难定位</td>
+<td>固定步骤可观测，出错易定位</td>
+</tr>
+<tr>
+<td>决策依据</td>
+<td>“架构看起来模块化”</td>
+<td>评测找到瓶颈 + 收益大于协调成本</td>
+</tr>
+</tbody></table>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”环节多就该多 Agent”**——环节数不是判据。判据是有没有上下文污染、并行、权限&#x2F;模型隔离这些单 Agent 解决不了的问题；固定步骤用代码，不要交给模型。</li>
+<li>**”prompt 变长就该拆 Agent”**——通常是提示词结构该整理了。一个组织良好的单提示词，往往胜过两个 Agent 之间传有损摘要。</li>
+<li><strong>“每个工具配一个 Agent”<strong>——常见反模式。大多数跳数只是为了把请求递给一个毫无贡献的 Agent；Agent 应映射到真正需要不同指令或上下文的</strong>领域</strong>，而不是单个能力。</li>
+<li>**”多 Agent 能修好 unreliable 的工具调用”**——不能。拆分不修复不可靠的工具，不修复返回错文档的检索层，也不凭空产生持久化——那是运行时属性，不是拓扑属性。</li>
+<li>**”benchmark 上胜出就能上线”**——厂商自评、领域特定的数字（如研究检索的 90.2%）不可外推；要用自己的评测集对比，并把 token 与延迟计入成本。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><strong>默认单 Agent + 固定工作流</strong>：步骤固定的部分用代码编排，只有需要模型判断的环节交给人 Agent；workflow 优先于 agent。</li>
+<li><strong>四类才拆的信号</strong>：上下文隔离、权限隔离、子任务可并行、环节需要不同提示词或模型——与 Anthropic 官方三类场景口径一致。</li>
+<li><strong>判断标准</strong>：收益（隔离、并行、专业化）是否大于协调成本；先做单 Agent，用评测找到具体瓶颈再拆。</li>
+<li><strong>成本是结构性的</strong>：等价任务多耗 3–10× token、交接丢细节、归因困难、一致性更难；串行任务拆分只会增加跳数。</li>
+<li><strong>拆也要守纪律</strong>：一句话写清交接契约、最小化继承上下文、面向结果评测、可恢复检查点；涉及资金的最终审批永远人工确认。</li>
+</ol>
+<blockquote>
+<p><strong>待核实项</strong>：Google”并行 +80.8% &#x2F; 顺序 -39%<del>70%”、Berkeley”失败率 41%</del>86.7%”均为二手来源转述，需查原始论文确认数值与实验条件；”3–10×”与”15×”来自 Anthropic 不同文章与不同口径，引用时须注明。”90.2%”是厂商自评、领域特定结果，不可外推。本文无作者实测数字。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/Agent/" rel="tag"># Agent</a>
+              <a href="/tags/%E5%A4%9AAgent/" rel="tag"># 多Agent</a>
+              <a href="/tags/%E6%9E%B6%E6%9E%84%E5%86%B3%E7%AD%96/" rel="tag"># 架构决策</a>
+              <a href="/tags/%E5%B7%A5%E4%BD%9C%E6%B5%81/" rel="tag"># 工作流</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%AE%A1%E8%AE%A1%E6%97%A5%E5%BF%97%E9%98%B2%E7%AF%A1%E6%94%B9/" rel="prev" title="审计日志防篡改：为什么哈希链挡不住内部人">
+                  <i class="fa fa-angle-left"></i> 审计日志防篡改：为什么哈希链挡不住内部人
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%B7%AE%E8%AF%84%E5%88%B0%E8%AF%84%E6%B5%8B%E9%97%AD%E7%8E%AF/" rel="next" title="从一条差评到评测用例：闭环里最容易踩的六个坑">
+                  从一条差评到评测用例：闭环里最容易踩的六个坑 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

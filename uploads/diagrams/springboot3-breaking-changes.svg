@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" width="960" height="520" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="arrow2" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#64748b"/>
+    </marker>
+    <linearGradient id="bg2" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#eef2f7"/>
+    </linearGradient>
+  </defs>
+  <rect width="960" height="520" fill="url(#bg2)"/>
+  <text x="480" y="34" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">Spring Boot 3 的五道破坏性变更：编译通过 ≠ 升级成功</text>
+  <text x="480" y="58" text-anchor="middle" font-size="13" fill="#475569">2.x → 3.0 同时更换基线 JDK、命名空间、核心框架与配置契约</text>
+
+  <!-- 左侧起点 -->
+  <rect x="24" y="230" width="96" height="62" rx="10" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="72" y="256" text-anchor="middle" font-size="16" font-weight="700" fill="#475569">Boot 2.7</text>
+  <text x="72" y="278" text-anchor="middle" font-size="11" fill="#64748b">起点（Jakarta 前）</text>
+  <line x1="122" y1="261" x2="158" y2="261" stroke="#94a3b8" stroke-width="2" marker-end="url(#arrow2)"/>
+
+  <!-- 五道门槛卡片：纵向排列 -->
+  <g>
+    <rect x="160" y="86" width="700" height="72" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <circle cx="196" cy="122" r="18" fill="#1e40af"/>
+    <text x="196" y="128" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">1</text>
+    <text x="228" y="113" font-size="15" font-weight="700" fill="#1e40af">JDK 17 硬基线</text>
+    <text x="228" y="136" font-size="12.5" fill="#475569">不再支持 Java 8 / 11；先把 JDK 升级作为独立一步，再动 Boot 版本（CI 的 JDK 也要同步）</text>
+    <text x="836" y="128" text-anchor="end" font-size="11" fill="#dc2626">构建期失败</text>
+  </g>
+  <g>
+    <rect x="160" y="170" width="700" height="72" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <circle cx="196" cy="206" r="18" fill="#1e40af"/>
+    <text x="196" y="212" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">2</text>
+    <text x="228" y="197" font-size="15" font-weight="700" fill="#1e40af">javax.* → jakarta.*</text>
+    <text x="228" y="220" font-size="12.5" fill="#475569">仅 Jakarta EE 规范包改名（Servlet/JPA/Validation…）；javax.crypto 等 Java SE 包不能动</text>
+    <text x="836" y="212" text-anchor="end" font-size="11" fill="#dc2626">二进制不兼容</text>
+  </g>
+  <g>
+    <rect x="160" y="254" width="700" height="72" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <circle cx="196" cy="290" r="18" fill="#1e40af"/>
+    <text x="196" y="296" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">3</text>
+    <text x="228" y="281" font-size="15" font-weight="700" fill="#1e40af">Spring Security 6 重写</text>
+    <text x="228" y="304" font-size="12.5" fill="#475569">移除 WebSecurityConfigurerAdapter；改用 SecurityFilterChain Bean + Lambda DSL</text>
+    <text x="836" y="296" text-anchor="end" font-size="11" fill="#dc2626">编译不过</text>
+  </g>
+  <g>
+    <rect x="160" y="338" width="700" height="72" rx="10" fill="#fffbeb" stroke="#f59e0b" stroke-width="2"/>
+    <circle cx="196" cy="374" r="18" fill="#b45309"/>
+    <text x="196" y="380" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">4</text>
+    <text x="228" y="365" font-size="15" font-weight="700" fill="#b45309">spring.factories → AutoConfiguration.imports</text>
+    <text x="228" y="388" font-size="12.5" fill="#92400e">2.7 废弃、3.0 移除其自动配置注册；一行一个类名，走 META-INF/spring/ 新路径</text>
+    <text x="836" y="380" text-anchor="end" font-size="11" font-weight="700" fill="#dc2626">Bean 静默消失</text>
+  </g>
+  <g>
+    <rect x="160" y="422" width="700" height="72" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5"/>
+    <circle cx="196" cy="458" r="18" fill="#1e40af"/>
+    <text x="196" y="464" text-anchor="middle" font-size="16" font-weight="700" fill="#ffffff">5</text>
+    <text x="228" y="449" font-size="15" font-weight="700" fill="#1e40af">配置属性前缀重命名</text>
+    <text x="228" y="472" font-size="12.5" fill="#475569">如 spring.redis.* → spring.data.redis.*；@Query 分页补 countQuery；清理 deprecated 告警</text>
+    <text x="836" y="464" text-anchor="end" font-size="11" fill="#dc2626">配置失效</text>
+  </g>
+
+  <!-- 右侧终点 -->
+  <text x="480" y="512" text-anchor="middle" font-size="12" fill="#475569">逐项处理 + 真实 Spring Context 集成测试验证 → 才能确认升级成功</text>
+</svg>

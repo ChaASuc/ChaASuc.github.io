@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏同一段递归代码，JDK8 跑 fib(20) 卡死超过 5 秒，JDK17 抛 IllegalStateException: Recursive update，单线程 HashMap 在 JDK8 里 fib(20) 返回值正确、map.size() 却从 19 变成 23。三种">
+<meta property="og:type" content="article">
+<meta property="og:title" content="computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-computeIfAbsent%E9%80%92%E5%BD%92%E9%99%B7%E9%98%B1/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏同一段递归代码，JDK8 跑 fib(20) 卡死超过 5 秒，JDK17 抛 IllegalStateException: Recursive update，单线程 HashMap 在 JDK8 里 fib(20) 返回值正确、map.size() 却从 19 变成 23。三种">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="并发">
+<meta property="article:tag" content="面试">
+<meta property="article:tag" content="HashMap">
+<meta property="article:tag" content="ConcurrentHashMap">
+<meta property="article:tag" content="computeIfAbsent">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-computeIfAbsent%E9%80%92%E5%BD%92%E9%99%B7%E9%98%B1/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-computeIfAbsent%E9%80%92%E5%BD%92%E9%99%B7%E9%98%B1/","path":"2026/12/14/面试题-computeIfAbsent递归陷阱/","title":"computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#computeIfAbsent-%E9%80%92%E5%BD%92%E9%99%B7%E9%98%B1%E5%AE%9E%E6%B5%8B%EF%BC%9AJDK8-%E5%8D%A1%E6%AD%BB%E3%80%81JDK17-%E6%8A%9B%E5%BC%82%E5%B8%B8%E3%80%81HashMap-%E5%9C%A8-JDK8-%E9%9D%99%E9%BB%98%E6%8D%9F%E5%9D%8F"><span class="nav-number">1.</span> <span class="nav-text">computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%A2%98%E7%9B%AE%EF%BC%9A%E4%B8%80%E9%81%93%E8%97%8F%E5%9C%A8%E7%BC%93%E5%AD%98%E5%86%99%E6%B3%95%E9%87%8C%E7%9A%84%E9%9A%90%E8%97%8F%E9%9D%A2%E8%AF%95%E9%A2%98"><span class="nav-number">1.1.</span> <span class="nav-text">一、题目：一道藏在缓存写法里的隐藏面试题</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E8%A7%A6%E5%8F%91%E4%BB%A3%E7%A0%81%E4%B8%8E%E5%AE%9E%E9%AA%8C%E6%9D%A1%E4%BB%B6"><span class="nav-number">1.2.</span> <span class="nav-text">二、触发代码与实验条件</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E4%B8%89-JDK-%E5%AF%B9%E7%85%A7%E8%A1%A8"><span class="nav-number">1.3.</span> <span class="nav-text">三、三 JDK 对照表</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E5%B0%8F%E6%95%B0%E6%8D%AE%E8%83%BD%E8%BF%87%EF%BC%9A%E7%9C%9F%E6%AD%A3%E7%9A%84%E5%8D%B1%E9%99%A9%E7%82%B9"><span class="nav-number">1.4.</span> <span class="nav-text">四、为什么小数据能过：真正的危险点</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%9C%BA%E5%88%B6%E6%8B%86%E8%A7%A3%EF%BC%9A%E6%89%A9%E5%AE%B9%E3%80%81%E6%A1%B6%E9%94%81%E4%B8%8E-984-%E6%AF%AB%E7%A7%92-CPU"><span class="nav-number">1.5.</span> <span class="nav-text">五、机制拆解：扩容、桶锁与 984 毫秒 CPU</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%B8%80%E5%BC%A0%E5%9B%BE%E7%9C%8B%E4%B8%89%E6%9D%A1%E5%88%86%E5%8F%89%E4%B8%8E%E4%BF%AE%E5%A4%8D%E8%B7%AF%E5%BE%84"><span class="nav-number">1.5.1.</span> <span class="nav-text">一张图看三条分叉与修复路径</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81HashMap-%E9%9D%99%E9%BB%98%E6%8D%9F%E5%9D%8F%EF%BC%9A%E8%BF%9E%E5%BC%82%E5%B8%B8%E9%83%BD%E4%B8%8D%E6%8A%9B%E7%9A%84%E9%82%A3%E4%B8%80%E6%9D%A1"><span class="nav-number">1.6.</span> <span class="nav-text">六、HashMap 静默损坏：连异常都不抛的那一条</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81Javadoc-%E7%B2%BE%E7%A1%AE%E8%AF%AD%E4%B9%89%EF%BC%88%E8%81%94%E7%BD%91%E6%A0%B8%E5%AE%9E%EF%BC%8C2026-12-14%EF%BC%89"><span class="nav-number">1.7.</span> <span class="nav-text">七、Javadoc 精确语义（联网核实，2026-12-14）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E4%BF%AE%E5%A4%8D%E5%86%99%E6%B3%95%E4%B8%8E%E6%AD%A3%E7%A1%AE%E4%BB%A3%E7%A0%81"><span class="nav-number">1.8.</span> <span class="nav-text">八、修复写法与正确代码</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.9.</span> <span class="nav-text">九、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8D%81%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.10.</span> <span class="nav-text">十、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-computeIfAbsent%E9%80%92%E5%BD%92%E9%99%B7%E9%98%B1/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-14 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-14T00:00:00+08:00">2026-12-14</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E5%90%8E%E7%AB%AF%E9%9D%A2%E8%AF%95/" itemprop="url" rel="index"><span itemprop="name">后端面试</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="computeIfAbsent-递归陷阱实测：JDK8-卡死、JDK17-抛异常、HashMap-在-JDK8-静默损坏"><a href="#computeIfAbsent-递归陷阱实测：JDK8-卡死、JDK17-抛异常、HashMap-在-JDK8-静默损坏" class="headerlink" title="computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏"></a>computeIfAbsent 递归陷阱实测：JDK8 卡死、JDK17 抛异常、HashMap 在 JDK8 静默损坏</h1><p>同一段递归代码，JDK8 跑 fib(20) 卡死超过 5 秒，JDK17 抛 <code>IllegalStateException: Recursive update</code>，单线程 <code>HashMap</code> 在 JDK8 里 fib(20) 返回值正确、<code>map.size()</code> 却从 19 变成 23。三种结果对应三种机制，共享同一个违规前提：映射函数（mapping function）修改了它自己所在的 map。这篇按 JDK 版本给实测证据，引官方 Javadoc 讲清边界，最后给可照抄的修复写法。想先看并发扩容那条线，可以翻《HashMap 并发写实测：JDK 7 成环、JDK 8&#x2F;17&#x2F;21 卡在红黑树，四个版本都在丢数据》，本篇只盯递归这一处。</p>
+<span id="more"></span>
+
+<h2 id="一、题目：一道藏在缓存写法里的隐藏面试题"><a href="#一、题目：一道藏在缓存写法里的隐藏面试题" class="headerlink" title="一、题目：一道藏在缓存写法里的隐藏面试题"></a>一、题目：一道藏在缓存写法里的隐藏面试题</h2><p>面试里我常这样问：用 <code>ConcurrentHashMap</code> 给递归函数做记忆化缓存（memoization），把递归直接写进 <code>computeIfAbsent</code>（计算若缺失）的映射函数里，会出什么事？</p>
+<p>多数人答”线程安全没问题，因为 <code>ConcurrentHashMap</code> 是并发容器”。这就是这道题的价值：<code>computeIfAbsent</code> 的原子性只覆盖一次调用，映射函数里再回头改同一个 map，属于使用者违规，容器在不同 JDK 版本给出了三种完全不同的”惩罚”。答得出小数据能过、大数据分版本出事，还能引用 Javadoc 的限定词，和只会背”并发容器安全”是两档答案。</p>
+<h2 id="二、触发代码与实验条件"><a href="#二、触发代码与实验条件" class="headerlink" title="二、触发代码与实验条件"></a>二、触发代码与实验条件</h2><p>【原始实测】触发代码就一行：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">static</span> <span class="type">long</span> <span class="title function_">fib</span><span class="params">(<span class="type">int</span> n)</span> &#123; <span class="keyword">if</span> (n &lt; <span class="number">2</span>) <span class="keyword">return</span> n; <span class="keyword">return</span> m.computeIfAbsent(n, k -&gt; fib(k-<span class="number">1</span>)+fib(k-<span class="number">2</span>)); &#125;</span><br></pre></td></tr></table></figure>
+
+<p>实验条件：每个 n 单独起一个线程跑，<code>5</code> 秒不结束算卡死；返回值与迭代计算的正确值比对。JDK 用 8u261、17.0.11、21.0.9 三个版本。数字来自本机小规模实验，只用来比较处理前后的相对关系，不外推生产概率或 SLA。</p>
+<h2 id="三、三-JDK-对照表"><a href="#三、三-JDK-对照表" class="headerlink" title="三、三 JDK 对照表"></a>三、三 JDK 对照表</h2><p>【原始实测】</p>
+<table>
+<thead>
+<tr>
+<th>JDK</th>
+<th>fib(5)&#x2F;(10)&#x2F;(12)</th>
+<th>fib(14)&#x2F;(16)&#x2F;(20)&#x2F;(30)</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>8u261</strong></td>
+<td>正确</td>
+<td><strong>卡死 &gt; 5 秒</strong>（栈顶 <code>ConcurrentHashMap.transfer</code> 或 <code>computeIfAbsent</code>）</td>
+</tr>
+<tr>
+<td>17.0.11</td>
+<td>正确</td>
+<td><strong>抛 <code>IllegalStateException: Recursive update</code></strong></td>
+</tr>
+<tr>
+<td>21.0.9</td>
+<td>正确</td>
+<td><strong>抛 <code>IllegalStateException: Recursive update</code></strong></td>
+</tr>
+</tbody></table>
+<h2 id="四、为什么小数据能过：真正的危险点"><a href="#四、为什么小数据能过：真正的危险点" class="headerlink" title="四、为什么小数据能过：真正的危险点"></a>四、为什么小数据能过：真正的危险点</h2><p>【原始实测】n ≤ 12 时三个 JDK 都算对、<code>map</code> 大小也对（<code>n − 1</code> 项）。<strong>递归 <code>computeIfAbsent</code> 不是一定出错</strong>，所以这段代码在测试里可能”一直没问题”，数据一大才出事——这才是它危险的原因。</p>
+<p>但从 <code>n = 14</code> 起，映射函数递归地修改同一个 map，撞上内部扩容与桶锁（bin lock）冲突。所以小数据能过只是<strong>碰巧能过</strong>：<code>ConcurrentHashMap.computeIfAbsent</code> 的 Javadoc 本来就要求映射函数不得修改同一个 map（逐字原文见第七节），”能算出结果”不等于”被允许这么写”。我自己的复盘结论是：这类 bug 的测试盲区恰好在”跑通了”那一刻——覆盖的样本越小，越容易把违规写法当成正确写法。</p>
+<h2 id="五、机制拆解：扩容、桶锁与-984-毫秒-CPU"><a href="#五、机制拆解：扩容、桶锁与-984-毫秒-CPU" class="headerlink" title="五、机制拆解：扩容、桶锁与 984 毫秒 CPU"></a>五、机制拆解：扩容、桶锁与 984 毫秒 CPU</h2><p>【原始实测】从 <code>n = 14</code> 起，递归调用撞上外层调用占着的同一个桶（或扩容遇到它）：</p>
+<ul>
+<li><strong>JDK8</strong>：死循环，线程栈顶停在 <code>transfer</code> &#x2F; <code>computeIfAbsent</code>。审查时另测了线程状态是 <code>RUNNABLE</code>，<code>1</code> 秒里用掉约 <code>984 ms</code> CPU——线程一直在跑，不是等待，所以 <code>jstack</code> 看起来”活着”却永远算不完。</li>
+<li>**JDK9+**：加了检测，抛 <code>IllegalStateException: Recursive update</code>。但检测是有限定词的，只在能检测到时才抛，不保证所有递归都能被发现（见第七节 Javadoc 原文）。</li>
+</ul>
+<p>【推算】”RUNNABLE + 约 984 毫秒 CPU”和”栈顶在 <code>transfer</code>“放在一起，指向的是扩容迁移阶段的空转，而不是锁等待；严格说，”具体哪两个桶互相撞上”这一步我没有做逐桶跟踪，属于推断。</p>
+<h3 id="一张图看三条分叉与修复路径"><a href="#一张图看三条分叉与修复路径" class="headerlink" title="一张图看三条分叉与修复路径"></a>一张图看三条分叉与修复路径</h3><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;递归调用 computeIfAbsent，映射函数修改同一个 map&quot;] --&gt; B&#123;&quot;JDK 版本 + 容器类型&quot;&#125;
+    B --&gt;|&quot;JDK8 + ConcurrentHashMap&quot;| C[&quot;n 到 14 起：扩容与桶锁冲突，死循环卡死超过 5 秒；RUNNABLE，1 秒约 984 毫秒 CPU&quot;]
+    B --&gt;|&quot;JDK17/21 + ConcurrentHashMap&quot;| D[&quot;大数值抛 IllegalStateException: Recursive update&quot;]
+    B --&gt;|&quot;JDK8 + HashMap 单线程&quot;| E[&quot;不抛异常但静默损坏：fib(20) 的 size 为 23，应为 19；遍历仅 17 条，key 19 和 20 丢失&quot;]
+    B --&gt;|&quot;JDK17/21 + HashMap 单线程&quot;| F[&quot;直接抛 ConcurrentModificationException，连 fib(5) 都抛&quot;]
+    C --&gt; G[&quot;修复：映射函数外完成计算，自底向上迭代后 putIfAbsent&quot;]
+    D --&gt; G
+    E --&gt; G
+    F --&gt; G
+    G --&gt; H[&quot;fib(30) = 832040，结果正确&quot;]</code></pre>
+
+<h2 id="六、HashMap-静默损坏：连异常都不抛的那一条"><a href="#六、HashMap-静默损坏：连异常都不抛的那一条" class="headerlink" title="六、HashMap 静默损坏：连异常都不抛的那一条"></a>六、HashMap 静默损坏：连异常都不抛的那一条</h2><p>对照实验把 <code>ConcurrentHashMap</code> 换成单线程 <code>HashMap</code>，差异更值得记：</p>
+<p>【原始实测】</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>JDK 8</th>
+<th>JDK 17 &#x2F; 21</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>递归 <code>HashMap.computeIfAbsent</code></td>
+<td><strong>静默损坏</strong>（fib(20) 时 size 23 ≠ 19）</td>
+<td><code>ConcurrentModificationException</code>（连 fib(5) 都抛）</td>
+</tr>
+<tr>
+<td>递归 <code>ConcurrentHashMap.computeIfAbsent</code>（n ≥ 14）</td>
+<td>卡死</td>
+<td>抛异常</td>
+</tr>
+</tbody></table>
+<p>JDK17 &#x2F; 21 里连 <code>fib(5)</code> 都直接抛 <code>ConcurrentModificationException</code>，反而”好排查”。<strong>真正隐蔽的是 JDK8</strong>：不报错、返回值也正确——fib(20) 的返回值是对的，但 <code>map.size()</code> 是 <code>23</code>（应为 <code>19</code>），实际遍历只有 <code>17</code> 条，key <code>19</code> 和 <code>20</code> 丢失了。</p>
+<p>【推算】原因是外层调用把节点写进了已经被扩容替换掉的旧数组，而 <code>size</code> 照样加了 <code>1</code>，映射已经被破坏，只是这一次没暴露。”旧数组”这一步来自对 <code>HashMap.resize</code> 实现的理解，我没有打印节点引用地址逐对象确认。</p>
+<p>这条对测试的启发很直接：只比对返回值和 <code>size</code> 都不够，得逐 key 校验可查性——但在这个例子里 <code>size</code> 正是”看起来多出来”的那一侧，所以<strong>同时比对 <code>size</code> 与逐 key 遍历</strong>才能发现 key <code>19</code>、<code>20</code> 丢了。</p>
+<h2 id="七、Javadoc-精确语义（联网核实，2026-12-14）"><a href="#七、Javadoc-精确语义（联网核实，2026-12-14）" class="headerlink" title="七、Javadoc 精确语义（联网核实，2026-12-14）"></a>七、Javadoc 精确语义（联网核实，2026-12-14）</h2><p>我把原文逐字抄过来，避免二手转述把限定词丢掉。</p>
+<p><strong><code>ConcurrentHashMap.computeIfAbsent</code>（计算若缺失）</strong> — Oracle JDK 21 API 文档：</p>
+<ul>
+<li>正文：”The entire method invocation is performed atomically. … Some attempted update operations on this map by other threads may be blocked while computation is in progress, so the computation should be short and simple.”</li>
+<li>正文：”The mapping function must not modify this map during computation.”</li>
+<li>异常条款：”IllegalStateException - if the computation detectably attempts a recursive update to this map that would otherwise never complete”</li>
+<li>URL：<a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html#computeIfAbsent(K,java.util.function.Function)">https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/ConcurrentHashMap.html#computeIfAbsent(K,java.util.function.Function)</a></li>
+</ul>
+<p>Oracle 渲染页的方法详情把 <code>Throws:</code> 列表折叠掉了，异常条款我从 OpenJDK JDK 21 源码的 Javadoc 注释块逐字核对，核实日期 <code>2026-12-14</code>：<a target="_blank" rel="noopener" href="https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java">https://github.com/openjdk/jdk/blob/jdk-21%2B35/src/java.base/share/classes/java/util/concurrent/ConcurrentHashMap.java</a></p>
+<p>这里关键的词是 <strong>detectably</strong>（”在能被检测到的范围内”）。它直接给出边界：JDK9+ 只在检测到递归更新时才抛 <code>IllegalStateException</code>，<strong>不保证所有递归都能被发现</strong>。所以”升级到 JDK17 就安全了”是把一条尽力而为的检测当成了正确性保证——面试官追问”凭什么说检测一定生效”，答不出这个词就露馅。</p>
+<p><strong><code>HashMap.computeIfAbsent</code></strong> — Oracle JDK 21 API 文档，核实日期 <code>2026-12-14</code>：</p>
+<ul>
+<li>正文：”The mapping function should not modify this map during computation.”</li>
+<li>正文：”This method will, on a best-effort basis, throw a <code>ConcurrentModificationException</code> if it is detected that the mapping function modifies this map during computation.”</li>
+<li>异常条款：”ConcurrentModificationException - if it is detected that the mapping function modified this map”</li>
+<li>URL：<a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html#computeIfAbsent(K,java.util.function.Function)">https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/HashMap.html#computeIfAbsent(K,java.util.function.Function)</a></li>
+</ul>
+<p>对照着看有个细节：<code>ConcurrentHashMap</code> 用 <code>must not</code>，<code>HashMap</code> 用 <code>should not</code> 且明说 <code>on a best-effort basis</code>。两者都不承诺”你违规了我一定拦住你”——JDK8 里 <code>HashMap</code> 的静默损坏就是最好的例子。</p>
+<h2 id="八、修复写法与正确代码"><a href="#八、修复写法与正确代码" class="headerlink" title="八、修复写法与正确代码"></a>八、修复写法与正确代码</h2><p>【原始实测】修复思路：把映射函数外面算好（自底向上迭代，bottom-up iteration），再 <code>putIfAbsent</code>，fib(30) &#x3D; 832040 正确。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">static</span> <span class="type">long</span> <span class="title function_">fibFixed</span><span class="params">(<span class="type">int</span> n)</span> &#123;</span><br><span class="line">    <span class="type">Map</span>&lt;Integer, Long&gt; <span class="variable">cache</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">ConcurrentHashMap</span>&lt;&gt;();</span><br><span class="line">    <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">i</span> <span class="operator">=</span> <span class="number">0</span>; i &lt;= n; i++) &#123;</span><br><span class="line">        <span class="keyword">final</span> <span class="type">int</span> <span class="variable">k</span> <span class="operator">=</span> i;</span><br><span class="line">        <span class="type">long</span> <span class="variable">value</span> <span class="operator">=</span> (k &lt; <span class="number">2</span>) ? k : cache.get(k - <span class="number">1</span>) + cache.get(k - <span class="number">2</span>);</span><br><span class="line">        cache.putIfAbsent(k, value);   <span class="comment">// 计算已完成，映射函数内不递归</span></span><br><span class="line">    &#125;</span><br><span class="line">    <span class="keyword">return</span> cache.get(n);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>【推算】我在本地独立算了一遍，fib(30) &#x3D; 832040，与原文修复后的实测值一致；源码里 <code>size</code> 为 <code>23</code>、<code>19</code>、<code>17</code> 这些数字来自 38 号原文，我没有重新推算替换。</p>
+<p>规则：<strong>映射函数要简短、不阻塞、不修改同一个 map</strong>；递归缓存用”函数外计算 + <code>get</code> &#x2F; <code>putIfAbsent</code>“或单独的结构。</p>
+<table>
+<thead>
+<tr>
+<th>暴露的问题</th>
+<th>具体修法</th>
+<th>适用边界</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>递归改同一个 map，JDK8 卡死 &#x2F; JDK9+ 抛异常</td>
+<td>值在映射函数外算好，再 <code>putIfAbsent</code></td>
+<td>依赖顺序的递推（如 fib）适合自底向上；拓扑无依赖的可以用 <code>computeIfAbsent</code> 但函数内不得回填同一个 map</td>
+</tr>
+<tr>
+<td><code>HashMap</code> 在 JDK8 静默损坏、size 虚高</td>
+<td>换 <code>ConcurrentHashMap</code> 并校验逐 key 可查</td>
+<td>单线程也别在 <code>HashMap.computeIfAbsent</code> 里递归；JDK9+ 会抛异常但仅限检测到的情况</td>
+</tr>
+<tr>
+<td>“小数据一直没问题”</td>
+<td>测试用 n ≥ 14 的规模，并设超时</td>
+<td>小数据覆盖不到扩容与桶锁冲突；超时是发现死循环的必要手段</td>
+</tr>
+</tbody></table>
+<p>复测方法：改前用触发代码在三个 JDK 跑 fib(14)&#x2F;(20)&#x2F;(30)，记录卡死与异常；改后用 <code>fibFixed</code> 跑同样输入，比对返回值与 <code>cache.size()</code>，fib(30) 应为 <code>832040</code>、map 大小应为 <code>31</code>（key 0 到 30）。</p>
+<h2 id="九、常见误区澄清"><a href="#九、常见误区澄清" class="headerlink" title="九、常见误区澄清"></a>九、常见误区澄清</h2><ol>
+<li>**”递归 <code>computeIfAbsent</code> 一定出错”**：n ≤ 12 时三个 JDK 都算对、<code>map</code> 大小也对，只是碰巧能过；数据一大才出事，这才是危险点。</li>
+<li>**”JDK9+ 加了检测就安全了”**：Javadoc 用 <code>detectably</code>，只在能检测到时才抛，不保证所有递归都能被发现。</li>
+<li>**”单线程用 <code>HashMap</code> 就没事”**：JDK8 里递归 <code>HashMap.computeIfAbsent</code> 静默损坏——fib(20) 返回值正确，<code>size</code> 却是 <code>23</code> 而非 <code>19</code>，遍历只有 <code>17</code> 条，key <code>19</code>、<code>20</code> 丢失。</li>
+<li>**”小 n 跑通了说明写法正确”**：Javadoc 明写映射函数不得修改同一个 map，能算出结果不等于被允许；<code>size</code> 对也不代表映射完整。</li>
+<li>**”换成 <code>ConcurrentHashMap</code> 就万事大吉”**：容器并发安全不等于映射函数可以递归回填；换容器不是解药，把计算挪出映射函数才是。</li>
+</ol>
+<h2 id="十、小结"><a href="#十、小结" class="headerlink" title="十、小结"></a>十、小结</h2><ol>
+<li><strong>三种结果同源</strong>：同一段递归 <code>computeIfAbsent</code>，JDK8 卡死（RUNNABLE、1 秒约 984 毫秒 CPU）、JDK17&#x2F;21 抛 <code>IllegalStateException: Recursive update</code>、<code>HashMap</code> 在 JDK8 静默损坏，根子都是映射函数修改了同一个 map。</li>
+<li><strong>小数据会骗人</strong>：n ≤ 12 三个 JDK 都算对、<code>map</code> 大小也正确；n ≥ 14 才撞上扩容与桶锁冲突，”一直没问题”是样本太小的假象。</li>
+<li><strong>最隐蔽是静默损坏</strong>：JDK8 单线程 <code>HashMap</code> 里 fib(20) 返回值正确但 <code>size</code> 为 <code>23</code>（应为 <code>19</code>）、遍历只有 <code>17</code> 条、key <code>19</code> 和 <code>20</code> 丢失；校验要同时看 <code>size</code> 与逐 key 可查。</li>
+<li><strong>Javadoc 有硬约束也有边界</strong>：<code>ConcurrentHashMap</code> 要求映射函数 <code>must not modify this map</code>，递归检测是 <code>detectably</code>——不保证覆盖所有递归；<code>HashMap</code> 的 <code>ConcurrentModificationException</code> 同样写的是 <code>on a best-effort basis</code>。</li>
+<li><strong>修法固定</strong>：映射函数外完成计算，自底向上迭代后 <code>putIfAbsent</code>，fib(30) &#x3D; 832040 正确；映射函数要简短、不阻塞、不修改同一个 map。</li>
+</ol>
+<blockquote>
+<p><strong>证据等级与边界说明</strong></p>
+<ul>
+<li>【原始实测】来自 findJ 38 号，Windows 本机、小规模、每个 n 单独起线程、<code>5</code> 秒超时判定；数字仅用于比较处理前后的相对关系，不外推生产概率或 SLA。</li>
+<li>【文档】Oracle JDK 21 Javadoc（URL 与核实日期见第七节）；异常条款逐字取自 OpenJDK JDK 21 源码注释。</li>
+<li>【推算】fib(30) &#x3D; 832040 本地独立计算核对；”旧数组写入””扩容迁移空转””逐桶冲突细节”为机制推断，未做对象级或逐桶跟踪。</li>
+<li>【未测】JDK11 的具体行为未在本次实验中覆盖（原文只给了 8u261 &#x2F; 17.0.11 &#x2F; 21.0.9）；”其他递归场景”、”成环或易树化的原因”、生产流量下的冲突概率均未测，不作结论。</li>
+</ul>
+</blockquote>
+<p><strong>相关阅读</strong>：《HashMap 并发写实测：JDK 7 成环、JDK 8&#x2F;17&#x2F;21 卡在红黑树，四个版本都在丢数据》</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E5%B9%B6%E5%8F%91/" rel="tag"># 并发</a>
+              <a href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag"># 面试</a>
+              <a href="/tags/HashMap/" rel="tag"># HashMap</a>
+              <a href="/tags/ConcurrentHashMap/" rel="tag"># ConcurrentHashMap</a>
+              <a href="/tags/computeIfAbsent/" rel="tag"># computeIfAbsent</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E5%8D%95%E4%BE%8B%E7%BA%BF%E7%A8%8B%E5%AE%89%E5%85%A8DCL%E4%B8%8Evolatile/" rel="prev" title="40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界">
+                  <i class="fa fa-angle-left"></i> 40 万轮没抓到半初始化对象，DCL 却仍必须加 volatile：三种线程安全单例的实测与边界
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E8%99%9A%E6%8B%9F%E7%BA%BF%E7%A8%8B%E9%92%89%E4%BD%8F%E4%B8%8EJSON-dump/" rel="next" title="jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查">
+                  jstack 里 0 个 vt- 线程、synchronized 1083 ms：JDK 21 虚拟线程钉住与 JSON dump 排查 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

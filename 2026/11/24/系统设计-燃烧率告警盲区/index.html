@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区通道失败率从 0.5% 升到 3.1%，标准的多窗口燃烧率规则要 5.8 小时才 page；失败率恰好卡在 3% 时，因为规则用”严格大于”，6 倍那条永远不触发 page。多窗口燃烧率对”全挂”和”严重劣化”很好用，对中等劣化有结构性盲区。要覆盖后者，可以把 SLO 定严，或补一条短窗口绝对阈值规则。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%87%83%E7%83%A7%E7%8E%87%E5%91%8A%E8%AD%A6%E7%9B%B2%E5%8C%BA/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区通道失败率从 0.5% 升到 3.1%，标准的多窗口燃烧率规则要 5.8 小时才 page；失败率恰好卡在 3% 时，因为规则用”严格大于”，6 倍那条永远不触发 page。多窗口燃烧率对”全挂”和”严重劣化”很好用，对中等劣化有结构性盲区。要覆盖后者，可以把 SLO 定严，或补一条短窗口绝对阈值规则。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="可观测性">
+<meta property="article:tag" content="Prometheus">
+<meta property="article:tag" content="Alertmanager">
+<meta property="article:tag" content="告警">
+<meta property="article:tag" content="SLO">
+<meta property="article:tag" content="燃烧率">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%87%83%E7%83%A7%E7%8E%87%E5%91%8A%E8%AD%A6%E7%9B%B2%E5%8C%BA/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%87%83%E7%83%A7%E7%8E%87%E5%91%8A%E8%AD%A6%E7%9B%B2%E5%8C%BA/","path":"2026/11/24/系统设计-燃烧率告警盲区/","title":"失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%A4%B1%E8%B4%A5%E7%8E%87%E5%8D%87%E5%88%B0-3-1-%E8%A6%81-5-8-%E5%B0%8F%E6%97%B6%E6%89%8D%E5%8F%91%E7%8E%B0%EF%BC%9A%E7%87%83%E7%83%A7%E7%8E%87%E5%91%8A%E8%AD%A6%E5%9C%A8%E4%B8%AD%E7%AD%89%E5%8A%A3%E5%8C%96%E9%9D%A2%E5%89%8D%E7%9A%84%E7%9B%B2%E5%8C%BA"><span class="nav-number">1.</span> <span class="nav-text">失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%85%88%E9%97%AE%E6%B8%85%EF%BC%9A%E8%A6%81%E5%8F%91%E7%8E%B0%E7%9A%84%E6%98%AF%E5%93%AA%E7%B1%BB%E6%95%85%E9%9A%9C"><span class="nav-number">1.1.</span> <span class="nav-text">一、先问清：要发现的是哪类故障</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%9B%9B%E7%A7%8D%E5%91%8A%E8%AD%A6%E6%96%B9%E5%BC%8F%E5%AF%B9%E6%AF%94"><span class="nav-number">1.2.</span> <span class="nav-text">二、四种告警方式对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%A4%9A%E7%AA%97%E5%8F%A3%E7%87%83%E7%83%A7%E7%8E%87%EF%BC%9A%E8%A7%84%E5%88%99%E8%A1%A8%E4%B8%8E%E6%A0%B8%E6%9F%A5%E4%BA%8B%E5%AE%9E"><span class="nav-number">1.3.</span> <span class="nav-text">三、多窗口燃烧率：规则表与核查事实</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%8F%91%E7%8E%B0%E6%97%B6%E9%97%B4%E8%B4%A6%EF%BC%9A5-8-%E5%B0%8F%E6%97%B6%E6%98%AF%E6%80%8E%E4%B9%88%E6%9D%A5%E7%9A%84"><span class="nav-number">1.4.</span> <span class="nav-text">四、发现时间账：5.8 小时是怎么来的</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0%EF%BC%9A%E8%A7%84%E5%88%99%E3%80%81%E6%8A%91%E5%88%B6%E4%B8%8E%E9%98%B2%E6%8A%96"><span class="nav-number">1.5.</span> <span class="nav-text">五、关键实现：规则、抑制与防抖</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、没测到的与边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%87%83%E7%83%A7%E7%8E%87%E5%91%8A%E8%AD%A6%E7%9B%B2%E5%8C%BA/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="失败率升到-3-1-要-5-8-小时才发现：燃烧率告警在中等劣化面前的盲区"><a href="#失败率升到-3-1-要-5-8-小时才发现：燃烧率告警在中等劣化面前的盲区" class="headerlink" title="失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区"></a>失败率升到 3.1% 要 5.8 小时才发现：燃烧率告警在中等劣化面前的盲区</h1><p>通道失败率从 0.5% 升到 3.1%，标准的多窗口燃烧率规则要 <strong>5.8 小时</strong>才 page；失败率恰好卡在 3% 时，因为规则用”严格大于”，6 倍那条<strong>永远不触发 page</strong>。多窗口燃烧率对”全挂”和”严重劣化”很好用，对中等劣化有结构性盲区。要覆盖后者，可以把 SLO 定严，或补一条短窗口绝对阈值规则。</p>
+<span id="more"></span>
+
+<h2 id="一、先问清：要发现的是哪类故障"><a href="#一、先问清：要发现的是哪类故障" class="headerlink" title="一、先问清：要发现的是哪类故障"></a>一、先问清：要发现的是哪类故障</h2><p>拿到”怎么设计告警才能既及时发现通道失败率突增又不被误报淹没”，先分三件事：</p>
+<ul>
+<li><strong>故障类型</strong>：通道整体宕机（失败率 100%）？部分失败（0.5% 升到 8%）？延迟升高？回执变慢？不同类型的最优规则不同。</li>
+<li><strong>谁处理</strong>：值班立刻叫醒（page），还是工作时间处理（ticket）？分级决定窗口与阈值。</li>
+<li><strong>失败原因分类</strong>：空号 &#x2F; 关机 &#x2F; 黑名单是<strong>用户原因</strong>，不应触发通道告警；网关拒绝 &#x2F; 限速 &#x2F; 欠费 &#x2F; 超时是<strong>通道原因</strong>，才触发。这一条做不到，后面所有规则都会被用户侧的正常波动淹没。</li>
+</ul>
+<p>场景假设【假设】：一个短信平台，20 个通道，峰值每秒 30 万条提交；通道原因失败率的 **SLO &#x3D; 0.5%**（99.5% 的提交请求不因通道原因失败），分母是 <code>stage=&quot;submit&quot;</code> 的提交量，月度错误预算 0.5%。</p>
+<h2 id="二、四种告警方式对比"><a href="#二、四种告警方式对比" class="headerlink" title="二、四种告警方式对比"></a>二、四种告警方式对比</h2><table>
+<thead>
+<tr>
+<th>告警方式</th>
+<th>问题</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>单一固定阈值（失败率 &gt; 5%）</td>
+<td>小通道几条短信就触发；中等劣化发现不了</td>
+<td>只做”完全不通”的兜底（<code>ChannelDown</code>）</td>
+</tr>
+<tr>
+<td>同比 &#x2F; 环比（与上周同一时刻对比）</td>
+<td>节假日、大促流量形态不同会误报；适合发现缓慢劣化</td>
+<td>作为辅助，不单独触发 page</td>
+</tr>
+<tr>
+<td><strong>多窗口多燃烧率（SLO burn rate）</strong></td>
+<td>把允许失败预算当资源，看消耗速度；长窗口保证不误报、短窗口保证恢复后告警消失</td>
+<td><strong>采用</strong></td>
+</tr>
+<tr>
+<td>拨测（自己给自己发测试短信）</td>
+<td>只能覆盖少量号码，但能发现”全链路不通”</td>
+<td>作为黑盒补充</td>
+</tr>
+</tbody></table>
+<h2 id="三、多窗口燃烧率：规则表与核查事实"><a href="#三、多窗口燃烧率：规则表与核查事实" class="headerlink" title="三、多窗口燃烧率：规则表与核查事实"></a>三、多窗口燃烧率：规则表与核查事实</h2><p>燃烧率（burn rate）&#x3D; 错误预算被消耗的速度相对于 SLO 的倍数。燃烧率 1 表示按这个速度正好在周期结束时耗尽预算；14.4 表示约 1&#x2F;14.4 的时间就烧完。按 Google SRE 工作手册的常用组合【经验值，以你们的 SLO 为准；已联网核查多份资料一致】：</p>
+<table>
+<thead>
+<tr>
+<th>级别</th>
+<th>燃烧率</th>
+<th>对应失败率（SLO&#x3D;0.5%）</th>
+<th>窗口（长 + 短，<strong>同时成立</strong>）</th>
+<th>月预算消耗</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>page</td>
+<td>14.4</td>
+<td>7.2%</td>
+<td>1 小时 + 5 分钟</td>
+<td>1 小时烧掉约 2%（<code>14.4 × 1h ÷ 720h</code>）</td>
+</tr>
+<tr>
+<td>page</td>
+<td>6</td>
+<td>3%</td>
+<td>6 小时 + 30 分钟</td>
+<td>6 小时烧掉约 5%</td>
+</tr>
+<tr>
+<td>ticket</td>
+<td>1</td>
+<td>0.5%</td>
+<td>3 天 + 6 小时</td>
+<td>3 天烧掉约 10%</td>
+</tr>
+</tbody></table>
+<p>有些实现还会加一档 3 倍 &#x2F; 1 天 + 2 小时的 ticket，作为”缓慢劣化”的补充【经验值】。长短双窗的用意是：**长窗口决定”是否真实”，短窗口决定”是否还在发生”**——故障恢复后，短窗口先掉下来，告警迅速消失，不用等长窗口慢慢滚出去。</p>
+<p>判定链路如下（顶格 Mermaid，已渲染验证）：</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;sms_events_total 按通道累计&lt;br/&gt;stage=submit&quot;] --&gt; B[&quot;只取 result=fail_channel&lt;br/&gt;排除空号 / 关机等用户原因&quot;]
+  B --&gt; C[&quot;记录规则：rate5m / rate1h / rate6h / rate3d&quot;]
+  C --&gt; D&#123;&quot;长窗口失败率 &gt; 阈值？&quot;&#125;
+  D --&gt;|&quot;否&quot;| Z[&quot;不触发&quot;]
+  D --&gt;|&quot;是&quot;| E&#123;&quot;对应短窗口也 &gt; 阈值？&quot;&#125;
+  E --&gt;|&quot;否&quot;| Z
+  E --&gt;|&quot;是&quot;| F&#123;&quot;每秒样本 &gt; 50？&quot;&#125;
+  F --&gt;|&quot;否&quot;| G[&quot;小通道：交给 ChannelDown&lt;br/&gt;2 分钟内总数 &gt; 20 兜底&quot;]
+  F --&gt;|&quot;是&quot;| H&#123;&quot;持续满足 for 时长？&quot;&#125;
+  H --&gt;|&quot;不够&quot;| Z
+  H --&gt;|&quot;够&quot;| I[&quot;按级别发 page / ticket&quot;]
+  I --&gt; J[&quot;Alertmanager 分组 + 抑制&lt;br/&gt;根因告警压住衍生告警&quot;]</code></pre>
+
+<h2 id="四、发现时间账：5-8-小时是怎么来的"><a href="#四、发现时间账：5-8-小时是怎么来的" class="headerlink" title="四、发现时间账：5.8 小时是怎么来的"></a>四、发现时间账：5.8 小时是怎么来的</h2><p>这是本文的核心。推算方法【推算】：失败率持续不变时，长窗口的平均值涨到阈值所需时间 ≈ <strong>长窗口 × 阈值 ÷ 实际失败率</strong>（实际失败率 &gt; 阈值时）；再加上 <code>for</code> 等待、抓取和规则评估间隔（几分钟）。</p>
+<table>
+<thead>
+<tr>
+<th>实际失败率</th>
+<th>命中哪条</th>
+<th>估算发现时间</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>100%（完全不通）</td>
+<td>14.4 倍，阈值 7.2%</td>
+<td><code>60 min × 7.2% ÷ 100% ≈ 4.3 分钟</code>，加 <code>for: 2m</code> 实际约 <strong>6～7 分钟</strong></td>
+<td>与 14.4× 规则量级相当（均受 <code>for: 2m</code> 约束）</td>
+</tr>
+<tr>
+<td>8%</td>
+<td>14.4 倍</td>
+<td><code>60 × 7.2 ÷ 8 ≈ 54 分钟</code></td>
+<td>已经算”严重劣化”</td>
+</tr>
+<tr>
+<td><strong>3.1%</strong></td>
+<td><strong>只有 6 倍那条能抓到</strong></td>
+<td><code>360 × 3% ÷ 3.1% ≈ 5.8 小时</code></td>
+<td>本文标题的数字</td>
+</tr>
+<tr>
+<td><strong>恰好 3%</strong></td>
+<td>规则是<strong>严格大于</strong>，6 倍那条不触发</td>
+<td>page <strong>永远不触发</strong>；只能靠 ticket（3 天窗口约 <code>4,320 × 0.5% ÷ 3% ≈ 12 小时</code>）</td>
+<td>边界值盲区</td>
+</tr>
+<tr>
+<td>1%</td>
+<td>只有 ticket &#x2F; 3 天窗口</td>
+<td>约 <strong>36 小时</strong></td>
+<td>缓慢劣化</td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">flowchart LR
+  A[&quot;故障开始：失败率 3.1%&quot;] --&gt; B[&quot;14.4 倍规则：阈值 7.2%&lt;br/&gt;1h 长窗口永远到不了&quot;]
+  A --&gt; C[&quot;6 倍规则：阈值 3%&lt;br/&gt;6h 长窗口均值慢慢爬升&quot;]
+  C --&gt; D&#123;&quot;约 5.8 小时后&lt;br/&gt;长窗口 &gt; 3% 且短窗口 &gt; 3%？&quot;&#125;
+  D --&gt;|&quot;是&quot;| E[&quot;再等 for: 2m&lt;br/&gt;发出 page&quot;]
+  D --&gt;|&quot;否，失败率恰好 3%&quot;| F[&quot;严格大于不成立&lt;br/&gt;page 永不触发&quot;]
+  F --&gt; G[&quot;只剩 ticket：3d 窗口约 12 小时&quot;]</code></pre>
+
+<p>所以”某大通道失败率升到 3%”这类中等故障，燃烧率规则是<strong>小时级</strong>发现，边界值甚至不 page。想缩短发现时间，可以调整下面两处：</p>
+<ol>
+<li><strong>把 SLO 定严</strong>：例如 0.1%，此时 14.4 倍 &#x3D; 1.44%，3% 的失败率会落到快速规则里。代价是对正常波动更敏感。</li>
+<li><strong>补一条短窗口绝对阈值规则</strong>：例如 15 分钟窗口失败率 &gt; 2% 且样本充足 → ticket &#x2F; 通知值班。代价是误报变多。</li>
+</ol>
+<p>两者都要付代价：规则越敏感，误报越多。</p>
+<h2 id="五、关键实现：规则、抑制与防抖"><a href="#五、关键实现：规则、抑制与防抖" class="headerlink" title="五、关键实现：规则、抑制与防抖"></a>五、关键实现：规则、抑制与防抖</h2><p>记录规则 + 告警规则（Prometheus，思路代码，按实际版本核对）：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">groups:</span></span><br><span class="line"><span class="bullet">-</span> <span class="attr">name:</span> <span class="string">sms-channel</span></span><br><span class="line">  <span class="attr">rules:</span></span><br><span class="line">  <span class="bullet">-</span> <span class="attr">record:</span> <span class="string">channel:sms_fail_ratio:rate5m</span>        <span class="comment"># 通道原因失败率，只算 fail_channel</span></span><br><span class="line">    <span class="attr">expr:</span> <span class="string">|</span></span><br><span class="line"><span class="string">      sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;,result=&quot;fail_channel&quot;&#125;[5m]))</span></span><br><span class="line"><span class="string">        / sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;&#125;[5m]))</span></span><br><span class="line"><span class="string"></span>  <span class="bullet">-</span> <span class="attr">record:</span> <span class="string">channel:sms_fail_ratio:rate1h</span></span><br><span class="line">    <span class="attr">expr:</span> <span class="string">|</span></span><br><span class="line"><span class="string">      sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;,result=&quot;fail_channel&quot;&#125;[1h]))</span></span><br><span class="line"><span class="string">        / sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;&#125;[1h]))</span></span><br><span class="line"><span class="string"></span>  <span class="bullet">-</span> <span class="attr">alert:</span> <span class="string">ChannelFailBurnFast</span>                   <span class="comment"># 失败率 &gt; 14.4 × 0.5% = 7.2%，1h 与 5m 同时成立</span></span><br><span class="line">    <span class="attr">expr:</span> <span class="string">|</span></span><br><span class="line"><span class="string">      channel:sms_fail_ratio:rate1h &gt; 0.072 and channel:sms_fail_ratio:rate5m &gt; 0.072</span></span><br><span class="line"><span class="string">        and sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;&#125;[5m])) &gt; 50</span></span><br><span class="line"><span class="string"></span>    <span class="attr">for:</span> <span class="string">2m</span></span><br><span class="line">    <span class="attr">labels:</span> &#123;<span class="attr">severity:</span> <span class="string">page</span>&#125;</span><br><span class="line">    <span class="attr">annotations:</span> &#123;<span class="attr">summary:</span> <span class="string">&quot;通道 <span class="template-variable">&#123;&#123; $labels.channel &#125;&#125;</span> 通道原因失败率 <span class="template-variable">&#123;&#123; $value | humanizePercentage &#125;&#125;</span>&quot;</span>&#125;</span><br><span class="line">  <span class="comment"># ChannelFailBurnSlow（6 倍 / 3%，6h + 30m）与 ChannelFailTicket（1 倍 / 0.5%，3d + 6h）写法相同，只换阈值和窗口</span></span><br><span class="line">  <span class="bullet">-</span> <span class="attr">alert:</span> <span class="string">ChannelDown</span>                           <span class="comment"># 完全不通的固定阈值兜底，不受 &gt;50 样本门槛限制</span></span><br><span class="line">    <span class="attr">expr:</span> <span class="string">|</span></span><br><span class="line"><span class="string">      sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;,result=&quot;fail_channel&quot;&#125;[2m]))</span></span><br><span class="line"><span class="string">        / sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;&#125;[2m])) &gt; 0.9</span></span><br><span class="line"><span class="string">        and sum by (channel) (increase(sms_events_total&#123;stage=&quot;submit&quot;&#125;[2m])) &gt; 20</span></span><br><span class="line"><span class="string"></span>    <span class="attr">for:</span> <span class="string">2m</span></span><br><span class="line">    <span class="attr">labels:</span> &#123;<span class="attr">severity:</span> <span class="string">page</span>&#125;</span><br><span class="line">  <span class="bullet">-</span> <span class="attr">alert:</span> <span class="string">ChannelTrafficDrop</span>                    <span class="comment"># 连接级断开 / 熔断后请求根本发不出去，分母为 0 → 上面两条都不响</span></span><br><span class="line">    <span class="attr">expr:</span> <span class="string">|</span></span><br><span class="line"><span class="string">      sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;&#125;[5m])) == 0</span></span><br><span class="line"><span class="string">        and sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;&#125;[5m] offset 1d)) &gt; 100</span></span><br><span class="line"><span class="string"></span>    <span class="attr">for:</span> <span class="string">3m</span></span><br><span class="line">    <span class="attr">labels:</span> &#123;<span class="attr">severity:</span> <span class="string">page</span>&#125;</span><br></pre></td></tr></table></figure>
+
+<p><code>&gt; 50</code>（每秒）是<strong>最小样本数门槛</strong>：每秒不到 50 条的小通道不会因为几条失败触发燃烧率告警；这些小通道的”全挂”靠 <code>ChannelDown</code> 里”2 分钟内总数 &gt; 20”这种按条数的门槛兜底。<code>ChannelTrafficDrop</code> 则是为了覆盖”连接断开后请求根本不会以 <code>fail_channel</code> 提交出去、分母为 0”的情况——这是纯失败率规则看不见的盲区。</p>
+<p>Alertmanager 的分组与抑制：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">route:</span></span><br><span class="line">  <span class="attr">receiver:</span> <span class="string">default</span>                    <span class="comment"># 根路由必须有 receiver，否则配置校验不通过</span></span><br><span class="line">  <span class="attr">group_by:</span> [<span class="string">channel</span>]</span><br><span class="line">  <span class="attr">group_wait:</span> <span class="string">30s</span>                      <span class="comment"># 等 30 秒把同一通道的告警合并成一条</span></span><br><span class="line">  <span class="attr">group_interval:</span> <span class="string">5m</span></span><br><span class="line">  <span class="attr">repeat_interval:</span> <span class="string">4h</span>                  <span class="comment"># 没恢复也不要每分钟轰炸</span></span><br><span class="line">  <span class="attr">routes:</span></span><br><span class="line">  <span class="bullet">-</span> <span class="attr">matchers:</span> [<span class="string">&#x27;severity=&quot;page&quot;&#x27;</span>]</span><br><span class="line">    <span class="attr">receiver:</span> <span class="string">oncall</span></span><br><span class="line"><span class="attr">receivers:</span> [&#123;<span class="attr">name:</span> <span class="string">default</span>&#125;, &#123;<span class="attr">name:</span> <span class="string">oncall</span>&#125;]   <span class="comment"># 示意：空 receiver 会静默丢弃，实际要配 webhook / 值班系统</span></span><br><span class="line"><span class="attr">inhibit_rules:</span></span><br><span class="line"><span class="bullet">-</span> <span class="attr">source_matchers:</span> [<span class="string">&#x27;alertname=&quot;ChannelDown&quot;&#x27;</span>]                <span class="comment"># 通道整体不通时抑制同通道其他告警</span></span><br><span class="line">  <span class="attr">target_matchers:</span> [<span class="string">&#x27;alertname=~&quot;ChannelFail.*|ChannelLatency.*&quot;&#x27;</span>]</span><br><span class="line">  <span class="attr">equal:</span> [<span class="string">channel</span>]</span><br><span class="line"><span class="bullet">-</span> <span class="attr">source_matchers:</span> [<span class="string">&#x27;alertname=&quot;RegistryDown&quot;&#x27;</span>]               <span class="comment"># 根因无 channel 标签，不能带 equal</span></span><br><span class="line">  <span class="attr">target_matchers:</span> [<span class="string">&#x27;alertname=~&quot;Channel.*&quot;&#x27;</span>]</span><br></pre></td></tr></table></figure>
+
+<p><strong>自动处置（通道熔断切换）要防抖</strong>：连续 3 个 1 分钟窗口失败率超过阈值才切；切换后至少冷却 10 分钟；备用通道容量不够时只切部分流量（按权重）；切换动作本身写审计日志并通知人。</p>
+<h2 id="六、没测到的与边界"><a href="#六、没测到的与边界" class="headerlink" title="六、没测到的与边界"></a>六、没测到的与边界</h2><p>本篇是场景设计题，<strong>告警规则未在真实环境运行验证</strong>，所有窗口数字是基于 SLO 的【推算】与 SRE 手册的【经验值】，请勿当成实测触发时间【待核实】。已知边界：</p>
+<ul>
+<li><strong>回执延迟导致送达率告警滞后</strong>：送达率依赖异步回执，所以<strong>不用送达率做实时 page</strong>，用”提交失败率（通道原因）”和”回执到达延迟分位数”；送达率异常放到工单级。</li>
+<li><strong>指标断流</strong>：指标管道断了，大盘”每秒 0 条”会被误判成”没流量”，需要数据新鲜度告警兜底。</li>
+<li><strong>告警风暴</strong>：某个依赖（如注册中心）故障引发所有通道同时失败时，抑制规则要让根因告警压住下游告警。</li>
+<li><strong>限速与故障要分开</strong>：运营商限速返回特定错误码，单独成类，触发的是<strong>降速</strong>而不是<strong>切通道</strong>；这张错误码分类表要和通道商对齐并版本化管理。</li>
+<li><strong>夜间流量低、失败率抖动大</strong>：靠最小样本数门槛 + 长窗口，再用”绝对失败条数”阈值补充。</li>
+<li><strong>怎么证明规则有效</strong>：定期<strong>演练</strong>——在预发用模拟通道注入 10% 失败，验证多久触发、抑制是否正确；规则要有测试。用 <code>promtool test rules rules_test.yml</code>（必须带测试文件路径），测试文件含 <code>rule_files: [rules.yml]</code>（指向被测试的规则文件）与 <code>tests:</code> 数组（每项给 <code>interval</code>、<code>input_series</code> 注入的样本序列、<code>alert_rule_test</code> 断言期望触发的告警）；规则语法可先用 <code>promtool check rules rules.yml</code> 校验。</li>
+</ul>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li>**”燃烧率告警能快速发现所有故障”**：它对 100% 全挂约 6～7 分钟，对 3.1% 中等劣化约 5.8 小时，对恰好 3% 永远不 page。中等劣化是结构性盲区。</li>
+<li>**”多窗口只要长窗口就够了”**：短窗口决定”是否还在发生”，故障恢复后靠它让告警快速消失；只配长窗口会拖很久才恢复。</li>
+<li>**”失败率超过阈值就 page”**：还要过最小样本数门槛（每秒 &gt; 50），否则小通道几条失败就误报；小通道的全挂靠按条数的 <code>ChannelDown</code> 兜底。</li>
+<li>**”失败率规则能发现所有通道故障”**：连接级断开 &#x2F; 熔断后请求发不出去，分母为 0，失败率规则不响；需要 <code>ChannelTrafficDrop</code> 这类流量骤降规则。</li>
+<li>**”送达率是最直接的告警指标”**：它依赖异步回执，长尾可达几十小时，做实时 page 必然滞后；实时 page 要用提交失败率。</li>
+<li>**”告警多和发现慢是同一个问题”**：不是。告警太多要靠分组 &#x2F; 抑制 &#x2F; 静默降噪（见《稳定性-告警收敛与抑制》）；发现太慢要靠窗口与阈值设计提召回。优化目标不同，手段也不同。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>多窗口多燃烧率的常用组合是 <strong>14.4（1h+5m）&#x2F; 6（6h+30m）page、1（3d+6h）ticket</strong>，长短窗口必须<strong>同时成立</strong>，并按通道原因分类、设最小样本数。</li>
+<li>发现时间取决于长窗口：<code>100%</code> 约 6～7 分钟，<code>8%</code> 约 54 分钟，**<code>3.1%</code> 约 5.8 小时**，<code>恰好 3%</code> 因”严格大于”永不 page，只能等 ticket 约 12 小时。</li>
+<li>覆盖中等劣化可以<strong>把 SLO 定严</strong>，或<strong>补一条短窗口绝对阈值规则</strong>；前者对正常波动更敏感，后者误报更多。</li>
+<li>固定阈值的 <code>ChannelDown</code> 兜底”完全不通”，<code>ChannelTrafficDrop</code> 兜底”分母为 0 的流量骤降”，两者都不能省。</li>
+<li>告警治理要做演练与测试（<code>promtool test rules</code>）；根因告警抑制衍生告警，自动熔断要连续多窗口确认 + 冷却 + 审计。</li>
+</ol>
+<blockquote>
+<p><strong>素材与验证说明</strong>：本文骨架来自 findJ 67 号素材题 3；多窗口多燃烧率的档位与窗口已联网核查（Google SRE Workbook 常用组合，多家资料一致），素材明确标注本篇不做实验，所有发现时间为【推算】而非实测。与已写《稳定性-告警收敛与抑制》的分工：那篇讲告警太多的收敛，本篇讲发现太慢的多窗口设计。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E5%8F%AF%E8%A7%82%E6%B5%8B%E6%80%A7/" rel="tag"># 可观测性</a>
+              <a href="/tags/Prometheus/" rel="tag"># Prometheus</a>
+              <a href="/tags/Alertmanager/" rel="tag"># Alertmanager</a>
+              <a href="/tags/%E5%91%8A%E8%AD%A6/" rel="tag"># 告警</a>
+              <a href="/tags/SLO/" rel="tag"># SLO</a>
+              <a href="/tags/%E7%87%83%E7%83%A7%E7%8E%87/" rel="tag"># 燃烧率</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%98%8E%E7%BB%86%E5%AD%98%E5%82%A8%E9%80%89%E5%9E%8B/" rel="prev" title="日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL">
+                  <i class="fa fa-angle-left"></i> 日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B7%B1%E5%88%86%E9%A1%B5%E4%B8%8E%E5%BC%82%E6%AD%A5%E5%AF%BC%E5%87%BA/" rel="next" title="翻到第 10 万页要 5 秒：游标分页 + 异步导出的组合">
+                  翻到第 10 万页要 5 秒：游标分页 + 异步导出的组合 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

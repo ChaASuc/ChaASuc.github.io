@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行爆款商品的库存行、直播间的点赞计数，所有请求都在更新同一行 &#x2F; 同一个 key。InnoDB 更新同一行要持有行锁到事务提交，更新完全串行：假设一个只扣库存的短事务持锁约 1 ms，这一行的上限约 1,000 次 &#x2F; 秒【推算】；实际带 binlog 刷盘、主从同步的事务更久，常见只有数百次 &#x2F;">
+<meta property="og:type" content="article">
+<meta property="og:title" content="一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%83%AD%E7%82%B9%E8%A1%8C%E5%88%86%E6%A1%B6%E9%A2%84%E6%89%A3/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行爆款商品的库存行、直播间的点赞计数，所有请求都在更新同一行 &#x2F; 同一个 key。InnoDB 更新同一行要持有行锁到事务提交，更新完全串行：假设一个只扣库存的短事务持锁约 1 ms，这一行的上限约 1,000 次 &#x2F; 秒【推算】；实际带 binlog 刷盘、主从同步的事务更久，常见只有数百次 &#x2F;">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="Redis">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="秒杀">
+<meta property="article:tag" content="热点行">
+<meta property="article:tag" content="库存">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%83%AD%E7%82%B9%E8%A1%8C%E5%88%86%E6%A1%B6%E9%A2%84%E6%89%A3/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%83%AD%E7%82%B9%E8%A1%8C%E5%88%86%E6%A1%B6%E9%A2%84%E6%89%A3/","path":"2026/11/24/系统设计-热点行分桶预扣/","title":"一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%B8%80%E4%B8%AA%E5%95%86%E5%93%81%E5%BA%93%E5%AD%98%E8%A1%8C%E6%AF%8F%E7%A7%92%E6%9C%80%E5%A4%9A%E6%9B%B4%E6%96%B0-1000-%E6%AC%A1%EF%BC%9A%E5%88%86%E6%A1%B6%E5%8A%A0-Redis-%E9%A2%84%E6%89%A3%E6%95%91%E7%83%AD%E7%82%B9%E8%A1%8C"><span class="nav-number">1.</span> <span class="nav-text">一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E9%97%AE%E6%B8%85%E4%B8%89%E4%BB%B6%E4%BA%8B"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先问清三件事</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E5%8D%95%E8%A1%8C%E6%98%AF%E7%93%B6%E9%A2%88-%E6%96%B9%E6%A1%88%E5%AF%B9%E6%AF%94"><span class="nav-number">1.2.</span> <span class="nav-text">二、为什么单行是瓶颈 + 方案对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B8%E5%BF%83%E5%AE%9E%E7%8E%B0%EF%BC%88a%EF%BC%89%EF%BC%9A%E6%95%B0%E6%8D%AE%E5%BA%93%E5%BA%93%E5%AD%98%E5%88%86%E6%A1%B6"><span class="nav-number">1.3.</span> <span class="nav-text">三、核心实现（a）：数据库库存分桶</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%A0%B8%E5%BF%83%E5%AE%9E%E7%8E%B0%EF%BC%88b%EF%BC%89%EF%BC%9A%E7%82%B9%E8%B5%9E%E8%AE%A1%E6%95%B0%E7%9A%84%E6%9C%AC%E5%9C%B0%E7%B4%AF%E5%8A%A0-%E6%89%B9%E9%87%8F%E5%88%B7%E6%96%B0"><span class="nav-number">1.4.</span> <span class="nav-text">四、核心实现（b）：点赞计数的本地累加 + 批量刷新</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%A0%B8%E5%BF%83%E5%AE%9E%E7%8E%B0%EF%BC%88c%EF%BC%89%EF%BC%9ARedis-%E7%83%AD%E7%82%B9-key-%E6%9C%AC%E8%BA%AB"><span class="nav-number">1.5.</span> <span class="nav-text">五、核心实现（c）：Redis 热点 key 本身</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E8%BF%BD%E9%97%AE%E9%93%BE%EF%BC%9A%E4%B8%8D%E8%B6%85%E5%8D%96%E3%80%81%E5%8F%91%E7%8E%B0%E7%83%AD%E7%82%B9%E3%80%81%E4%B9%90%E8%A7%82%E9%94%81"><span class="nav-number">1.6.</span> <span class="nav-text">六、追问链：不超卖、发现热点、乐观锁</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%8C%E4%BB%A5%E5%8F%8A%E8%BE%B9%E7%95%8C"><span class="nav-number">1.7.</span> <span class="nav-text">七、没测到的，以及边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%83%AD%E7%82%B9%E8%A1%8C%E5%88%86%E6%A1%B6%E9%A2%84%E6%89%A3/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="一个商品库存行每秒最多更新-1000-次：分桶加-Redis-预扣救热点行"><a href="#一个商品库存行每秒最多更新-1000-次：分桶加-Redis-预扣救热点行" class="headerlink" title="一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行"></a>一个商品库存行每秒最多更新 1000 次：分桶加 Redis 预扣救热点行</h1><p>爆款商品的库存行、直播间的点赞计数，所有请求都在更新同一行 &#x2F; 同一个 key。InnoDB 更新同一行要持有行锁到事务提交，更新<strong>完全串行</strong>：假设一个只扣库存的短事务持锁约 1 ms，这一行的上限约 <strong>1,000 次 &#x2F; 秒</strong>【推算】；实际带 binlog 刷盘、主从同步的事务更久，常见只有数百次 &#x2F; 秒【经验值】。而爆款商品的请求可能是每秒几万次。处理方式按精度来定：<strong>精确库存</strong>用 Redis 预扣 + 数据库分桶兜底；<strong>近似计数</strong>用本地累加 + 批量合并。</p>
+<span id="more"></span>
+
+<h2 id="一、场景与约束：先问清三件事"><a href="#一、场景与约束：先问清三件事" class="headerlink" title="一、场景与约束：先问清三件事"></a>一、场景与约束：先问清三件事</h2><ul>
+<li><strong>热点是读还是写</strong>？读热点用缓存 &#x2F; 本地缓存解决；本题讲<strong>写热点</strong>。</li>
+<li><strong>精确要求</strong>：库存<strong>不能超卖</strong>（精确）；点赞数允许几秒延迟和小误差（近似）。</li>
+<li><strong>峰值写入速率</strong>：单商品每秒多少次扣减？一次会不会买多件？</li>
+</ul>
+<p>第三个问题决定方案量级：一次买 1 件和一次买 N 件，分桶扣减的复杂度完全不同；”每秒几万次”和”每秒几百次”也决定要不要上 Redis 预扣。</p>
+<h2 id="二、为什么单行是瓶颈-方案对比"><a href="#二、为什么单行是瓶颈-方案对比" class="headerlink" title="二、为什么单行是瓶颈 + 方案对比"></a>二、为什么单行是瓶颈 + 方案对比</h2><p><strong>单行上限推算</strong>【推算】：一个短事务持锁约 1 ms（含网络往返、提交），上限约 <code>1 ÷ 0.001 = 1,000</code> 次 &#x2F; 秒；实际带 binlog 刷盘、主从同步更久，常见数百次 &#x2F; 秒【经验值】。注意口径：题 1 里的 4 ms 是整个订单事务，与这里的”只扣库存”短事务不同，不要混用。</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>适用</th>
+<th>代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Redis 预扣 + 异步落库</strong></td>
+<td>库存放 Redis，<code>DECRBY</code> &#x2F; Lua 原子扣减，成功再异步改数据库</td>
+<td>秒杀类，精确</td>
+<td>内存与数据库存在不一致窗口，要对账回补</td>
+</tr>
+<tr>
+<td><strong>库存分桶（分段锁）</strong></td>
+<td>一个商品库存拆成 N 行（如 16 桶），请求随机选一桶扣；该桶不足再换桶</td>
+<td>数据库是库存唯一来源</td>
+<td>总库存 &#x3D; 各桶之和；查询要汇总；售罄判断和多件购买要额外处理</td>
+</tr>
+<tr>
+<td>合并写（批量扣减）</td>
+<td>应用内聚合 50～100 ms 的扣减请求，一次 <code>UPDATE ... SET n = n - ? WHERE n &gt;= ?</code></td>
+<td>近似场景 &#x2F; 库存充足</td>
+<td>请求要等聚合窗口；批量内部分失败要处理</td>
+</tr>
+<tr>
+<td>排队串行化</td>
+<td>同商品请求按商品 ID 路由到同一队列分区，单线程处理</td>
+<td>要强顺序</td>
+<td>单分区吞吐上限；热点商品仍是单点</td>
+</tr>
+<tr>
+<td>近似计数（点赞类）</td>
+<td>本地累加 + 定时批量写 Redis &#x2F; 数据库（write-behind）</td>
+<td>点赞、浏览数、直播间人数</td>
+<td>宕机丢失最近几秒的计数</td>
+</tr>
+</tbody></table>
+<p><strong>结论</strong>：精确库存用 <strong>Redis 预扣（秒杀）+ 数据库分桶（兜底和普通商品）</strong>；点赞 &#x2F; 浏览数这类近似计数用<strong>本地累加 + 批量合并</strong>。</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;峰值每秒几万次扣减&quot;] --&gt; B&#123;&quot;精度要求&quot;&#125;
+  B --&gt;|&quot;精确 不能超卖&quot;| C[&quot;秒杀场景&lt;br/&gt;Redis 预扣 异步落库&quot;]
+  B --&gt;|&quot;精确 数据库是唯一来源&quot;| D[&quot;库存分桶&lt;br/&gt;16 桶分散行锁&quot;]
+  B --&gt;|&quot;近似 允许误差&quot;| E[&quot;本地累加&lt;br/&gt;定时批量刷新&quot;]
+  C --&gt; F[&quot;对账回补&lt;br/&gt;取消订单要回补库存&quot;]
+  D --&gt; G[&quot;汇总各桶&lt;br/&gt;维护售罄标记&quot;]
+  E --&gt; H[&quot;宕机丢失最近几百毫秒&lt;br/&gt;可接受则采用&quot;]
+  classDef exact fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef approx fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class C,D,F,G exact;
+  class E,H approx;</code></pre>
+
+<h2 id="三、核心实现（a）：数据库库存分桶"><a href="#三、核心实现（a）：数据库库存分桶" class="headerlink" title="三、核心实现（a）：数据库库存分桶"></a>三、核心实现（a）：数据库库存分桶</h2><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> sku_stock_bucket (</span><br><span class="line">  sku_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  bucket TINYINT <span class="keyword">NOT NULL</span>,</span><br><span class="line">  qty <span class="type">INT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (sku_id, bucket)</span><br><span class="line">);</span><br><span class="line"><span class="comment">-- 初始化：总库存 10000 拆成 16 个桶（每桶 625）</span></span><br><span class="line"><span class="comment">-- 扣减 1 件：随机选一个桶，条件更新；0 行受影响就换下一个桶，最多尝试 3 次</span></span><br><span class="line"><span class="keyword">UPDATE</span> sku_stock_bucket</span><br><span class="line"><span class="keyword">SET</span> qty <span class="operator">=</span> qty <span class="operator">-</span> <span class="number">1</span></span><br><span class="line"><span class="keyword">WHERE</span> sku_id <span class="operator">=</span> ? <span class="keyword">AND</span> bucket <span class="operator">=</span> ? <span class="keyword">AND</span> qty <span class="operator">&gt;</span> <span class="number">0</span>;</span><br><span class="line"><span class="comment">-- 扣减 n 件（n &gt; 1）：条件改成 qty &gt;= n；单桶不够但总量够时跨桶扣</span></span><br><span class="line"><span class="comment">-- 同一事务里按桶号升序依次扣，避免死锁</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>理论吞吐放大约 N 倍，但受整库写入能力封顶</strong>【推算：16 个桶把单行 1,000 TPS 的上限放大到约 16,000，但假设整个订单库只有 5,000 TPS，实际上限是 <code>min(16,000, 库余量)</code>，且前提是随机落点均匀】。分桶的扩容上限受整库写入能力约束，实际是把单行的串行瓶颈转移成了整库的写入瓶颈。</p>
+<pre><code class="highlight mermaid">flowchart TD
+  A[&quot;扣减请求&lt;br/&gt;sku 与数量&quot;] --&gt; B[&quot;随机起点选桶&quot;]
+  B --&gt; C[&quot;条件更新&lt;br/&gt;qty 大于 0 才扣&quot;]
+  C --&gt; D&#123;&quot;影响行数大于 0?&quot;&#125;
+  D --&gt;|&quot;是&quot;| E[&quot;扣减成功&quot;]
+  D --&gt;|&quot;否 桶空&quot;| F&#123;&quot;尝试次数小于 3?&quot;&#125;
+  F --&gt;|&quot;是&quot;| B
+  F --&gt;|&quot;否&quot;| G[&quot;查售罄位图&lt;br/&gt;或 SUM 汇总确认&quot;]
+  G --&gt; H&#123;&quot;总库存大于 0?&quot;&#125;
+  H --&gt;|&quot;是&quot;| I[&quot;定向选桶&lt;br/&gt;从随机起点向后找&quot;]
+  H --&gt;|&quot;否&quot;| J[&quot;标记售罄&lt;br/&gt;后续请求不再访问数据库&quot;]
+  I --&gt; C
+  classDef ok fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef bad fill:#ffebee,stroke:#c62828,color:#b71c1c;
+  class E ok;
+  class J bad;</code></pre>
+
+<p><strong>售罄判断的代价</strong>：临近售罄时，每个请求都要”3 次条件更新 + 1 次 <code>SUM</code>“，数据库负载被放大约 <strong>4 倍</strong>，而这正是并发最高的时刻。优化方向有两个：</p>
+<ul>
+<li><strong>维护售罄标记 &#x2F; 空桶位图</strong>放本地或 Redis，标记售罄后请求不再访问数据库；</li>
+<li>**定向选桶但不要都选”第一个有货的桶”**——高并发下会重新集中到同一行。要从随机起点开始：</li>
+</ul>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> bucket <span class="keyword">FROM</span> sku_stock_bucket</span><br><span class="line"><span class="keyword">WHERE</span> sku_id <span class="operator">=</span> ? <span class="keyword">AND</span> bucket <span class="operator">&gt;=</span> ? <span class="keyword">AND</span> qty <span class="operator">&gt;=</span> ?</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> bucket LIMIT <span class="number">1</span>;</span><br><span class="line"><span class="comment">-- 查不到再从 0 绕回；或者用空桶位图随机挑一个非空桶</span></span><br></pre></td></tr></table></figure>
+
+<h2 id="四、核心实现（b）：点赞计数的本地累加-批量刷新"><a href="#四、核心实现（b）：点赞计数的本地累加-批量刷新" class="headerlink" title="四、核心实现（b）：点赞计数的本地累加 + 批量刷新"></a>四、核心实现（b）：点赞计数的本地累加 + 批量刷新</h2><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">private</span> <span class="keyword">final</span> <span class="type">ConcurrentHashMap</span>&lt;Long, LongAdder&gt; <span class="variable">buf</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">ConcurrentHashMap</span>&lt;&gt;();</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="type">void</span> <span class="title function_">like</span><span class="params">(<span class="type">long</span> roomId)</span> &#123;</span><br><span class="line">    buf.computeIfAbsent(roomId, k -&gt; <span class="keyword">new</span> <span class="title class_">LongAdder</span>()).increment();</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="meta">@Scheduled(fixedRate = 500)</span>                       <span class="comment">// 每 500 ms 合并一次</span></span><br><span class="line"><span class="type">void</span> <span class="title function_">flush</span><span class="params">()</span> &#123;</span><br><span class="line">    buf.forEach((room, adder) -&gt; &#123;</span><br><span class="line">        <span class="type">long</span> <span class="variable">d</span> <span class="operator">=</span> adder.sumThenReset();             <span class="comment">// 注意并发安全性，见下文</span></span><br><span class="line">        <span class="keyword">if</span> (d == <span class="number">0</span>) <span class="keyword">return</span>;</span><br><span class="line">        <span class="keyword">try</span> &#123;</span><br><span class="line">            redis.opsForValue().increment(<span class="string">&quot;like:&quot;</span> + room, d);  <span class="comment">// 聚合后写入已不热，单 key 即可</span></span><br><span class="line">        &#125; <span class="keyword">catch</span> (Exception e) &#123;</span><br><span class="line">            adder.add(d);                          <span class="comment">// 写失败把增量加回去，下个周期重试</span></span><br><span class="line">        &#125;</span><br><span class="line">    &#125;);</span><br><span class="line">    <span class="comment">// 房间结束后要清理 buf 里的条目，否则条目只增不减会内存泄漏</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong><code>sumThenReset()</code> 的并发坑</strong>：OpenJDK 文档明确说明，它与 <code>sum()</code> 一样<strong>不是原子快照</strong>——若有并发更新，返回值不保证等于重置前的最终值，并发增量可能丢【已核查：OpenJDK <code>LongAdder</code> 文档】。素材提到”JDK 8 非原子、JDK 9 起改进”，但核查到的 JDK 9 文档仍保留”不保证最终值”的表述，<strong>具体版本行为以所用 JDK 为准【待核实】</strong>。实在需要原子取旧值，用 <code>AtomicLong.getAndSet(0)</code> 或保证刷新时无并发写。</p>
+<p><strong>量级</strong>：30 万次 &#x2F; 秒【假设】的点赞被压缩成每个实例”活跃房间数 × 2 次 &#x2F; 秒”的 Redis 写（总写入 &#x3D; 实例数 × 活跃房间数 × 2）；代价是进程崩溃丢失最近 500 ms 的计数（可接受则采用）。</p>
+<h2 id="五、核心实现（c）：Redis-热点-key-本身"><a href="#五、核心实现（c）：Redis-热点-key-本身" class="headerlink" title="五、核心实现（c）：Redis 热点 key 本身"></a>五、核心实现（c）：Redis 热点 key 本身</h2><p>上面本地聚合后，每个房间的 Redis 写入只有「实例数 × 2 次 &#x2F; 秒」（100 个实例也只有约 200 次 &#x2F; 秒），单个 key 承受得住，<strong>不必再拆 16 个子 key</strong>——拆了反而让每次读汇总变成 16 次跨槽读。</p>
+<p>热点主要在<strong>读</strong>：用本地缓存（Caffeine，TTL 几百毫秒）。只有<strong>不做本地聚合</strong>、直接写 Redis 时，才需要把写入拆成多个子 key。</p>
+<p>拆分时的 Cluster 陷阱：<strong>key 名不要用 <code>like:&#123;room&#125;:0..15</code> 这种哈希标签</strong>。花括号里的 <code>room</code> 会让 16 个 key 落到<strong>同一个槽</strong>，拆分起不到分散作用（15 号 Q122 正是故意用 <code>&#123;sku&#125;</code> 让多个 key 同槽）。要用 <code>like:&lt;room&gt;:&lt;0..15&gt;</code>（不加花括号）。读汇总时 16 个 key 分布在不同槽，不能用一个 Lua 跨槽读，要用 pipeline &#x2F; 多次读。</p>
+<pre><code class="highlight mermaid">flowchart LR
+  A[&quot;每秒 30 万次点赞&lt;br/&gt;假设&quot;] --&gt; B[&quot;各实例本地 LongAdder&lt;br/&gt;无锁累加&quot;]
+  B --&gt;|&quot;每 500ms&quot;| C[&quot;批量 INCR&lt;br/&gt;like:room 单 key&quot;]
+  C --&gt; D[&quot;Redis 单 key&lt;br/&gt;实例数乘 2 次每秒&lt;br/&gt;100 实例约 200 次每秒不热&quot;]
+  D --&gt; E[&quot;本地缓存 Caffeine&lt;br/&gt;TTL 几百毫秒&lt;br/&gt;抗读热点&quot;]
+  C -.-&gt;|&quot;若不做本地聚合才拆&lt;br/&gt;like:room:0 到 15 不加花括号&quot;| F[&quot;16 个子 key 分布不同槽&lt;br/&gt;读汇总用 pipeline&quot;]
+  classDef fast fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef warn fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class B,C,D,E fast;
+  class F warn;</code></pre>
+
+<h2 id="六、追问链：不超卖、发现热点、乐观锁"><a href="#六、追问链：不超卖、发现热点、乐观锁" class="headerlink" title="六、追问链：不超卖、发现热点、乐观锁"></a>六、追问链：不超卖、发现热点、乐观锁</h2><p><strong>“分桶后怎么保证不超卖？”</strong> 每个桶内是条件更新（<code>qty &gt; 0</code>），行锁保证单桶不会扣成负数，各桶之和不会超过初始总库存——所以<strong>不会超卖</strong>，要防的是”<strong>少卖</strong>“（库存在未被选中的桶里而被误判售罄），靠上面的汇总确认或位图处理。</p>
+<p><strong>“热点商品怎么发现？”</strong> 提前预估（运营给热销清单）+ 实时发现（应用侧采样统计 key 的 QPS）。Redis 的 <code>redis-cli --hotkeys</code> 要求 <code>maxmemory-policy</code> 为 LFU 策略，而且它会 SCAN 全库、对每个 key 取访问频度，大实例上开销大，得到的是<strong>对数计数不是 QPS</strong>。</p>
+<p><strong>“能不能用乐观锁（version）？”</strong> 高冲突下乐观锁的重试率极高，反而更慢；热点场景不用。</p>
+<h2 id="七、没测到的，以及边界"><a href="#七、没测到的，以及边界" class="headerlink" title="七、没测到的，以及边界"></a>七、没测到的，以及边界</h2><ul>
+<li><strong>本篇没有运行压测</strong>。1,000 次 &#x2F; 秒是【推算】、数百次 &#x2F; 秒是【经验值】、30 万次 &#x2F; 秒点赞是【假设】；分桶代码、批量刷新代码都是思路代码，未运行，需在目标 MySQL &#x2F; Redis &#x2F; JDK 版本上验证，未外推为生产 SLA。</li>
+<li><strong>桶之间不均衡</strong>：随机选桶有统计波动，加上”桶空了换下一个”后基本能耗尽；极端情况下做后台再平衡。</li>
+<li><strong>Redis 与数据库对账</strong>：预扣的库存在订单取消、超时关闭时要回补；定时任务比对 Redis 库存 + 在途订单数与数据库总数。</li>
+<li><strong>热点行上的其他操作</strong>：运营改库存、盘点会与扣减抢同一行，要么走同样的分桶逻辑，要么在低峰期操作。</li>
+<li><code>sumThenReset</code> 的版本行为、<code>--hotkeys</code> 的精度与开销均标注【待核实】&#x2F;【经验值】，以所用版本为准。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”给库存行加索引 &#x2F; 加机器就能扛住”**——不行，InnoDB 更新同一行要持有行锁到提交，完全串行；要分散到多个行或多个存储。</li>
+<li>**”用乐观锁 version 重试就行”**——高冲突下重试率极高，反而更慢；热点场景不用乐观锁。</li>
+<li>**”分桶后查总库存读一个桶就行”**——总库存 &#x3D; 各桶之和，必须汇总；单桶只是其中一段。</li>
+<li>**”选桶就从第一个有货的桶开始”**——高并发下所有请求重新集中到同一行，分桶失效；要从随机起点开始找。</li>
+<li>**”临近售罄多试几次总能扣到”**——每请求 3 次条件更新 + 1 次 SUM，数据库负载放大约 4 倍，恰在并发最高时；要用售罄标记 &#x2F; 位图挡住请求。</li>
+<li>**”<code>LongAdder.sumThenReset()</code> 是原子的”**——不是，并发更新下返回值不保证是重置前的最终值【已核查：OpenJDK 文档】；要原子取旧值用 <code>AtomicLong.getAndSet(0)</code>。</li>
+<li>**”Redis 拆子 key 用 <code>like:&#123;room&#125;:0..15</code> 哈希标签”**——花括号让 16 个 key 落同一个槽，拆分无效；用 <code>like:&lt;room&gt;:&lt;0..15&gt;</code> 不加花括号。</li>
+<li>**”本地聚合后还要拆 16 个 Redis key”**——不必，聚合后单 key 每秒约 200 次写不热；拆了读汇总反而要 16 次跨槽读。</li>
+<li>**”点赞和库存都按精确处理”**——点赞 &#x2F; 浏览数可近似（本地累加 + 批量），库存必须精确（条件更新 + 对账回补）。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>InnoDB 更新同一行完全串行，短事务 1 ms 时上限约 <strong>1,000 次 &#x2F; 秒</strong>【推算】，实际带 binlog 刷盘常见数百次 &#x2F; 秒【经验值】，远低于爆款峰值。</li>
+<li>精确库存：<strong>Redis 预扣 + 异步落库</strong>（秒杀）或<strong>数据库分桶</strong>（16 桶把单行上限放大约 16 倍，但受整库写入封顶，取 <code>min(桶数放大上限, 库余量)</code>【推算】）；近似计数：<strong>本地累加 + 500 ms 批量刷新</strong>。</li>
+<li>分桶用条件更新（<code>qty &gt; 0</code>）保证不超卖，风险是”少卖”；售罄判断要配售罄标记 &#x2F; 空桶位图，定向选桶从随机起点开始，避免重新集中到同一行。</li>
+<li>本地聚合后 Redis 单 key 每秒约 200 次写不热，不必拆子 key；要拆时<strong>不要用哈希标签</strong>（会落同一个槽），读汇总用 pipeline。<code>sumThenReset()</code> 非原子【已核查：OpenJDK 文档】，版本行为【待核实】。</li>
+<li>热点发现靠运营清单 + 应用采样（<code>--hotkeys</code> 是全库 SCAN 的对数计数，不是 QPS）；预扣库存要在取消 &#x2F; 超时时回补并定时对账；所有数字为【假设】&#x2F;【推算】&#x2F;【经验值】，未外推为生产 SLA。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/Redis/" rel="tag"># Redis</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E7%A7%92%E6%9D%80/" rel="tag"># 秒杀</a>
+              <a href="/tags/%E7%83%AD%E7%82%B9%E8%A1%8C/" rel="tag"># 热点行</a>
+              <a href="/tags/%E5%BA%93%E5%AD%98/" rel="tag"># 库存</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B7%B1%E5%88%86%E9%A1%B5%E4%B8%8E%E5%BC%82%E6%AD%A5%E5%AF%BC%E5%87%BA/" rel="prev" title="翻到第 10 万页要 5 秒：游标分页 + 异步导出的组合">
+                  <i class="fa fa-angle-left"></i> 翻到第 10 万页要 5 秒：游标分页 + 异步导出的组合
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B6%88%E8%B4%B9%E5%A4%B1%E8%B4%A5%E4%B8%89%E5%B1%82%E9%87%8D%E8%AF%95/" rel="next" title="消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理">
+                  消息消费失败怎么重试？三层重试与防风暴，死信队列堆几万条怎么处理 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

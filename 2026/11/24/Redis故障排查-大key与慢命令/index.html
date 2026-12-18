@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久Redis 是单线程执行命令的——任何一个慢命令，都会让所有客户端一起排队。一次对 500 万元素集合的 DEL，让独立进程持续发出的 PING 延迟冲到 664 ms；同样的数据改用 UNLINK，命令返回只要 1.5 ms。两组实测（大 key 删除、KEYS&#x2F;SCAN 遍历）对应”慢”">
+<meta property="og:type" content="article">
+<meta property="og:title" content="DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A4%A7key%E4%B8%8E%E6%85%A2%E5%91%BD%E4%BB%A4/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久Redis 是单线程执行命令的——任何一个慢命令，都会让所有客户端一起排队。一次对 500 万元素集合的 DEL，让独立进程持续发出的 PING 延迟冲到 664 ms；同样的数据改用 UNLINK，命令返回只要 1.5 ms。两组实测（大 key 删除、KEYS&#x2F;SCAN 遍历）对应”慢”">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Redis">
+<meta property="article:tag" content="大key">
+<meta property="article:tag" content="慢命令">
+<meta property="article:tag" content="UNLINK">
+<meta property="article:tag" content="SCAN">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A4%A7key%E4%B8%8E%E6%85%A2%E5%91%BD%E4%BB%A4/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A4%A7key%E4%B8%8E%E6%85%A2%E5%91%BD%E4%BB%A4/","path":"2026/11/24/Redis故障排查-大key与慢命令/","title":"DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#DEL-%E5%A4%A7-key-%E9%98%BB%E5%A1%9E-664ms%EF%BC%8CUNLINK-%E5%8F%AA%E8%A6%81-1-5ms%EF%BC%9ARedis-%E6%85%A2%E5%91%BD%E4%BB%A4%E5%88%B0%E5%BA%95%E5%8D%A1%E5%A4%9A%E4%B9%85"><span class="nav-number">1.</span> <span class="nav-text">DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E4%B8%A4%E7%B1%BB%E5%8D%A1%E9%A1%BF%EF%BC%8C%E4%B8%80%E4%B8%AA%E5%85%B1%E5%90%8C%E6%A0%B9%E6%BA%90"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：两类卡顿，一个共同根源</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%91%BD%E4%BB%A4%E4%B8%80%E6%97%A6%E5%BC%80%E5%A7%8B%EF%BC%8C%E5%B0%B1%E5%81%9C%E4%B8%8D%E4%B8%8B%E6%9D%A5"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：命令一旦开始，就停不下来</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9A%E4%BB%8E-SLOWLOG-%E5%88%B0-bigkeys-%E7%9A%84%E4%B8%89%E4%B8%AA%E5%85%A5%E5%8F%A3"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：从 SLOWLOG 到 --bigkeys 的三个入口</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9AUNLINK%E3%80%81SCAN-%E4%B8%8E%E6%B8%90%E8%BF%9B%E5%BC%8F%E5%A4%84%E7%90%86"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：UNLINK、SCAN 与渐进式处理</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E4%B8%A4%E5%BC%A0%E5%AE%9E%E6%B5%8B%E8%A1%A8"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比：两张实测表</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%EF%BC%9A%E8%A7%84%E8%8C%83%E3%80%81%E5%B7%A1%E6%A3%80%E4%B8%8E%E8%B8%A9%E5%9D%91"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发：规范、巡检与踩坑</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E5%A4%A7key%E4%B8%8E%E6%85%A2%E5%91%BD%E4%BB%A4/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="DEL-大-key-阻塞-664ms，UNLINK-只要-1-5ms：Redis-慢命令到底卡多久"><a href="#DEL-大-key-阻塞-664ms，UNLINK-只要-1-5ms：Redis-慢命令到底卡多久" class="headerlink" title="DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久"></a>DEL 大 key 阻塞 664ms，UNLINK 只要 1.5ms：Redis 慢命令到底卡多久</h1><p>Redis 是单线程执行命令的——任何一个慢命令，都会让所有客户端一起排队。一次对 500 万元素集合的 <code>DEL</code>，让独立进程持续发出的 <code>PING</code> 延迟冲到 <strong>664 ms</strong>；同样的数据改用 <code>UNLINK</code>，命令返回只要 <strong>1.5 ms</strong>。两组实测（大 key 删除、<code>KEYS</code>&#x2F;<code>SCAN</code> 遍历）对应”慢”的两种来源：一次性的 O(N) 阻塞，和被高频调用放大的累积开销。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：两类卡顿，一个共同根源"><a href="#一、现象：两类卡顿，一个共同根源" class="headerlink" title="一、现象：两类卡顿，一个共同根源"></a>一、现象：两类卡顿，一个共同根源</h2><p><strong>测试环境</strong>：Redis 7.2（Docker），为不碰业务数据另起临时容器 <code>lab-redis-inc</code>（端口 6392，无密码，<code>--save &#39;&#39; --appendonly no</code>，内存限制 1 GB）。延迟用<strong>独立进程</strong>持续 <code>PING</code> 测量，避免客户端自身的 GIL 开销混进来。【实测】</p>
+<p><strong>现象 A · 全站偶发几百毫秒尖刺</strong>：删除一个 500 万个元素的集合时，<code>DEL</code> 阻塞了 <strong>664 ms</strong>，同时独立进程的 <code>PING</code> 最大延迟也是 <strong>664 ms</strong>（无干扰基线最大 2.46 ms）。同一实验跑过两轮，另一轮是 687 ms &#x2F; 686 ms，输出被覆盖未存档。【实测】</p>
+<p>另一组实测（31 号手册）给出的 <code>DEL</code> 阻塞是 <strong>353 ms</strong>——差别取决于 key 大小与机器，别把 664 ms 当成固定 SLA。</p>
+<p><strong>现象 B · 一次手工操作让所有客户端超时</strong>：在 100 万个 key 的库上执行 <code>KEYS user:99999*</code>，耗时 <strong>153 ms</strong>，期间 <code>PING</code> 最大延迟 <strong>151 ms</strong>（基线 2.05 ms）。【实测】</p>
+<p>两类现象的共同根源是同一句话：<strong>Redis 命令执行是单线程的</strong>。这 664 ms 和 153 ms 不是”某一个客户端慢”，而是这段时间里<strong>所有客户端都在排队</strong>。</p>
+<p><strong>噪声要诚实说明</strong>：同一”无干扰”基线，<code>PING</code> 最大延迟在存档的 4 轮里是 2.05–3.20 ms（未存档的 fork 实验还见过 3.7 ms）。因此下文凡是”最大延迟只多了零点几毫秒”的，都应读作”和噪声分不开”，而不是”有影响”。</p>
+<h2 id="二、止损：命令一旦开始，就停不下来"><a href="#二、止损：命令一旦开始，就停不下来" class="headerlink" title="二、止损：命令一旦开始，就停不下来"></a>二、止损：命令一旦开始，就停不下来</h2><p>大 key 的 <code>DEL</code>、一次 <code>KEYS</code> 扫描，和 Lua 脚本不同——<strong>执行期间主线程不处理任何别的命令</strong>：</p>
+<ol>
+<li><strong>先保留现场</strong>：<code>SLOWLOG GET 10</code>、<code>INFO commandstats</code>，以及 <code>CLIENT LIST</code>。<code>SLOWLOG</code> 默认只保留最近 128 条（<code>slowlog-max-len = 128</code>【实测】），且只在内存里，<strong>重启后全部丢失</strong>。</li>
+<li><strong>不要指望能中断</strong>：<code>DEL</code> &#x2F; <code>KEYS</code> 执行期间，<code>SCRIPT KILL</code>、<code>SHUTDOWN NOSAVE</code> 都排不上队——Redis 单线程执行命令时不处理输入缓冲区的其他请求，与命令是否脚本专用无关。<code>SCRIPT KILL</code> 只对运行超时且尚未修改数据集的 Lua 脚本有效，已写入数据的脚本终止不了；<code>SHUTDOWN NOSAVE</code> 是通用关服命令，官方仅在脚本失控且已写入数据时把它作为最后手段推荐。<code>DEL</code> &#x2F; <code>KEYS</code> 不是脚本，只能等它跑完，或者在操作系统层 <code>kill -9</code>。后者不建议：重启后加载 RDB &#x2F; AOF 通常比等它跑完更慢【经验值】。</li>
+<li><strong>先摘掉触发源</strong>：把触发删除的定时任务 &#x2F; 手工操作停掉；对还在提交的 <code>KEYS</code>，用 <code>CLIENT KILL ID &lt;id&gt;</code>（或 <code>CLIENT KILL ADDR ip:port</code>）断掉发起方，防止重复提交。</li>
+<li><strong>量级外推（仅作风险感知）</strong>：<code>DEL</code> 按元素数线性放大，上亿元素约 <strong>13 秒</strong>（664 ms ÷ 500 万 × 1 亿）【推算，假设线性，内存大小与元素类型不同会偏差】；<code>KEYS</code> 在 1 亿 key 的库上约 <strong>15 秒</strong>【推算，假设线性】。</li>
+</ol>
+<h2 id="三、排查：从-SLOWLOG-到-bigkeys-的三个入口"><a href="#三、排查：从-SLOWLOG-到-bigkeys-的三个入口" class="headerlink" title="三、排查：从 SLOWLOG 到 --bigkeys 的三个入口"></a>三、排查：从 SLOWLOG 到 <code>--bigkeys</code> 的三个入口</h2><p><strong>1. <code>SLOWLOG GET</code> 直接点名</strong>（【实测】）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">id=39  耗时=663007 微秒  命令=DEL big:set</span><br><span class="line">id=44  耗时=151395 微秒  命令=KEYS user:99999*  客户端=172.17.0.1:36620</span><br><span class="line">id=43  耗时=1777885 微秒  命令=EVAL for i=1,1000000 do redis.call(&#x27;SET&#x27;,&#x27;user:&#x27;..i,&#x27;v&#x27;) end  客户端=172.17.0.1:36620</span><br></pre></td></tr></table></figure>
+
+<p>单条命令 663 ms &#x2F; 151 ms，远超 10 ms 阈值。注意 <code>id=43</code> 那条 <strong>EVAL 自己阻塞了 Redis 1.8 秒</strong>——那是造数据时写的循环，脚本里的循环同样会阻塞所有人，是另一类常见的慢命令来源。</p>
+<p><strong>默认配置要心里有数</strong>【实测，<code>CONFIG GET</code> 在全新实例上读出】：<code>slowlog-log-slower-than = 10000</code>（微秒，即 10 ms）、<code>slowlog-max-len = 128</code>、<code>latency-monitor-threshold = 0</code>（延迟监控<strong>默认关闭</strong>）、<code>lazyfree-lazy-user-del = no</code>。慢日志默认开启，阈值 10 ms，可以用 <code>CONFIG SET</code> 在运行中临时调低来”让慢日志说话”（比如调到 1000 微秒，排查完记得调回）。</p>
+<p><strong>2. <code>redis-cli --bigkeys</code> 找大 key</strong>（【实测】）：它用 <code>SCAN</code> 遍历整个键空间，每种类型报告最大的一个。</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">Biggest string found &#x27;&quot;small:1965&quot;&#x27; has 1 bytes</span><br><span class="line">Biggest    set found &#x27;&quot;big:set&quot;&#x27; has 5000000 members</span><br></pre></td></tr></table></figure>
+
+<p><code>--bigkeys</code> 会遍历全部 key，对线上有额外压力，应在低峰期运行，并用 <code>-i 0.1</code> 限速（常见文档口径是”每 100 次 <code>SCAN</code> 休眠 0.1 秒”；英文文档另有”每次 <code>SCAN</code> 休眠指定秒数”的表述，不同版本间可能存在差异，标为「待核实」）【经验值，本篇没测限速选项】。</p>
+<p><strong>3. <code>MEMORY USAGE</code> 换算成字节</strong>（【实测】）：<code>--bigkeys</code> 报的是元素个数，不是字节数。<code>MEMORY USAGE big:set</code> &#x3D; <strong>292,663,408 字节</strong>（约 279 MB，<strong>抽样估算值，不是精确值</strong>）；<code>OBJECT ENCODING</code> &#x3D; <code>hashtable</code>；<code>SCARD</code> &#x3D; 5,000,000。</p>
+<p><strong>4. <code>INFO commandstats</code> 看平均耗时</strong>：<code>cmdstat_keys: calls=1, usec=151395, usec_per_call=151395.00</code>；<code>cmdstat_eval: calls=1, usec_per_call=1777885.00</code>【实测】。累计耗时高、平均耗时高的命令就是嫌疑。它还能抓到慢日志抓不到的”千刀万剐”——单次不超阈值的命令被高频调用。</p>
+<p><strong>5. <code>CLIENT LIST</code> 找到是谁</strong>（【实测】）：每行形如 <code>id=336 addr=172.17.0.1:36620 ... name= age=10 idle=0 ...</code>。我的客户端没设名字，所以 <code>name=</code> 是空的——**线上要让每个应用的连接池调用 <code>CLIENT SETNAME &lt;应用名&gt;</code>**，否则只能靠 IP 猜【经验值】。</p>
+<p><strong>一个容易误读的点</strong>：慢日志只记录<strong>命令真正执行的时间</strong>，不包括排队等待的时间，也不包括网络往返和写回响应。客户端看到的延迟会比 <code>SLOWLOG</code> 里的更长【经验值】。所以”SLOWLOG 空 &#x3D; Redis 不慢”是错误推论。</p>
+<p>排查路径可以固化成决策图：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;延迟尖刺、客户端超时&quot;] --&gt; B[&quot;SLOWLOG GET 10&quot;]
+    B --&gt; C[&quot;INFO commandstats 看 usec_per_call&quot;]
+    C --&gt; D&#123;&quot;命中的命令类型？&quot;&#125;
+    D --&gt;|&quot;DEL 大 key&quot;| E[&quot;改 UNLINK 或开 lazyfree-lazy-user-del&quot;]
+    D --&gt;|&quot;KEYS / 无上限 SMEMBERS&quot;| F[&quot;改 SCAN / SSCAN 分批&quot;]
+    D --&gt;|&quot;EVAL 大循环&quot;| G[&quot;拆脚本、分批造数据&quot;]
+    E --&gt; H[&quot;复测 PING 延迟与 slowlog 增量&quot;]
+    F --&gt; H
+    G --&gt; H</code></pre>
+
+<h2 id="四、解决：UNLINK、SCAN-与渐进式处理"><a href="#四、解决：UNLINK、SCAN-与渐进式处理" class="headerlink" title="四、解决：UNLINK、SCAN 与渐进式处理"></a>四、解决：<code>UNLINK</code>、<code>SCAN</code> 与渐进式处理</h2><p><strong>删除大 key 用 <code>UNLINK</code><strong>（Redis 4.0.0 起）：它把内存回收交给后台线程，主线程只把 key 从键空间”摘掉”，因此主线程阻塞是 O(1) 的，与 key 大小无关；真正的 O(N) 释放（N 为对象分配次数）在另一个线程完成。注意 <code>UNLINK</code> 并非”任何情况下都异步”——</strong>小对象（约小于 64 次分配）仍会同步释放</strong>，只是耗时可忽略。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;发现大 key：--bigkeys / MEMORY USAGE&quot;] --&gt; B&#123;&quot;删除方式？&quot;&#125;
+    B --&gt;|&quot;DEL：同步释放&quot;| C[&quot;主线程 O(N) 逐元素释放内存&quot;]
+    C --&gt; D[&quot;其他客户端全部排队，664 ms 尖刺&quot;]
+    B --&gt;|&quot;UNLINK：异步释放&quot;| E[&quot;主线程 O(1) 摘除 key&quot;]
+    E --&gt; F[&quot;后台线程 O(N) 释放内存&quot;]
+    F --&gt; G[&quot;主线程继续服务，命令返回 1.5 ms&quot;]
+    classDef slow fill:#ffe6e6,stroke:#c92a2a,color:#222
+    classDef fast fill:#e6f7e6,stroke:#2b8a3e,color:#222
+    class C,D slow
+    class E,F,G fast</code></pre>
+
+<p>如果应用改不动代码，可以开 <code>lazyfree-lazy-user-del yes</code>：这是 Redis 6.0 引入的配置（默认 <code>no</code>），开启后普通的 <code>DEL</code> 行为等同 <code>UNLINK</code>。相关开关还有 <code>lazyfree-lazy-expire</code>（过期删除）、<code>lazyfree-lazy-eviction</code>（内存淘汰）——后者同样会在大 key 上卡住主线程。</p>
+<p>**遍历用 <code>SCAN</code> 代替 <code>KEYS</code>**：游标分批，<code>COUNT</code> 控制每批大小；它把一次长阻塞拆成多次短调用。集合类的渐进式删除用 <code>SSCAN</code> &#x2F; <code>HSCAN</code> &#x2F; <code>ZSCAN</code> 分批读，<code>SREM</code> &#x2F; <code>HDEL</code> 分批删。</p>
+<p><strong>再补三条</strong>：避免对大集合用 <code>SMEMBERS</code>、<code>HGETALL</code>、<code>LRANGE 0 -1</code> 这类 O(N) 读命令；<code>EVAL</code> 脚本里不写大循环；在 ACL 里禁用 <code>KEYS</code>、<code>FLUSHALL</code>、<code>FLUSHDB</code>（<code>-@dangerous</code>）。</p>
+<p><strong>不要在线上开 <code>MONITOR</code> 排查</strong>：它会把所有命令实时复制给你，吞吐会明显下降——素材引用的 58 号手册实测：Redis 接近跑满时挂一个 <code>MONITOR</code>，吞吐下降约三分之一；没跑满时几乎看不出【经验值，本文未独立复现】。</p>
+<h2 id="五、前后对比：两张实测表"><a href="#五、前后对比：两张实测表" class="headerlink" title="五、前后对比：两张实测表"></a>五、前后对比：两张实测表</h2><p><strong>表 1 · 删除 500 万元素的集合</strong>（<code>DEL</code> 行的 <code>PING</code> 窗口是命令开始到返回后 50 ms；<code>UNLINK</code> 与 <code>lazyfree</code> 两行的窗口是命令开始起 2 秒，以便把后台释放时间也包进去——后台释放具体耗时未单独测量）【实测】：</p>
+<table>
+<thead>
+<tr>
+<th>做法</th>
+<th>命令返回耗时</th>
+<th>窗口内 <code>PING</code> 最大延迟（基线 2.46 ms）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>DEL</code></td>
+<td><strong>664 ms</strong></td>
+<td><strong>664 ms</strong></td>
+</tr>
+<tr>
+<td><code>UNLINK</code></td>
+<td><strong>1.5 ms</strong></td>
+<td>2.06 ms（505 次采样）</td>
+</tr>
+<tr>
+<td><code>lazyfree-lazy-user-del=yes</code> 后的 <code>DEL</code></td>
+<td><strong>0.3 ms</strong></td>
+<td>2.19 ms（503 次采样）</td>
+</tr>
+<tr>
+<td><code>SSCAN</code> + <code>SREM</code> 分批删除 200 万元素</td>
+<td>总共 8.9 秒，每批最长 <strong>7.6 ms</strong>（客户端测到的往返，是服务端阻塞时间的上限）</td>
+<td>未同步测别的客户端 <code>PING</code></td>
+</tr>
+</tbody></table>
+<p>后台释放也要占 CPU（另一个线程），机器核数很少时要留意【经验值】。渐进式删除的代价是<strong>总耗时长</strong>：按每百万元素折算约 4.5 秒，而 <code>DEL</code> 约 0.13 秒（约 <strong>33 倍</strong>；总耗时里大部分是几千次网络往返，不是服务端计算）。</p>
+<p>**表 2 · 100 万 key 的库上找 <code>user:99999*</code>**（【实测】）：</p>
+<table>
+<thead>
+<tr>
+<th>做法</th>
+<th>总耗时</th>
+<th>单次阻塞最长</th>
+<th>期间 <code>PING</code> 最大延迟（基线 2.05 ms）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>KEYS</code></td>
+<td>153 ms</td>
+<td>153 ms（一次性）</td>
+<td><strong>151 ms</strong></td>
+</tr>
+<tr>
+<td><code>SCAN COUNT 1000</code>，游标从 0 遍历到回到 0</td>
+<td>982–1002 ms（共 1000 次调用）</td>
+<td><strong>1.5 ms</strong>（单次往返，是阻塞时间上限）</td>
+<td>2.02 ms（318 次采样）</td>
+</tr>
+</tbody></table>
+<p><code>SCAN</code> 找到的 key 数（11 个）与 <code>KEYS</code> 一致。总耗时是 <code>KEYS</code> 的约 <strong>6.5 倍</strong>：它把一次阻塞拆成 1000 次小调用，每次之间还有网络往返；换来的是<strong>别人不会被卡</strong>。还有个反直觉的副作用：<code>SCAN</code> 单次调用根本达不到 10 ms 阈值，所以慢日志里看不到它——这时候要看 <code>INFO commandstats</code> 的调用次数和平均耗时。</p>
+<h2 id="六、防复发：规范、巡检与踩坑"><a href="#六、防复发：规范、巡检与踩坑" class="headerlink" title="六、防复发：规范、巡检与踩坑"></a>六、防复发：规范、巡检与踩坑</h2><ul>
+<li><strong>代码规范</strong>：线上删除集合类大 key 一律用 <code>UNLINK</code>；禁止对可能很大的集合用 <code>SMEMBERS</code>、<code>HGETALL</code>、<code>LRANGE 0 -1</code>；造数据与迁移脚本要分批，不要一个 <code>EVAL</code> 跑到底。</li>
+<li><strong>巡检</strong>：定期跑 <code>--bigkeys</code> &#x2F; <code>MEMORY USAGE</code>，设定单 key 元素数上限（常见是万级）【经验值】。</li>
+<li><strong>监控</strong>：看 <code>slowlog</code> 条数的增量、<code>INFO commandstats</code> 平均耗时 Top N；先开 <code>latency-monitor-threshold 100</code> 之类再谈延迟事件（默认 0 是关的）【经验值】。</li>
+<li><strong>配置</strong>：开启 <code>lazyfree-lazy-user-del</code>、<code>lazyfree-lazy-expire</code>、<code>lazyfree-lazy-eviction</code>【经验值】；连接池统一 <code>CLIENT SETNAME</code>。</li>
+<li><strong>踩坑与发现</strong>（来自素材附录，均为亲历）：<ul>
+<li>造数据的 <code>EVAL</code> 本身就是一次 1.8 秒的阻塞，在 <code>SLOWLOG</code> 里留下 <code>id=43</code>；造 500 万元素用了 4.6 秒，同一个原因。</li>
+<li><code>--bigkeys</code> 第一版用小写 <code>biggest</code> 过滤输出，漏掉了以大写开头的汇总行（<code>Biggest set found ...</code>）——<strong>过滤大小写要小心</strong>。</li>
+<li>慢日志不含排队时间：客户端体感比 <code>SLOWLOG</code> 长，是正常现象，不是监控坏了。</li>
+</ul>
+</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“<code>UNLINK</code> 一定完全不阻塞”</strong> —— 不完全对。小对象（约小于 64 次分配）仍在同步释放，只是耗时可忽略；主线程 O(1) 不代表后台线程不花 CPU。</li>
+<li><strong>“<code>SLOWLOG</code> 为空说明 Redis 不慢”</strong> —— 错。它只记录超过 10 ms 阈值的<strong>执行时间</strong>，不含排队、网络与响应；<code>SCAN</code> 这种”千刀万剐”根本不会进慢日志。</li>
+<li><strong>“<code>--bigkeys</code> 报的是内存字节数”</strong> —— 错。它报的是元素个数，要看字节得用 <code>MEMORY USAGE</code>（且是抽样估算）。</li>
+<li><strong>“慢命令可以用 <code>SCRIPT KILL</code> 中断”</strong> —— 错。<code>SCRIPT KILL</code> 只终止运行超时且尚未写入数据的 Lua 脚本；<code>SHUTDOWN NOSAVE</code> 是通用关服命令，官方只在脚本失控且已写入数据时作为最后手段推荐。<code>DEL</code>、<code>KEYS</code> 这类命令执行时 Redis 不处理输入缓冲区的其他请求，它们都排不上队，只能等它跑完。</li>
+<li><strong>“<code>SCAN</code> 总耗时更短，所以全面优于 <code>KEYS</code>“</strong> —— 错。总耗时反而约 6.5 倍；它的价值是<strong>把一次长阻塞拆成多次短调用</strong>，让其他客户端不被卡。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>Redis 单线程执行：一次 500 万元素的 <code>DEL</code> 阻塞 <strong>664 ms</strong>，期间所有客户端一起排队；另一个实测是 353 ms，取决于 key 大小与机器。</li>
+<li>止血三件事：<strong>保留 <code>SLOWLOG</code>&#x2F;<code>INFO</code>&#x2F;<code>CLIENT LIST</code> 现场 → 停掉触发源 → 等命令跑完</strong>（<code>DEL</code>&#x2F;<code>KEYS</code> 无法被 <code>SCRIPT KILL</code> 中断）。</li>
+<li>排查用 <code>SLOWLOG GET</code> 定位命令、<code>--bigkeys</code> + <code>MEMORY USAGE</code> 找大 key、<code>INFO commandstats</code> 抓高频小调用、<code>CLIENT LIST</code> 找发起方。</li>
+<li>解法有分工：大 key 删除用 <code>UNLINK</code>（或 <code>lazyfree-lazy-user-del=yes</code>），遍历用 <code>SCAN</code>，超大集合用 <code>SSCAN</code> + <code>SREM</code> 渐进式；代价分别是后台 CPU、约 6.5 倍总耗时、约 33 倍总耗时。</li>
+<li>防复发靠规范 + 巡检 + 监控 + lazyfree 配置；<code>SLOWLOG</code> 为空不等于没问题，延迟监控默认是关的。</li>
+</ol>
+<blockquote>
+<p><strong>实测边界与待核实</strong>：所有数字来自单机、小数据、单客户端压力的实验环境（Redis 7.2 Docker，1 GB 内存，独立进程 <code>PING</code>），用于说明机制与量级，不可外推为生产 SLA。<code>-i 0.1</code> 的休眠粒度在不同版本文档中存在表述差异，标为「待核实」；<code>MONITOR</code> 降吞吐数据来自素材引用的 58 号手册，本文未独立复现。</p>
+</blockquote>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Redis/" rel="tag"># Redis</a>
+              <a href="/tags/%E5%A4%A7key/" rel="tag"># 大key</a>
+              <a href="/tags/%E6%85%A2%E5%91%BD%E4%BB%A4/" rel="tag"># 慢命令</a>
+              <a href="/tags/UNLINK/" rel="tag"># UNLINK</a>
+              <a href="/tags/SCAN/" rel="tag"># SCAN</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/RabbitMQ%E7%A8%B3%E5%AE%9A%E6%80%A7-%E7%BD%91%E7%BB%9C%E5%88%86%E5%8C%BA%E7%AD%96%E7%95%A5/" rel="prev" title="网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整">
+                  <i class="fa fa-angle-left"></i> 网络分区三种策略实测：ignore 150 秒不自愈、pause_minority 2.4 秒完整
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Redis%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-MONITOR%E4%BB%A3%E4%BB%B7%E4%B8%8E%E7%83%ADkey/" rel="next" title="挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源">
+                  挂着 MONITOR 排查，SET 吞吐掉 31%：排查工具本身就是故障源 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

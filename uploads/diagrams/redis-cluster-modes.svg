@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" width="1000" height="440" font-family="'PingFang SC','Microsoft YaHei',sans-serif">
+  <defs>
+    <marker id="a" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L9,3 z" fill="#2563eb"/>
+    </marker>
+  </defs>
+  <rect width="1000" height="440" fill="#f8fafc"/>
+  <text x="500" y="34" text-anchor="middle" font-size="21" font-weight="700" fill="#0f172a">Redis 三种集群模式：一条可用性递增的演进链</text>
+
+  <!-- 主从 -->
+  <rect x="30" y="70" width="280" height="200" rx="10" fill="#ffffff" stroke="#94a3b8" stroke-width="2"/>
+  <text x="170" y="98" text-anchor="middle" font-size="17" font-weight="700" fill="#334155">① 主从复制</text>
+  <rect x="70" y="120" width="100" height="36" rx="6" fill="#dbeafe"/><text x="120" y="143" text-anchor="middle" font-size="13" fill="#1e3a8a">Master</text>
+  <rect x="180" y="120" width="100" height="36" rx="6" fill="#e2e8f0"/><text x="230" y="143" text-anchor="middle" font-size="13" fill="#475569">Slave</text>
+  <line x1="170" y1="138" x2="178" y2="138" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+  <rect x="180" y="166" width="100" height="36" rx="6" fill="#e2e8f0"/><text x="230" y="189" text-anchor="middle" font-size="13" fill="#475569">Slave</text>
+  <line x1="170" y1="155" x2="178" y2="180" stroke="#2563eb" stroke-width="2" marker-end="url(#a)"/>
+  <text x="60" y="232" font-size="12" fill="#16a34a">✓ 备份 + 读写分离</text>
+  <text x="60" y="252" font-size="12" fill="#dc2626">✗ 主库挂了要手动切换</text>
+
+  <!-- Sentinel -->
+  <rect x="350" y="70" width="280" height="200" rx="10" fill="#ffffff" stroke="#f59e0b" stroke-width="2"/>
+  <text x="490" y="98" text-anchor="middle" font-size="17" font-weight="700" fill="#92400e">② Sentinel 哨兵</text>
+  <rect x="390" y="120" width="110" height="36" rx="6" fill="#fef3c7"/><text x="445" y="143" text-anchor="middle" font-size="12" fill="#92400e">Sentinel 集群</text>
+  <rect x="520" y="120" width="90" height="36" rx="6" fill="#dbeafe"/><text x="565" y="143" text-anchor="middle" font-size="13" fill="#1e3a8a">Master</text>
+  <rect x="520" y="166" width="90" height="36" rx="6" fill="#e2e8f0"/><text x="565" y="189" text-anchor="middle" font-size="13" fill="#475569">Slave</text>
+  <line x1="500" y1="160" x2="518" y2="160" stroke="#f59e0b" stroke-width="2" marker-end="url(#a)"/>
+  <text x="370" y="232" font-size="12" fill="#16a34a">✓ 自动故障转移</text>
+  <text x="370" y="252" font-size="12" fill="#dc2626">✗ 数据仍全量堆在单主节点</text>
+
+  <!-- Cluster -->
+  <rect x="670" y="70" width="300" height="200" rx="10" fill="#ffffff" stroke="#16a34a" stroke-width="2"/>
+  <text x="820" y="98" text-anchor="middle" font-size="17" font-weight="700" fill="#166534">③ Cluster 分片</text>
+  <rect x="700" y="120" width="110" height="36" rx="6" fill="#dcfce7"/><text x="755" y="143" text-anchor="middle" font-size="12" fill="#166534">Master(shard1)</text>
+  <rect x="830" y="120" width="110" height="36" rx="6" fill="#dcfce7"/><text x="885" y="143" text-anchor="middle" font-size="12" fill="#166534">Master(shard2)</text>
+  <rect x="700" y="166" width="110" height="36" rx="6" fill="#f1f5f9"/><text x="755" y="189" text-anchor="middle" font-size="12" fill="#475569">Replica</text>
+  <rect x="830" y="166" width="110" height="36" rx="6" fill="#f1f5f9"/><text x="885" y="189" text-anchor="middle" font-size="12" fill="#475569">Replica</text>
+  <text x="690" y="232" font-size="12" fill="#16a34a">✓ 分片 + 高可用 + 去中心化</text>
+  <text x="690" y="252" font-size="12" fill="#dc2626">✗ 跨槽批量操作受限</text>
+
+  <!-- 演进箭头 -->
+  <line x1="310" y1="170" x2="348" y2="170" stroke="#2563eb" stroke-width="2.5" marker-end="url(#a)"/>
+  <line x1="630" y1="170" x2="668" y2="170" stroke="#2563eb" stroke-width="2.5" marker-end="url(#a)"/>
+
+  <!-- 底层说明 -->
+  <rect x="30" y="295" width="940" height="125" rx="8" fill="#dbeafe"/>
+  <text x="50" y="320" font-size="14" font-weight="700" fill="#1e3a8a">关键辨析（原文易错点）</text>
+  <text x="50" y="345" font-size="12.5" fill="#1e3a8a">· 主从复制是异步的（准实时），无法保证强一致；"实时备份"言过其实</text>
+  <text x="50" y="368" font-size="12.5" fill="#1e3a8a">· Sentinel 面向的是"主从架构"的高可用，不是 Redis Cluster（Cluster 自带故障转移，无需哨兵）</text>
+  <text x="50" y="391" font-size="12.5" fill="#1e3a8a">· 主从同步：Redis 2.8+ 用 PSYNC 支持增量复制/断点续传，早期 SYNC 全量已过时</text>
+  <text x="50" y="414" font-size="12.5" fill="#1e3a8a">· 跳转重定向分 MOVED（槽位已永久迁移）和 ASK（迁移进行中）两种</text>
+</svg>

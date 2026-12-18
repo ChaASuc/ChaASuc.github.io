@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="2 核数据库连接池设 4 吞吐最高（1420&#x2F;s），设 128 只剩 780&#x2F;s同一份负载、同一个只有 2 个 CPU 的数据库，把连接池从 4 加到 128，吞吐从约 1,420&#x2F;秒掉到约 780&#x2F;秒，客户端看到的单条查询耗时从 2.1 ms 恶化到 113～150 ms（慢了 50 多倍）。连接数超过数据库的并行度后，多出来的连接只会把排队挪进数据库，而">
+<meta property="og:type" content="article">
+<meta property="og:title" content="2 核数据库连接池设 4 吞吐最高（1420&#x2F;s），设 128 只剩 780&#x2F;s">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%BF%9E%E6%8E%A5%E6%B1%A0%E5%A4%A7%E5%B0%8F/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="2 核数据库连接池设 4 吞吐最高（1420&#x2F;s），设 128 只剩 780&#x2F;s同一份负载、同一个只有 2 个 CPU 的数据库，把连接池从 4 加到 128，吞吐从约 1,420&#x2F;秒掉到约 780&#x2F;秒，客户端看到的单条查询耗时从 2.1 ms 恶化到 113～150 ms（慢了 50 多倍）。连接数超过数据库的并行度后，多出来的连接只会把排队挪进数据库，而">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="性能调优">
+<meta property="article:tag" content="连接池">
+<meta property="article:tag" content="并发">
+<meta property="article:tag" content="HikariCP">
+<meta property="article:tag" content="Little定律">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%BF%9E%E6%8E%A5%E6%B1%A0%E5%A4%A7%E5%B0%8F/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%BF%9E%E6%8E%A5%E6%B1%A0%E5%A4%A7%E5%B0%8F/","path":"2026/11/24/并发性能优化-连接池大小/","title":"2 核数据库连接池设 4 吞吐最高（1420/s），设 128 只剩 780/s"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>2 核数据库连接池设 4 吞吐最高（1420/s），设 128 只剩 780/s | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#2-%E6%A0%B8%E6%95%B0%E6%8D%AE%E5%BA%93%E8%BF%9E%E6%8E%A5%E6%B1%A0%E8%AE%BE-4-%E5%90%9E%E5%90%90%E6%9C%80%E9%AB%98%EF%BC%881420-s%EF%BC%89%EF%BC%8C%E8%AE%BE-128-%E5%8F%AA%E5%89%A9-780-s"><span class="nav-number">1.</span> <span class="nav-text">2 核数据库连接池设 4 吞吐最高（1420&#x2F;s），设 128 只剩 780&#x2F;s</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E5%8A%A0%E5%A4%A7%E5%B9%B6%E5%8F%91%EF%BC%8C%E5%90%9E%E5%90%90%E4%B8%8D%E5%8D%87%E5%8F%8D%E9%99%8D"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：加大并发，吞吐不升反降</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%A4%8D%E7%8E%B0%E5%AE%9E%E6%B5%8B%EF%BC%9A%E4%B9%9D%E6%A1%A3%E8%BF%9E%E6%8E%A5%E6%B1%A0%E7%9A%84%E6%A8%AA%E5%90%91%E5%AF%B9%E6%AF%94"><span class="nav-number">1.2.</span> <span class="nav-text">二、复现实测：九档连接池的横向对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B9%E5%9B%A0%E5%88%86%E6%9E%90%EF%BC%9ALittle-%E5%AE%9A%E5%BE%8B%E3%80%81%E6%8B%90%E7%82%B9%E4%B8%8E%E3%80%8C%E6%9B%B4%E8%B4%B5%E7%9A%84%E6%8E%92%E9%98%9F%E3%80%8D"><span class="nav-number">1.3.</span> <span class="nav-text">三、根因分析：Little 定律、拐点与「更贵的排队」</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E7%94%A8-Little-%E5%AE%9A%E5%BE%8B%E4%BC%B0%E7%AE%97%E9%87%8F%E7%BA%A7"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 用 Little 定律估算量级</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E6%95%B0%E6%8D%AE%E5%BA%93%E5%86%85%E7%9A%84%E6%8E%92%E9%98%9F%E5%BC%80%E9%94%80"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 数据库内的排队开销</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%BC%98%E5%8C%96%E6%96%B9%E6%A1%88%E4%B8%8E%E5%8F%82%E6%95%B0%E9%85%8D%E7%BD%AE"><span class="nav-number">1.4.</span> <span class="nav-text">四、优化方案与参数配置</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-HikariCP-%E7%9A%84%E7%BB%8F%E9%AA%8C%E5%85%AC%E5%BC%8F%EF%BC%88%E8%81%94%E7%BD%91%E6%A0%B8%E6%9F%A5%EF%BC%8C%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 HikariCP 的经验公式（联网核查，截至 2026-11）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E4%B8%89%E4%B8%AA%E5%85%B3%E9%94%AE%E5%8F%82%E6%95%B0%E7%9A%84%E9%BB%98%E8%AE%A4%E5%80%BC%EF%BC%88%E8%81%94%E7%BD%91%E6%A0%B8%E6%9F%A5%EF%BC%8C%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 三个关键参数的默认值（联网核查，截至 2026-11）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E9%85%8D%E7%BD%AE%E7%A4%BA%E4%BE%8B"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 配置示例</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-4-%E5%86%B3%E7%AD%96%E6%B5%81%E7%A8%8B"><span class="nav-number">1.4.4.</span> <span class="nav-text">4.4 决策流程</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%E4%B8%8E%E9%80%82%E7%94%A8%E8%BE%B9%E7%95%8C"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比与适用边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="nav-number">1.8.</span> <span class="nav-text">参考资料</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E8%BF%9E%E6%8E%A5%E6%B1%A0%E5%A4%A7%E5%B0%8F/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="2 核数据库连接池设 4 吞吐最高（1420&#x2F;s），设 128 只剩 780&#x2F;s | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          2 核数据库连接池设 4 吞吐最高（1420/s），设 128 只剩 780/s
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96/" itemprop="url" rel="index"><span itemprop="name">性能优化</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="2-核数据库连接池设-4-吞吐最高（1420-s），设-128-只剩-780-s"><a href="#2-核数据库连接池设-4-吞吐最高（1420-s），设-128-只剩-780-s" class="headerlink" title="2 核数据库连接池设 4 吞吐最高（1420&#x2F;s），设 128 只剩 780&#x2F;s"></a>2 核数据库连接池设 4 吞吐最高（1420&#x2F;s），设 128 只剩 780&#x2F;s</h1><p>同一份负载、同一个只有 2 个 CPU 的数据库，把连接池从 4 加到 128，吞吐从约 1,420&#x2F;秒掉到约 780&#x2F;秒，客户端看到的单条查询耗时从 2.1 ms 恶化到 113～150 ms（慢了 50 多倍）。连接数超过数据库的并行度后，多出来的连接只会把排队挪进数据库，而那里的排队开销更高。本文用一组九档配置的实测，说明连接池该怎么定：先用公式估算量级，再用压测找吞吐曲线的拐点。</p>
+<span id="more"></span>
+
+<h2 id="一、问题现象：加大并发，吞吐不升反降"><a href="#一、问题现象：加大并发，吞吐不升反降" class="headerlink" title="一、问题现象：加大并发，吞吐不升反降"></a>一、问题现象：加大并发，吞吐不升反降</h2><p>压测时把连接池从几十调到几百，监控上活跃连接数上去了、数据库 <code>Threads_running</code> 飙起来了，但吞吐不增反降，单条 SQL 越来越慢。这是典型的「并发超过了瓶颈资源的并行度」：数据库只有 2 个 CPU，同时运行的查询远超 2 个之后，多出来的连接只能在数据库内部排队争抢。</p>
+<p>现场先保留以下三项，不要急着改配置：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 1. 看多少线程卡在借连接上（JDK 自带，无需依赖）</span></span><br><span class="line">jstack &lt;pid&gt; | grep -c <span class="string">&quot;HikariPool.getConnection&quot;</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 2. HikariCP 的 JMX MBean：Active / Idle / Pending（需开启 registerMbeans=true）</span></span><br><span class="line"><span class="comment">#    关注活跃连接数是否顶到池大小、等待线程数是否在涨</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 3. 数据库侧：看真正在执行的查询数（本实验里要减去约 2 的监控基线）</span></span><br><span class="line">mysql&gt; SHOW FULL PROCESSLIST;</span><br><span class="line">mysql&gt; SHOW STATUS LIKE <span class="string">&#x27;Threads_running&#x27;</span>;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>【实测条件】单机、2 CPU 容器（CFS 配额，不是 2 个专用核）、1 GB 内存、MySQL 8.0.36；HikariCP 5.1.0 + mysql-connector-j 8.3.0；表 <code>orders</code> 约 52.4 万行、数据全在 512 MB 缓冲池里；<code>minimumIdle = maximumPoolSize</code>（预先建好），<code>connectionTimeout</code> 默认 30 秒。闭环负载、128 个客户端线程、快查询、每档跑 3 次。<strong>这些数字属于这台机器和这份负载，不可外推为生产 SLA。</strong></p>
+</blockquote>
+<h2 id="二、复现实测：九档连接池的横向对比"><a href="#二、复现实测：九档连接池的横向对比" class="headerlink" title="二、复现实测：九档连接池的横向对比"></a>二、复现实测：九档连接池的横向对比</h2><p>【实测，<code>tplab_pool_size.out</code>；闭环，128 客户端线程，快查询，3 次】：</p>
+<table>
+<thead>
+<tr>
+<th>连接池大小</th>
+<th>吞吐（请求&#x2F;秒）</th>
+<th>查询本身耗时 P50</th>
+<th>数据库 <code>Threads_running</code> 平均</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>496 &#x2F; 492 &#x2F; 527</td>
+<td>1.8～2.0 ms</td>
+<td>2.6</td>
+</tr>
+<tr>
+<td>2</td>
+<td>973 &#x2F; 968 &#x2F; 1,011</td>
+<td>1.9～2.0 ms</td>
+<td>3.2～3.5</td>
+</tr>
+<tr>
+<td><strong>4</strong></td>
+<td><strong>1,424 &#x2F; 1,420 &#x2F; 1,422</strong></td>
+<td><strong>2.1 ms</strong></td>
+<td>4.6～4.7</td>
+</tr>
+<tr>
+<td>8</td>
+<td>1,246 &#x2F; 1,248 &#x2F; 1,249</td>
+<td>2.8 ms</td>
+<td>6.4～6.7</td>
+</tr>
+<tr>
+<td>16</td>
+<td>1,154 &#x2F; 1,133 &#x2F; 1,165</td>
+<td>5.4～5.5 ms</td>
+<td>9.9～10.1</td>
+</tr>
+<tr>
+<td>32</td>
+<td>1,102 &#x2F; 1,106 &#x2F; 1,108</td>
+<td>12.1～12.3 ms</td>
+<td>13.6～13.8</td>
+</tr>
+<tr>
+<td>64</td>
+<td>1,044 &#x2F; 1,003 &#x2F; 997</td>
+<td>70～72 ms</td>
+<td>21.5～24.5</td>
+</tr>
+<tr>
+<td>128</td>
+<td>753 &#x2F; 792 &#x2F; 805</td>
+<td>113～150 ms</td>
+<td>57～60</td>
+</tr>
+<tr>
+<td>256（客户端仅 128 线程，实际并发被封顶在 128）</td>
+<td>844 &#x2F; 834 &#x2F; 827</td>
+<td>108～111 ms</td>
+<td>52～55</td>
+</tr>
+</tbody></table>
+<p>三条读表线索：</p>
+<ul>
+<li><strong>1 → 4：吞吐近似线性增长</strong>。池为 1 时每秒最多 <code>1 / 2.0 ms ≈ 500</code> 个请求，和实测 496～527 吻合。</li>
+<li><strong>4 → 128：吞吐持续下降</strong>，<code>Threads_running</code> 从 4.7 涨到 57～60，查询本身耗时从 2.1 ms 涨到 113～150 ms。多出来的连接没有带来任何吞吐。</li>
+<li><strong>256 与 128 的差别（约 835 对 783）与池大小无关</strong>：客户端只有 128 个线程，池 256 时最多同时用 128 个连接，其余闲着，不要读成「更大更好」。</li>
+</ul>
+<blockquote>
+<p>闭环下的客户端 P99 在池 ≤ 64 时都是秒级，<strong>没有放进表</strong>：128 个线程争少量连接，个别线程会等很久（池 1&#x2F;2 时每轮有 33～111 个请求在 30 秒 <code>connectionTimeout</code> 内拿不到连接而报错）。想看 P99，要用开环负载，见姐妹篇《并发性能优化-队列与拒绝策略》。</p>
+</blockquote>
+<h2 id="三、根因分析：Little-定律、拐点与「更贵的排队」"><a href="#三、根因分析：Little-定律、拐点与「更贵的排队」" class="headerlink" title="三、根因分析：Little 定律、拐点与「更贵的排队」"></a>三、根因分析：Little 定律、拐点与「更贵的排队」</h2><h3 id="3-1-用-Little-定律估算量级"><a href="#3-1-用-Little-定律估算量级" class="headerlink" title="3.1 用 Little 定律估算量级"></a>3.1 用 Little 定律估算量级</h3><p>排队论中的 <strong>Little 定律（Little’s Law）</strong>：系统里的平均并发数 <code>L</code> &#x3D; 到达率 <code>λ</code> × 平均停留时间 <code>W</code>。放到连接池上：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">同时被占用的连接数 ≈ 目标吞吐 × 每个请求占用连接的平均时间</span><br></pre></td></tr></table></figure>
+
+<p>本例：<code>1,420/秒 × 2.1 ms ≈ 3.0</code>，而实测最优是 4，量级吻合。但要注意三个口径问题：</p>
+<ul>
+<li>这里用的是 <strong>P50</strong>，Little 定律要求<strong>平均值</strong>；池 4 的查询 P99 是 22～24 ms，平均值更高。</li>
+<li>按 <code>4 / 1,422 ≈ 2.8 ms</code> 反推的是「借出到归还的全程」，比「查询本身」多出约 0.7 ms，是借还和唤醒的开销。</li>
+<li><strong>最优值由吞吐曲线的拐点决定（池 8 起吞吐开始下降），公式只给出量级</strong>【推算】。</li>
+</ul>
+<h3 id="3-2-数据库内的排队开销"><a href="#3-2-数据库内的排队开销" class="headerlink" title="3.2 数据库内的排队开销"></a>3.2 数据库内的排队开销</h3><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;连接池 4 → 128&quot;] --&gt; B[&quot;同时运行的查询数超过数据库 CPU 数 2&quot;]
+    B --&gt; C[&quot;Threads_running 4.7 → 57～60&quot;]
+    C --&gt; D[&quot;数据库内部线程切换 / 锁争抢&quot;]
+    D --&gt; E[&quot;单条查询耗时 2.1ms → 113～150ms&quot;]
+    E --&gt; F[&quot;吞吐 1420/s → 780/s，降约 45%&quot;]
+    C -.-&gt;|&quot;排队从连接池挪进数据库&quot;| G[&quot;多出来的连接零收益&quot;]
+    G -.-&gt;|&quot;数据库内排队比池内排队更贵&quot;| F
+    classDef bad fill:#ffecec,stroke:#c0392b,color:#333
+    class D,E,F,G bad</code></pre>
+
+<p>数据库里「贵」的原因，素材推测是线程切换和锁争抢开销【推测，没有逐项验证】。还有一个佐证：池 128 第 3 次，吞吐 805&#x2F;秒 × 至少 0.113 s ≈ 91 个连接在客户端看来正在执行，而数据库的 <code>Threads_running</code> 去掉基线后只有约 56——至少约 40% 的耗时花在网络、Windows→WSL 端口转发和客户端唤醒上【推算】。所以「查询本身耗时」这一列还包含数据库以外的时间。</p>
+<h2 id="四、优化方案与参数配置"><a href="#四、优化方案与参数配置" class="headerlink" title="四、优化方案与参数配置"></a>四、优化方案与参数配置</h2><h3 id="4-1-HikariCP-的经验公式（联网核查，截至-2026-11）"><a href="#4-1-HikariCP-的经验公式（联网核查，截至-2026-11）" class="headerlink" title="4.1 HikariCP 的经验公式（联网核查，截至 2026-11）"></a>4.1 HikariCP 的经验公式（联网核查，截至 2026-11）</h3><p>HikariCP 官方 <em>About Pool Sizing</em> 给出的起点公式：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">connections = ((core_count * 2) + effective_spindle_count)</span><br></pre></td></tr></table></figure>
+
+<p>官方注释的几个关键限定，逐条核对无误：</p>
+<table>
+<thead>
+<tr>
+<th>限定</th>
+<th>官方含义</th>
+<th>本例对应</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>core_count</code></td>
+<td>物理核数，<strong>不含超线程</strong>（即使开了 HT 也不算）</td>
+<td>容器配额 2，这里「2」是 CFS 配额而非物理核，含义已模糊【待核实：公式并未定义容器配额场景】</td>
+</tr>
+<tr>
+<td><code>effective_spindle_count</code></td>
+<td>有效磁盘主轴数；<strong>数据全缓存时取 0</strong></td>
+<td>表只有 52 万行、全在 512 MB 缓冲池里，取 0</td>
+</tr>
+<tr>
+<td>SSD</td>
+<td>官方明确「没有分析过公式对 SSD 是否适用」</td>
+<td>TiDB 文档另给 SSD 起步值 <code>cores × 4</code>，属<strong>第三方建议</strong>而非 HikariCP 官方结论【待核实】</td>
+</tr>
+</tbody></table>
+<p>于是本例 <code>2 × 2 + 0 = 4</code>，与实测最优 4 一致。但这个结果只是起点，仍需压测验证：查询若大部分时间在等磁盘或网络，最优值会大得多【经验值，本机未验证】。</p>
+<h3 id="4-2-三个关键参数的默认值（联网核查，截至-2026-11）"><a href="#4-2-三个关键参数的默认值（联网核查，截至-2026-11）" class="headerlink" title="4.2 三个关键参数的默认值（联网核查，截至 2026-11）"></a>4.2 三个关键参数的默认值（联网核查，截至 2026-11）</h3><p>HikariCP 官方文档确认：</p>
+<table>
+<thead>
+<tr>
+<th>参数</th>
+<th>默认值</th>
+<th>要点</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>maximumPoolSize</code></td>
+<td><strong>10</strong></td>
+<td>池的上限，决定了到数据库后端的真实连接数；到达上限且无空闲连接时，<code>getConnection()</code> 阻塞至 <code>connectionTimeout</code> 后抛 <code>SQLException</code></td>
+</tr>
+<tr>
+<td><code>minimumIdle</code></td>
+<td><strong>等于 <code>maximumPoolSize</code></strong></td>
+<td>官方<strong>建议不要单独设置</strong>，让 HikariCP 以固定大小池运行，以获得最佳峰值和响应速度</td>
+</tr>
+<tr>
+<td><code>connectionTimeout</code></td>
+<td><strong>30000 ms（30 秒）</strong>，最小 250 ms（低于该值 HikariCP 会告警并重置为 30 秒）</td>
+<td>等待连接的最长时间；超时抛异常。另：<code>idleTimeout</code> 默认 600000 ms、<code>maxLifetime</code> 默认 1800000 ms</td>
+</tr>
+</tbody></table>
+<p>本实验正是把 <code>minimumIdle = maximumPoolSize</code> 预先建好连接，排除了运行中扩池的干扰。版本提示：素材用的是 <strong>HikariCP 5.1.0</strong>；截至 2026-11 官方仓库的 Java 11+ 版本已到 <strong>7.1.0</strong>（Java 8 的 4.0.3 已废弃），升级后应重测，不要照抄旧参数。</p>
+<h3 id="4-3-配置示例"><a href="#4-3-配置示例" class="headerlink" title="4.3 配置示例"></a>4.3 配置示例</h3><p><strong>程序化配置（HikariCP 5.x+，Java 8+）：</strong></p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> com.zaxxer.hikari.HikariConfig;</span><br><span class="line"><span class="keyword">import</span> com.zaxxer.hikari.HikariDataSource;</span><br><span class="line"></span><br><span class="line"><span class="type">HikariConfig</span> <span class="variable">config</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">HikariConfig</span>();</span><br><span class="line">config.setJdbcUrl(<span class="string">&quot;jdbc:mysql://localhost:33307/lab?useServerPrepStmts=false&amp;cachePrepStmts=true&amp;prepStmtCacheSize=250&quot;</span>);</span><br><span class="line">config.setUsername(<span class="string">&quot;root&quot;</span>);</span><br><span class="line">config.setPassword(<span class="string">&quot;root123&quot;</span>);</span><br><span class="line"></span><br><span class="line"><span class="comment">// 先按公式估算量级，再用压测找吞吐曲线拐点；本例拐点在 4</span></span><br><span class="line">config.setMaximumPoolSize(<span class="number">4</span>);</span><br><span class="line"><span class="comment">// 官方建议：不设 minimumIdle，让它等于 maximumPoolSize（固定大小池）</span></span><br><span class="line">config.setConnectionTimeout(<span class="number">1000</span>);   <span class="comment">// 等待连接超时，按业务 SLO 调，别用默认 30s 硬扛</span></span><br><span class="line">config.setValidationTimeout(<span class="number">500</span>);    <span class="comment">// 必须小于 connectionTimeout；最低 250 ms</span></span><br><span class="line">config.setRegisterMbeans(<span class="literal">true</span>);      <span class="comment">// 暴露 HikariPoolMXBean，便于抓活跃/等待连接数</span></span><br><span class="line">config.setPoolName(<span class="string">&quot;order-pool&quot;</span>);     <span class="comment">// 多池时便于 jstack / JMX 区分</span></span><br><span class="line"></span><br><span class="line"><span class="type">HikariDataSource</span> <span class="variable">ds</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">HikariDataSource</span>(config);</span><br></pre></td></tr></table></figure>
+
+<p><strong>Spring Boot <code>application.yml</code>（以 Spring Boot 3.x + HikariCP 5.x 为例）：</strong></p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">spring:</span></span><br><span class="line">  <span class="attr">datasource:</span></span><br><span class="line">    <span class="attr">hikari:</span></span><br><span class="line">      <span class="attr">pool-name:</span> <span class="string">order-pool</span></span><br><span class="line">      <span class="attr">maximum-pool-size:</span> <span class="number">4</span>        <span class="comment"># 起步值，必须压测验证</span></span><br><span class="line">      <span class="attr">connection-timeout:</span> <span class="number">1000</span>    <span class="comment"># 默认 30000，长尾场景通常要调小</span></span><br><span class="line">      <span class="attr">validation-timeout:</span> <span class="number">500</span>     <span class="comment"># 必须小于 connection-timeout，最低 250 ms</span></span><br><span class="line">      <span class="attr">register-mbeans:</span> <span class="literal">true</span></span><br><span class="line">      <span class="comment"># 不配置 minimum-idle：默认等于 maximum-pool-size，即固定大小池</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="4-4-决策流程"><a href="#4-4-决策流程" class="headerlink" title="4.4 决策流程"></a>4.4 决策流程</h3><pre><code class="highlight mermaid">flowchart TD
+    A[&quot;先量现场：jstack + HikariPoolMXBean&lt;br/&gt;+ 数据库 Threads_running&quot;] --&gt; B&#123;&quot;Threads_running&lt;br/&gt;明显高于数据库 CPU 数?&quot;&#125;
+    B --&gt;|&quot;是&quot;| C[&quot;瓶颈在数据库内部&lt;br/&gt;不要加大连接池&quot;]
+    B --&gt;|&quot;否&quot;| D[&quot;用公式估算量级&lt;br/&gt;core×2 + 有效磁盘数&quot;]
+    D --&gt; E[&quot;压测画出吞吐-池大小曲线&quot;]
+    E --&gt; F[&quot;取拐点前的最大值，宁可偏小&quot;]
+    C --&gt; F
+    F --&gt; G[&quot;多实例的池相加&lt;br/&gt;不超过数据库总承受力&quot;]
+    G -.-&gt;|&quot;仍不达标&quot;| H[&quot;优化查询 / 加 DB 资源&lt;br/&gt;而不是继续加连接&quot;]
+    classDef ok fill:#eaf7ea,stroke:#27ae60,color:#333
+    class F,G ok</code></pre>
+
+<h2 id="五、前后对比与适用边界"><a href="#五、前后对比与适用边界" class="headerlink" title="五、前后对比与适用边界"></a>五、前后对比与适用边界</h2><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>池 &#x3D; 4（最优）</th>
+<th>池 &#x3D; 128（过大）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>吞吐</td>
+<td>约 1,420&#x2F;秒</td>
+<td>约 780&#x2F;秒（低约 45%）</td>
+</tr>
+<tr>
+<td>查询耗时 P50</td>
+<td>2.1 ms</td>
+<td>113～150 ms（慢 50～70 倍）</td>
+</tr>
+<tr>
+<td><code>Threads_running</code></td>
+<td>4.6～4.7</td>
+<td>57～60</td>
+</tr>
+<tr>
+<td>连接去向</td>
+<td>都在做有效查询</td>
+<td>大量连接只是在数据库里排队</td>
+</tr>
+</tbody></table>
+<p><strong>防复发：</strong></p>
+<ol>
+<li>连接池大小 &#x3D; 目标吞吐 × 平均占用连接时间（借出到归还的全程，用平均值）<strong>估算量级</strong>，再用压测曲线定拐点，宁可偏小。</li>
+<li>多个应用实例的池要<strong>加起来</strong>算，总和不能超过数据库能承受的连接数【经验值，本篇没测多实例】。</li>
+<li>监控每个池的「等待线程数」和「活跃连接数 &#x2F; 池大小」，<code>Threads_running</code> 一旦明显高于 DB CPU 数，优先排查而非加连接。</li>
+<li>若查询大部分时间在等磁盘或网络，公式结果偏小，需重新压测【经验值】。</li>
+</ol>
+<p><strong>适用边界与没有测到的：</strong> 所有实验只在一个 2 CPU 容器上做，查询是合成的 CPU 密集聚合；没有测 Druid &#x2F; DBCP 等其他连接池、事务场景、虚拟线程（JDK 21）下的连接池行为、多实例连接池总和效应，也没测数据库侧参数（<code>max_connections</code> &#x2F; 线程池插件）。公式里的「核数」在容器配额下含义模糊【待核实】。</p>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li><strong>「连接池越大吞吐越高」</strong>：超过数据库并行度后，多出来的连接只是把排队搬进数据库，而且那里的排队更贵；本例 128 比 4 慢约 45%。</li>
+<li><strong>「公式算出来就是最优值」</strong>：公式（含 <code>core×2 + 有效磁盘数</code>）只是起步量级；最优值由<strong>吞吐曲线拐点</strong>决定，且官方没验证过它对 SSD 是否适用。</li>
+<li><strong>「<code>minimumIdle</code> 越小越省资源」</strong>：HikariCP 官方建议不要设置它，让它等于 <code>maximumPoolSize</code> 做固定大小池，以应对突发流量。</li>
+<li><strong>「<code>connectionTimeout</code> 默认 30 秒很安全」</strong>：默认 30 秒意味着拿不到连接时线程要挂 30 秒才报错；长尾敏感服务通常要调小，并配合快速失败。</li>
+<li><strong>「查询耗时变长一定是数据库慢」</strong>：本例至少约 40% 的「查询本身」耗时在网络、端口转发和客户端唤醒上，不全是数据库时间。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li>本实测中，2 CPU 数据库上连接池从 4 加到 128，吞吐 1,420 → 约 780&#x2F;秒（降约 45%），查询 P50 2.1 ms → 113～150 ms：大池不能提升并行度，只会把排队挪进更贵的数据库内部。</li>
+<li>Little 定律（<code>并发 ≈ 吞吐 × 平均占用时间</code>）只用于估算量级，且要用平均占用时间而非 P50；最优值由压测吞吐曲线的拐点决定。</li>
+<li>HikariCP 官方经验公式 <code>core_count×2 + effective_spindle_count</code> 中，核数不含超线程、数据全缓存时磁盘数取 0；官方未验证 SSD 场景，容器配额下核数含义模糊【待核实】。</li>
+<li>默认值（截至 2026-11 查证）：<code>maximumPoolSize=10</code>、<code>minimumIdle</code> 默认等于 <code>maximumPoolSize</code>（官方建议不要单独设）、<code>connectionTimeout=30000 ms</code>（最小 250 ms，低于该值 HikariCP 会告警并重置为 30 秒）。素材用 5.1.0，当前 Java 11+ 已到 7.1.0。</li>
+<li>防复发靠保留现场（<code>jstack</code> &#x2F; <code>HikariPoolMXBean</code> &#x2F; <code>Threads_running</code>）+ 压测找拐点 + 多实例连接数总和约束；所有数字限于本机特定负载，不可外推为生产 SLA。</li>
+</ol>
+<h2 id="参考资料"><a href="#参考资料" class="headerlink" title="参考资料"></a>参考资料</h2><ul>
+<li>HikariCP 官方配置（参数默认值） <a target="_blank" rel="noopener" href="https://github.com/brettwooldridge/HikariCP">https://github.com/brettwooldridge/HikariCP</a></li>
+<li>HikariCP 官方 About Pool Sizing（经验公式与限定条件） <a target="_blank" rel="noopener" href="https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing">https://github.com/brettwooldridge/HikariCP/wiki/About-Pool-Sizing</a></li>
+<li>TiDB 连接池与连接参数（SSD 起步值、多服务连接数总和） <a target="_blank" rel="noopener" href="https://docs.pingcap.com/tidb/stable/java-app-best-practices">https://docs.pingcap.com/tidb/stable/java-app-best-practices</a></li>
+<li>Oracle Real-World Performance：Why database connections should not be numerous（HikariCP 引用，50x 差异） <a target="_blank" rel="noopener" href="https://github.com/brettwooldridge/HikariCP">https://github.com/brettwooldridge/HikariCP</a></li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E6%80%A7%E8%83%BD%E8%B0%83%E4%BC%98/" rel="tag"># 性能调优</a>
+              <a href="/tags/%E8%BF%9E%E6%8E%A5%E6%B1%A0/" rel="tag"># 连接池</a>
+              <a href="/tags/%E5%B9%B6%E5%8F%91/" rel="tag"># 并发</a>
+              <a href="/tags/HikariCP/" rel="tag"># HikariCP</a>
+              <a href="/tags/Little%E5%AE%9A%E5%BE%8B/" rel="tag"># Little定律</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E5%B9%B6%E5%8F%91%E6%80%A7%E8%83%BD%E4%BC%98%E5%8C%96-%E9%98%9F%E5%88%97%E4%B8%8E%E6%8B%92%E7%BB%9D%E7%AD%96%E7%95%A5/" rel="prev" title="过载时无界队列让 P50 变 12 秒，有界队列+拒绝把 P99 压到 0.9 秒">
+                  <i class="fa fa-angle-left"></i> 过载时无界队列让 P50 变 12 秒，有界队列+拒绝把 P99 压到 0.9 秒
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/RocketMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%A3%81%E7%9B%98%E6%B0%B4%E4%BD%8D%E9%9D%99%E9%BB%98%E5%88%A0%E9%99%A4/" rel="next" title="发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除">
+                  发送全部成功，8126 条却被静默删到只剩 400：RocketMQ 磁盘水位线与强制删除 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

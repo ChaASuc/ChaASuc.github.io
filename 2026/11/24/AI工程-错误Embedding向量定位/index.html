@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="8% 向量来自错误模型、召回直接归零：一次”检索时好时坏”的定位一个集合里混进了 8% 用另一个 Embedding 模型生成的向量，维度一样，库不会报任何错，线上表现就是”检索时好时坏”——同一批问题里，92% 的文档召回正常，8% 直接归零。本文用一次 5 万篇的替身实验把定位过程拆开：先看整体召回为什么是”算出来的 0.920”，再用元数据分组、抽样余弦和全量重算把坏向量揪出来，最后给出”写">
+<meta property="og:type" content="article">
+<meta property="og:title" content="8% 向量来自错误模型、召回直接归零：一次&quot;检索时好时坏&quot;的定位">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E9%94%99%E8%AF%AFEmbedding%E5%90%91%E9%87%8F%E5%AE%9A%E4%BD%8D/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="8% 向量来自错误模型、召回直接归零：一次”检索时好时坏”的定位一个集合里混进了 8% 用另一个 Embedding 模型生成的向量，维度一样，库不会报任何错，线上表现就是”检索时好时坏”——同一批问题里，92% 的文档召回正常，8% 直接归零。本文用一次 5 万篇的替身实验把定位过程拆开：先看整体召回为什么是”算出来的 0.920”，再用元数据分组、抽样余弦和全量重算把坏向量揪出来，最后给出”写">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="向量检索">
+<meta property="article:tag" content="Embedding">
+<meta property="article:tag" content="召回率">
+<meta property="article:tag" content="数据质量">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E9%94%99%E8%AF%AFEmbedding%E5%90%91%E9%87%8F%E5%AE%9A%E4%BD%8D/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E9%94%99%E8%AF%AFEmbedding%E5%90%91%E9%87%8F%E5%AE%9A%E4%BD%8D/","path":"2026/11/24/AI工程-错误Embedding向量定位/","title":"8% 向量来自错误模型、召回直接归零：一次\"检索时好时坏\"的定位"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>8% 向量来自错误模型、召回直接归零：一次"检索时好时坏"的定位 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#8-%E5%90%91%E9%87%8F%E6%9D%A5%E8%87%AA%E9%94%99%E8%AF%AF%E6%A8%A1%E5%9E%8B%E3%80%81%E5%8F%AC%E5%9B%9E%E7%9B%B4%E6%8E%A5%E5%BD%92%E9%9B%B6%EF%BC%9A%E4%B8%80%E6%AC%A1%E2%80%9D%E6%A3%80%E7%B4%A2%E6%97%B6%E5%A5%BD%E6%97%B6%E5%9D%8F%E2%80%9D%E7%9A%84%E5%AE%9A%E4%BD%8D"><span class="nav-number">1.</span> <span class="nav-text">8% 向量来自错误模型、召回直接归零：一次”检索时好时坏”的定位</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E6%95%B4%E4%BD%93-0-920%EF%BC%8C%E5%9D%8F%E5%90%91%E9%87%8F%E9%82%A3%E4%B8%80%E7%BB%84%E6%98%AF-0-000"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：整体 0.920，坏向量那一组是 0.000</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%A0%B9%E5%9B%A0%EF%BC%9A%E5%90%91%E9%87%8F%E5%9C%A8%E5%90%8C%E4%B8%80%E7%BB%B4%E5%BA%A6%EF%BC%8C%E5%8D%B4%E4%B8%8D%E5%9C%A8%E5%90%8C%E4%B8%80%E4%B8%AA%E8%AF%AD%E4%B9%89%E7%A9%BA%E9%97%B4"><span class="nav-number">1.2.</span> <span class="nav-text">二、根因：向量在同一维度，却不在同一个语义空间</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%AE%9A%E4%BD%8D%E6%96%B9%E6%B3%95%EF%BC%9A%E4%BB%8E%E2%80%9D%E6%95%B4%E4%BD%93%E8%BF%98%E8%A1%8C%E2%80%9D%E6%8B%86%E5%88%B0%E2%80%9D%E5%93%AA%E4%B8%80%E7%BB%84%E5%9D%8F%E4%BA%86%E2%80%9D"><span class="nav-number">1.3.</span> <span class="nav-text">三、定位方法：从”整体还行”拆到”哪一组坏了”</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC-1-%E6%AD%A5%EF%BC%9A%E5%85%88%E8%A6%81%E6%9C%89%E5%8F%AF%E5%88%86%E7%BB%84%E7%9A%84%E5%85%83%E6%95%B0%E6%8D%AE%E2%80%94%E2%80%94%E5%86%99%E5%85%A5%E6%97%B6%E8%AE%B0%E5%BD%95-embed-model-%E7%89%88%E6%9C%AC"><span class="nav-number">1.3.1.</span> <span class="nav-text">第 1 步：先要有可分组的元数据——写入时记录 embed_model &#x2F; 版本</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC-2-%E6%AD%A5%EF%BC%9A%E6%8C%89-model-%E5%88%86%E7%BB%84%E6%B5%8B%E5%8F%AC%E5%9B%9E%EF%BC%8C%E6%8A%8A%E6%95%B4%E4%BD%93%E6%8C%87%E6%A0%87%E6%8B%86%E5%BC%80"><span class="nav-number">1.3.2.</span> <span class="nav-text">第 2 步：按 model 分组测召回，把整体指标拆开</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC-3-%E6%AD%A5%EF%BC%9A%E6%8A%BD%E6%A0%B7%E9%87%8D%E7%AE%97%E4%BD%99%E5%BC%A6%EF%BC%8C%E4%BC%B0%E8%AE%A1%E6%AF%94%E4%BE%8B%E5%92%8C%E9%98%88%E5%80%BC"><span class="nav-number">1.3.3.</span> <span class="nav-text">第 3 步：抽样重算余弦，估计比例和阈值</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC-4-%E6%AD%A5%EF%BC%9A%E5%85%A8%E9%87%8F%E6%BB%9A%E5%8A%A8%E6%89%AB%E6%8F%8F%EF%BC%8C%E5%8F%AA%E9%87%8D%E7%AE%97%E4%BD%8E%E4%BA%8E%E9%98%88%E5%80%BC%E7%9A%84"><span class="nav-number">1.3.4.</span> <span class="nav-text">第 4 步：全量滚动扫描，只重算低于阈值的</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC-5-%E6%AD%A5%EF%BC%9A%E7%9C%9F%E5%AE%9E%E5%9C%BA%E6%99%AF%E6%AF%94%E6%9B%BF%E8%BA%AB%E5%AE%9E%E9%AA%8C%E9%9A%BE"><span class="nav-number">1.3.5.</span> <span class="nav-text">第 5 步：真实场景比替身实验难</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%BF%AE%E5%A4%8D%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94"><span class="nav-number">1.4.</span> <span class="nav-text">四、修复前后对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%EF%BC%9A%E8%AE%A9%E2%80%9D%E6%B7%B7%E7%94%A8%E6%A8%A1%E5%9E%8B%E2%80%9D%E5%9C%A8%E5%86%99%E5%85%A5%E9%98%B6%E6%AE%B5%E5%B0%B1%E5%8F%91%E7%94%9F%E4%B8%8D%E4%BA%86"><span class="nav-number">1.5.</span> <span class="nav-text">五、防复发：让”混用模型”在写入阶段就发生不了</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E9%94%99%E8%AF%AFEmbedding%E5%90%91%E9%87%8F%E5%AE%9A%E4%BD%8D/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="8% 向量来自错误模型、召回直接归零：一次&quot;检索时好时坏&quot;的定位 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          8% 向量来自错误模型、召回直接归零：一次"检索时好时坏"的定位
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="8-向量来自错误模型、召回直接归零：一次”检索时好时坏”的定位"><a href="#8-向量来自错误模型、召回直接归零：一次”检索时好时坏”的定位" class="headerlink" title="8% 向量来自错误模型、召回直接归零：一次”检索时好时坏”的定位"></a>8% 向量来自错误模型、召回直接归零：一次”检索时好时坏”的定位</h1><p>一个集合里混进了 8% 用另一个 Embedding 模型生成的向量，维度一样，库不会报任何错，线上表现就是”检索时好时坏”——同一批问题里，92% 的文档召回正常，8% 直接归零。本文用一次 5 万篇的替身实验把定位过程拆开：先看整体召回为什么是”算出来的 0.920”，再用元数据分组、抽样余弦和全量重算把坏向量揪出来，最后给出”写入时标记 model 版本”的防复发做法。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：整体-0-920，坏向量那一组是-0-000"><a href="#一、现象：整体-0-920，坏向量那一组是-0-000" class="headerlink" title="一、现象：整体 0.920，坏向量那一组是 0.000"></a>一、现象：整体 0.920，坏向量那一组是 0.000</h2><p><strong>数字性质声明</strong>：这是一次<strong>【模拟替身实验】</strong>，不是生产故障复盘。5 万篇文档，随机挑 4,000 篇（8%）用模型 B 写入与模型 A <strong>同一个集合 &#x2F; 表</strong>；两个模型<strong>维度相同</strong>，因此库不会报错。Qdrant 与 pgvector 两侧的结果一致。实验的两个随机向量空间差异极大，检测起来异常干净，真实模型版本之间没这么理想——边界见第五节。所有数字不外推生产。</p>
+<table>
+<thead>
+<tr>
+<th>项</th>
+<th>Qdrant</th>
+<th>pgvector</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>用模型 A 查询：目标属坏向量 &#x2F; 好向量的 recall@10</td>
+<td><strong>0.000</strong> &#x2F; 1.000</td>
+<td><strong>0.000</strong> &#x2F; 1.000</td>
+</tr>
+<tr>
+<td>抽样 500 篇重算后比余弦：好向量最小 &#x2F; 坏向量最大 &#x2F; 抽样坏占比</td>
+<td>1.0000 &#x2F; 0.1586 &#x2F; 6.6%（真实 8.0%）</td>
+<td>同左</td>
+</tr>
+<tr>
+<td>阈值 0.99 判定：漏判 &#x2F; 误判</td>
+<td>0 &#x2F; 0</td>
+<td>0 &#x2F; 0</td>
+</tr>
+<tr>
+<td>修复：全量滚动扫描 + 只重算余弦低于阈值的</td>
+<td>4,000 个，<strong>3 秒</strong></td>
+<td>4,000 个，<strong>10 秒</strong></td>
+</tr>
+<tr>
+<td>修复后 recall@10：原坏集合 &#x2F; 好集合</td>
+<td>1.000 &#x2F; 1.000</td>
+<td>1.000 &#x2F; 1.000</td>
+</tr>
+<tr>
+<td>维度不同的向量</td>
+<td>拒绝：<code>HTTP 400 … expected dim: 64, got 128</code></td>
+<td>拒绝：<code>expected 64 dimensions, not 128</code></td>
+</tr>
+</tbody></table>
+<p>这里有一个必须点破的口径问题：<strong>整体 recall@10 &#x3D; 0.92 × 1.000 + 0.08 × 0.000 &#x3D; 0.920 是按比例算出来的，不是单独测的。</strong>所谓”时好时坏”，就是 8% 的 0 与 92% 的 1 混在一起。如果监控只看整体召回，0.920 看起来完全能接受，一整组文档却已经彻底搜不到。</p>
+<p>另一个反直觉的点是：<strong>维度相同才是最危险的</strong>。维度不同会被库直接以 400 拒绝（见表中最后一行），污染进不来；维度相同时库只校验数值维度，不校验”这批向量是谁生成的”，于是坏向量悄无声息地混进同一个索引。</p>
+<h2 id="二、根因：向量在同一维度，却不在同一个语义空间"><a href="#二、根因：向量在同一维度，却不在同一个语义空间" class="headerlink" title="二、根因：向量在同一维度，却不在同一个语义空间"></a>二、根因：向量在同一维度，却不在同一个语义空间</h2><p>两个模型的输出（outputs）维度数相同，但映射出来的向量空间并不对齐。用模型 A 的查询向量去跟模型 B 生成的文档向量算相似度，本实验里坏向量的余弦最大只有 0.1586（两个随机空间之间余弦接近 0），它们当然不会排在近邻列表的前面。检索系统只做数值比较，没有”模型身份”的概念，因此不会自己发现这件事。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;现象：整体 recall@10 = 0.920&quot;] --&gt; B[&quot;按 embed_model 元数据分组统计&quot;]
+    B --&gt; C[&quot;抽样 500 篇重新计算向量比余弦&quot;]
+    C --&gt; D&#123;&quot;余弦 ≥ 0.99 ？&quot;&#125;
+    D --&gt;|&quot;是：好向量&quot;| E[&quot;最小 1.0000&quot;]
+    D --&gt;|&quot;否：坏向量&quot;| F[&quot;最大 0.1586&quot;]
+    F --&gt; G[&quot;全量滚动扫描&lt;br/&gt;只重算余弦低于阈值的&quot;]
+    G --&gt; H[&quot;修复 4,000 个，分组召回回到 1.000&quot;]
+    E --&gt; I[&quot;按 model 分组验证：查询 A → 好组 1.000、坏组 0.000&quot;]
+    classDef ok fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+    classDef bad fill:#ffebee,stroke:#c62828,color:#b71c1c;
+    classDef proc fill:#e3f2fd,stroke:#1565c0,color:#0d47a1;
+    class E,H,I ok;
+    class F bad;
+    class B,C,G proc;</code></pre>
+
+<h2 id="三、定位方法：从”整体还行”拆到”哪一组坏了”"><a href="#三、定位方法：从”整体还行”拆到”哪一组坏了”" class="headerlink" title="三、定位方法：从”整体还行”拆到”哪一组坏了”"></a>三、定位方法：从”整体还行”拆到”哪一组坏了”</h2><h3 id="第-1-步：先要有可分组的元数据——写入时记录-embed-model-版本"><a href="#第-1-步：先要有可分组的元数据——写入时记录-embed-model-版本" class="headerlink" title="第 1 步：先要有可分组的元数据——写入时记录 embed_model &#x2F; 版本"></a>第 1 步：先要有可分组的元数据——写入时记录 <code>embed_model</code> &#x2F; 版本</h3><p>素材给的参考答案里，预防动作是：<strong>每个向量带 <code>embed_model</code> &#x2F; 版本字段，写入时校验，不同模型用独立集合 &#x2F; 表</strong>。这是预防建议，<strong>本批没有实测”写入时校验”这条链路</strong>；但它是后面所有定位动作的前提：没有 model 标记，就只能在受害之后靠抽样余弦去猜。</p>
+<p>有了 <code>embed_model</code> 这类元数据字段，第一步就能按 model 分组统计：集合里到底存在几种模型、各有多少条、分别落在哪些分片 &#x2F; 时间段。本实验是事先知道 4,000 篇来自模型 B；真实事故里，<strong>这一步正是”发现混写”的入口</strong>。</p>
+<h3 id="第-2-步：按-model-分组测召回，把整体指标拆开"><a href="#第-2-步：按-model-分组测召回，把整体指标拆开" class="headerlink" title="第 2 步：按 model 分组测召回，把整体指标拆开"></a>第 2 步：按 model 分组测召回，把整体指标拆开</h3><p>用模型 A 的查询向量，分别统计”目标属于好向量组”和”目标属于坏向量组”的 recall@10，得到 1.000 &#x2F; 0.000，差距一目了然。素材实验是按事先标注的好 &#x2F; 坏组做这个对比的；<strong>在生产里复现这个对比，靠的就是按 <code>embed_model</code> 元数据过滤出的两组</strong>。</p>
+<p>这一步的价值在于：整体指标会掩盖问题。0.920 看着还行，坏组其实已经是 0。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant Q as 评测脚本
+    participant S as 向量库
+    participant G as embed_model 分组
+    Q-&gt;&gt;S: 用模型 A 的查询向量检索 5 万篇
+    S--&gt;&gt;Q: 返回命中列表
+    Q-&gt;&gt;G: 按 embed_model 标注目标文档所属组
+    G--&gt;&gt;Q: 好向量组 / 坏向量组
+    Q-&gt;&gt;Q: 分组计算 recall@10
+    Note over Q: 好组 1.000、坏组 0.000；0.920 是加权算出的</code></pre>
+
+<p><strong>方法与实测的边界</strong>：素材实测的是”按已知好 &#x2F; 坏标注分组后测召回”，”写入时带 <code>embed_model</code> 字段”是素材的预防建议；把两者组合成”按元数据字段过滤出 model 组、再分组测召回”的操作方法，本批<strong>没有单独实测按 metadata 字段查询过滤后的召回</strong>，<strong>待核实</strong>。</p>
+<h3 id="第-3-步：抽样重算余弦，估计比例和阈值"><a href="#第-3-步：抽样重算余弦，估计比例和阈值" class="headerlink" title="第 3 步：抽样重算余弦，估计比例和阈值"></a>第 3 步：抽样重算余弦，估计比例和阈值</h3><p>抽样 500 篇，用正确模型重新计算向量，与库里存的向量比余弦：</p>
+<ul>
+<li>好向量最小余弦 <strong>1.0000</strong>，坏向量最大余弦 <strong>0.1586</strong>；</li>
+<li>以 <strong>0.99</strong> 为阈值判定，实测<strong>漏判 0、误判 0</strong>；</li>
+<li>抽样里坏的占 **6.6%**，真实是 **8.0%**。</li>
+</ul>
+<p>抽样比例偏低 1.4 个百分点：500 个样本的标准误约 1.2 个百分点，偏低约 1.2 倍标准误，<strong>在抽样误差范围内</strong>。结论是：抽样估计只能当<strong>量级</strong>用，要判断”具体哪几条是坏的”，必须做全量扫描。</p>
+<h3 id="第-4-步：全量滚动扫描，只重算低于阈值的"><a href="#第-4-步：全量滚动扫描，只重算低于阈值的" class="headerlink" title="第 4 步：全量滚动扫描，只重算低于阈值的"></a>第 4 步：全量滚动扫描，只重算低于阈值的</h3><p>全量滚动扫描，对余弦低于阈值的文档逐个用正确模型重算并 <code>upsert</code>：Qdrant 修复 4,000 个用了 3 秒，pgvector 用了 10 秒。这两个耗时的口径是<strong>单次运行</strong>，包含逐个重算和写回（pgvector 还要同时维护 HNSW 索引），<strong>不作两个库之间的性能比较结论</strong>。修复后原坏集合与原好集合的 recall@10 都回到 1.000。</p>
+<h3 id="第-5-步：真实场景比替身实验难"><a href="#第-5-步：真实场景比替身实验难" class="headerlink" title="第 5 步：真实场景比替身实验难"></a>第 5 步：真实场景比替身实验难</h3><p>这是<strong>替身的结果</strong>：两个随机空间之间的余弦接近 0（0.16 以下），所以检测得非常干净。真实的两个模型版本——比如同一系列的前后两个版本——余弦可能是 <strong>0.7–0.95</strong>，阈值不能照抄 0.99，而要用<strong>已知好样本的余弦分布</strong>来定。</p>
+<p>还有一种更麻烦的情况：<strong>没有原文就无法重算</strong>。这时只能用邻居一致性等间接方法判断，本次实验<strong>没有测</strong>，<strong>待核实</strong>。</p>
+<h2 id="四、修复前后对比"><a href="#四、修复前后对比" class="headerlink" title="四、修复前后对比"></a>四、修复前后对比</h2><table>
+<thead>
+<tr>
+<th>指标</th>
+<th>修复前</th>
+<th>修复后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>受影响 8% 文档的 recall@10</td>
+<td>0.000</td>
+<td>1.000</td>
+</tr>
+<tr>
+<td>好向量 92% 的 recall@10</td>
+<td>1.000</td>
+<td>1.000</td>
+</tr>
+<tr>
+<td>整体 recall@10（按比例算出，非单独实测）</td>
+<td>0.920</td>
+<td>1.000</td>
+</tr>
+</tbody></table>
+<p>注意整体那一行是对两组结果按比例加权得到的口径，不是跑了一次”整体查询”测出来的。对外汇报时要讲清这一点，否则容易被追问”整体 0.920 是哪次测的”。</p>
+<h2 id="五、防复发：让”混用模型”在写入阶段就发生不了"><a href="#五、防复发：让”混用模型”在写入阶段就发生不了" class="headerlink" title="五、防复发：让”混用模型”在写入阶段就发生不了"></a>五、防复发：让”混用模型”在写入阶段就发生不了</h2><ol>
+<li><strong>写入时记录并校验 <code>embed_model</code> &#x2F; 版本字段</strong>，未标注模型身份的向量不允许入库。本批未实测校验链路，这是素材给出的预防方向。</li>
+<li><strong>不同模型用独立集合 &#x2F; 表</strong>（素材建议，本批未实测）。这样既从根本上避免混写，也让”按 model 分组统计与监控”变成天然能力。</li>
+<li><strong>上线前按 model 分组各跑一次召回基线</strong>，监控分组召回率而不只是整体 recall——本例整体 0.920 完全掩盖了一整组归零。</li>
+<li>**切换模型版本走”新集合写入 + 验证 + 切换”**，不要在老集合上直接混写；保留旧集合一段时间便于回滚。</li>
+<li><strong>为每个 model 版本留一组已知好样本</strong>，用来确定余弦阈值的判据，而不是从替身实验里借一个 0.99。</li>
+</ol>
+<p><strong>待核实项</strong>：① 按 <code>embed_model</code> 元数据字段过滤后分组测召回的实际操作与结果（素材只实测了按已知好 &#x2F; 坏标注分组的召回）；② “写入时校验 model 版本”与”不同模型独立集合”的实测效果（素材为参考答案建议）；③ 真实模型版本之间余弦 0.7–0.95 时的阈值选取方法；④ 没有原文时邻居一致性等间接检测手段，本批未测。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>误区 1</strong>：”维度一样就不会出错。”——恰恰相反，维度相同是最危险的情况：库不报错，坏向量静默混进同一个索引；维度不同反而会被 400 拒绝。</li>
+<li><strong>误区 2</strong>：”整体 recall 0.92，问题不大。”——0.920 是按比例加权算的，8% 那一组已经是 0.000；整体指标会掩盖分组归零。</li>
+<li><strong>误区 3</strong>：”抽样出来 6.6%，就按 6.6% 去修。”——抽样只给量级，本例 6.6% 与真实 8.0% 的偏差在抽样误差内；定位具体文档必须全量扫描。</li>
+<li><strong>误区 4</strong>：”阈值 0.99 可以直接搬到生产。”——替身实验两个随机空间余弦低于 0.16，真实模型版本可能到 0.7–0.95，阈值要按已知好样本的分布来定。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>混用 Embedding 模型时维度相同不会报错，故障表现是分组召回归零、整体指标被加权掩盖。</li>
+<li>定位顺序：拆整体指标 → 按 <code>embed_model</code> 元数据分组 → 分组测召回 → 抽样重算余弦定阈值 → 全量扫描只修复低于阈值的文档。</li>
+<li>本替身实验：坏组 recall@10 从 0.000 修到 1.000，好组始终 1.000；抽样坏占比 6.6% 与真实 8.0% 的差异在抽样误差内。</li>
+<li>数字性质：5 万篇模拟数据、单次运行；Qdrant 3 秒 &#x2F; pgvector 10 秒的修复耗时不作库间比较，不外推生产 SLA。</li>
+<li>防复发靠写入时标记并校验 model 版本、不同模型独立集合、按 model 分组监控召回；无原文场景的间接检测与真实版本阈值选取仍<strong>待核实</strong>。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/%E5%90%91%E9%87%8F%E6%A3%80%E7%B4%A2/" rel="tag"># 向量检索</a>
+              <a href="/tags/Embedding/" rel="tag"># Embedding</a>
+              <a href="/tags/%E5%8F%AC%E5%9B%9E%E7%8E%87/" rel="tag"># 召回率</a>
+              <a href="/tags/%E6%95%B0%E6%8D%AE%E8%B4%A8%E9%87%8F/" rel="tag"># 数据质量</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E8%BF%87%E6%9C%9F%E6%96%87%E6%A1%A3%E6%B8%85%E7%90%86/" rel="prev" title="向量库只追加不清理：过期块如何爬到前 5 名的 29.9%">
+                  <i class="fa fa-angle-left"></i> 向量库只追加不清理：过期块如何爬到前 5 名的 29.9%
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E6%8F%90%E7%A4%BA%E7%BC%93%E5%AD%98%E6%88%90%E6%9C%AC/" rel="next" title="账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关">
+                  账单涨 3 倍而调用只涨 20%：提示缓存这个隐形开关 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

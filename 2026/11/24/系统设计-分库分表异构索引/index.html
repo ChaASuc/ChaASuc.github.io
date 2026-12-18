@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="16 库 256 表加”按手机号查”：异构索引表还是广播查询订单表按 user_id 分成 16 库 256 表，产品突然提一个需求：”按手机号查订单”，而手机号不是分片键。第一反应是”每张表都查一遍再合并”——但这会把一次查询放大成 256 次，q &#x3D; 100 QPS 时数据库侧每秒要承受约 2.56 万次表查询【推算·素材】。文章用素材里的实测建表与查询，给出一张广播查询、异构索引表、ES 的">
+<meta property="og:type" content="article">
+<meta property="og:title" content="16 库 256 表加&quot;按手机号查&quot;：异构索引表还是广播查询">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E5%BC%82%E6%9E%84%E7%B4%A2%E5%BC%95/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="16 库 256 表加”按手机号查”：异构索引表还是广播查询订单表按 user_id 分成 16 库 256 表，产品突然提一个需求：”按手机号查订单”，而手机号不是分片键。第一反应是”每张表都查一遍再合并”——但这会把一次查询放大成 256 次，q &#x3D; 100 QPS 时数据库侧每秒要承受约 2.56 万次表查询【推算·素材】。文章用素材里的实测建表与查询，给出一张广播查询、异构索引表、ES 的">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="分库分表">
+<meta property="article:tag" content="ShardingSphere">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="异构索引">
+<meta property="article:tag" content="HMAC">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E5%BC%82%E6%9E%84%E7%B4%A2%E5%BC%95/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E5%BC%82%E6%9E%84%E7%B4%A2%E5%BC%95/","path":"2026/11/24/系统设计-分库分表异构索引/","title":"16 库 256 表加\"按手机号查\"：异构索引表还是广播查询"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>16 库 256 表加"按手机号查"：异构索引表还是广播查询 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#16-%E5%BA%93-256-%E8%A1%A8%E5%8A%A0%E2%80%9D%E6%8C%89%E6%89%8B%E6%9C%BA%E5%8F%B7%E6%9F%A5%E2%80%9D%EF%BC%9A%E5%BC%82%E6%9E%84%E7%B4%A2%E5%BC%95%E8%A1%A8%E8%BF%98%E6%98%AF%E5%B9%BF%E6%92%AD%E6%9F%A5%E8%AF%A2"><span class="nav-number">1.</span> <span class="nav-text">16 库 256 表加”按手机号查”：异构索引表还是广播查询</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%88%86%E7%89%87%E9%94%AE%E5%92%8C%E6%9F%A5%E8%AF%A2%E6%9D%A1%E4%BB%B6%E5%AF%B9%E4%B8%8D%E4%B8%8A"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：分片键和查询条件对不上</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%85%88%E7%AE%97%E8%B4%A6%EF%BC%9A%E4%B8%89%E6%9D%A1%E8%B7%AF%E7%9A%84%E4%BB%A3%E4%BB%B7"><span class="nav-number">1.2.</span> <span class="nav-text">二、先算账：三条路的代价</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E5%85%88%E9%97%AE%E4%B8%80%E4%B8%AA%E6%9B%B4%E4%BE%BF%E5%AE%9C%E7%9A%84%E9%97%AE%E9%A2%98%EF%BC%9A%E6%9F%A5%E7%9A%84%E6%98%AF%E5%93%AA%E7%A7%8D%E6%89%8B%E6%9C%BA%E5%8F%B7"><span class="nav-number">1.3.</span> <span class="nav-text">三、先问一个更便宜的问题：查的是哪种手机号</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%BC%82%E6%9E%84%E7%B4%A2%E5%BC%95%E8%A1%A8%E8%AE%BE%E8%AE%A1%EF%BC%9A%E5%88%86%E7%89%87%E5%88%97%E3%80%81HMAC-%E4%B8%8E%E6%9F%A5%E8%AF%A2"><span class="nav-number">1.4.</span> <span class="nav-text">四、异构索引表设计：分片列、HMAC 与查询</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E5%BB%BA%E8%A1%A8%EF%BC%88%E5%88%9D%E7%89%88%E5%BB%BA%E8%A1%A8%E4%B8%8E%E6%9F%A5%E8%AF%A2%E5%B7%B2%E3%80%90%E5%AE%9E%E6%B5%8B%E3%80%91%EF%BC%8C%E5%8A%A0%E5%85%A5-shard-no-%E5%90%8E%E7%9A%84%E7%89%88%E6%9C%AC%E6%9C%AA%E9%87%8D%E8%B7%91%EF%BC%89"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 建表（初版建表与查询已【实测】，加入 shard_no 后的版本未重跑）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E5%93%88%E5%B8%8C%E4%B8%BA%E4%BB%80%E4%B9%88%E7%94%A8-HMAC%EF%BC%8C%E8%80%8C%E4%B8%8D%E6%98%AF%E7%9B%B4%E6%8E%A5-SHA256"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 哈希为什么用 HMAC，而不是直接 SHA256</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E5%88%86%E7%89%87%E9%85%8D%E7%BD%AE%EF%BC%9A%E5%BA%93%E5%8F%B7%E4%B8%8E%E8%A1%A8%E5%8F%B7%E4%B8%8D%E8%83%BD%E9%83%BD%E7%94%A8%E5%90%8C%E4%B8%80%E4%B8%AA%E5%8F%96%E6%A8%A1"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 分片配置：库号与表号不能都用同一个取模</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%86%99%E5%85%A5%E4%B8%80%E8%87%B4%E6%80%A7%EF%BC%9A%E8%AE%A2%E5%8D%95%E4%B8%8E%E7%B4%A2%E5%BC%95%E6%80%8E%E4%B9%88%E4%BF%9D%E8%AF%81%E6%9C%80%E7%BB%88%E4%B8%80%E8%87%B4"><span class="nav-number">1.5.</span> <span class="nav-text">五、写入一致性：订单与索引怎么保证最终一致</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%AD%98%E9%87%8F%E5%9B%9E%E5%A1%AB%E4%B8%8E%E5%AF%B9%E8%B4%A6"><span class="nav-number">1.6.</span> <span class="nav-text">六、存量回填与对账</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%A6%82%E6%9E%9C%E9%80%89-ES"><span class="nav-number">1.7.</span> <span class="nav-text">七、如果选 ES</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E5%BE%85%E6%A0%B8%E5%AE%9E"><span class="nav-number">1.8.</span> <span class="nav-text">八、没测到的与待核实</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.9.</span> <span class="nav-text">九、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%8D%81%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.10.</span> <span class="nav-text">十、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8%E5%BC%82%E6%9E%84%E7%B4%A2%E5%BC%95/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="16 库 256 表加&quot;按手机号查&quot;：异构索引表还是广播查询 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          16 库 256 表加"按手机号查"：异构索引表还是广播查询
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="16-库-256-表加”按手机号查”：异构索引表还是广播查询"><a href="#16-库-256-表加”按手机号查”：异构索引表还是广播查询" class="headerlink" title="16 库 256 表加”按手机号查”：异构索引表还是广播查询"></a>16 库 256 表加”按手机号查”：异构索引表还是广播查询</h1><p>订单表按 <code>user_id</code> 分成 16 库 256 表，产品突然提一个需求：”按手机号查订单”，而手机号不是分片键。第一反应是”每张表都查一遍再合并”——但这会把一次查询放大成 256 次，<code>q = 100 QPS</code> 时数据库侧每秒要承受约 2.56 万次表查询【推算·素材】。文章用素材里的实测建表与查询，给出一张广播查询、异构索引表、ES 的三方案代价对照表，以及 HMAC 哈希、分片列、outbox 最终一致与回填对账四处的配置和写法。</p>
+<span id="more"></span>
+
+<h2 id="一、场景与约束：分片键和查询条件对不上"><a href="#一、场景与约束：分片键和查询条件对不上" class="headerlink" title="一、场景与约束：分片键和查询条件对不上"></a>一、场景与约束：分片键和查询条件对不上</h2><ul>
+<li>现状：订单表按 <code>user_id</code> 分片，16 个库、每库 16 张表，共 256 张【场景假设·素材】。</li>
+<li>新需求：按手机号查订单，手机号<strong>不是分片键</strong>。</li>
+<li>查询量级：手机号查询 QPS 记为 <code>q</code>【假设变量】，素材以 <code>q = 100</code> 为例推算。</li>
+<li>硬约束：查询要能路由到具体分片；不能对 256 张表广播；手机号不能明文存储。</li>
+</ul>
+<p>核心矛盾很简单：<strong>分片键决定数据落在哪，而查询条件不是分片键</strong>。要么接受广播，要么另建一份”能按手机号路由”的索引。</p>
+<h2 id="二、先算账：三条路的代价"><a href="#二、先算账：三条路的代价" class="headerlink" title="二、先算账：三条路的代价"></a>二、先算账：三条路的代价</h2><pre><code class="highlight mermaid">flowchart LR
+    A[&quot;按手机号查询&quot;] --&gt; B&#123;&quot;查询条件&lt;br/&gt;是分片键吗?&quot;&#125;
+    B --&gt;|&quot;否:手机号&quot;| C[&quot;广播查询&lt;br/&gt;256 张表全查一遍&quot;]
+    B --&gt;|&quot;否:另建索引&quot;| D[&quot;异构索引表&lt;br/&gt;1 次索引 + 1 次定位&quot;]
+    B --&gt;|&quot;否:同步到检索层&quot;| E[&quot;ES&lt;br/&gt;按手机号 term 检索&quot;]
+    C --&gt; C1[&quot;数据库侧 256 x q&lt;br/&gt;P99 被最慢表放大&quot;]
+    D --&gt; D1[&quot;多一张表&lt;br/&gt;写入需最终一致&quot;]
+    E --&gt; E1[&quot;多一套集群&lt;br/&gt;同步延迟 + 运维成本&quot;]</code></pre>
+
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>广播查询</strong></td>
+<td>每次对 256 张表都查一遍（每张表建手机号索引），应用层合并</td>
+<td>数据库侧查询量 <strong>256 × q</strong>（<code>q = 100</code> 时每秒约 2.56 万次表查询【推算】）；延迟取决于最慢的那张表，P99 被放大；每张表都要加索引，写放大</td>
+</tr>
+<tr>
+<td><strong>异构索引表</strong></td>
+<td>单独建一张 <code>phone → 订单</code> 的映射表，按手机号分片；先查索引表拿到订单 ID 和分片信息，再按分片精确查订单</td>
+<td>多一张表；写入要同步维护（最终一致）；查询是 1 次索引表 + 1 次定位查询</td>
+</tr>
+<tr>
+<td><strong>ES</strong></td>
+<td>订单变更同步到 ES，按手机号检索</td>
+<td>多一套集群的运维成本；同步延迟；适合后续还要按多个条件组合查询、模糊搜索</td>
+</tr>
+</tbody></table>
+<p><strong>结论</strong>：只有”按手机号查订单”这一个新需求 → 选异构索引表；如果产品还有组合筛选、模糊搜索、排序统计等一串条件 → 选 ES。广播查询只作为过渡或极低频查询。</p>
+<h2 id="三、先问一个更便宜的问题：查的是哪种手机号"><a href="#三、先问一个更便宜的问题：查的是哪种手机号" class="headerlink" title="三、先问一个更便宜的问题：查的是哪种手机号"></a>三、先问一个更便宜的问题：查的是哪种手机号</h2><p>在动手建表前，素材提醒先确认一件事：**要查的是”下单人账号手机号”还是”收货人手机号”**。</p>
+<p>如果是<strong>账号绑定手机号</strong>，用户表本来就有 <code>phone → user_id</code> 的唯一映射，查到 <code>user_id</code> 后就能按分片键直接路由订单，<strong>不需要新建索引表</strong>。这是最省事的方案，但它成立的前提是”手机号属于账号，且与订单的 <code>user_id</code> 严格对应”。</p>
+<p>如果要查的是<strong>收货人手机号</strong>（一张订单可能对应任意收货人，且不随用户资料变化），那就没有现成映射可用，必须走异构索引表这条路。</p>
+<p>这一步省下来的是一整张表、一整套写入一致性和对账逻辑——评审时值得先问清楚。</p>
+<h2 id="四、异构索引表设计：分片列、HMAC-与查询"><a href="#四、异构索引表设计：分片列、HMAC-与查询" class="headerlink" title="四、异构索引表设计：分片列、HMAC 与查询"></a>四、异构索引表设计：分片列、HMAC 与查询</h2><h3 id="4-1-建表（初版建表与查询已【实测】，加入-shard-no-后的版本未重跑）"><a href="#4-1-建表（初版建表与查询已【实测】，加入-shard-no-后的版本未重跑）" class="headerlink" title="4.1 建表（初版建表与查询已【实测】，加入 shard_no 后的版本未重跑）"></a>4.1 建表（初版建表与查询已【实测】，加入 <code>shard_no</code> 后的版本未重跑）</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> phone_order_idx (</span><br><span class="line">  shard_no   <span class="type">SMALLINT</span> <span class="keyword">NOT NULL</span>,             <span class="comment">-- = crc32(phone_hash) % 256，由应用层算出，作为分片列</span></span><br><span class="line">  phone_hash <span class="type">BINARY</span>(<span class="number">16</span>) <span class="keyword">NOT NULL</span>,           <span class="comment">-- 手机号的 HMAC-SHA256 取前 16 字节，不存明文</span></span><br><span class="line">  order_id   <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  user_id    <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,               <span class="comment">-- 用来定位原订单表的分片</span></span><br><span class="line">  created_at DATETIME <span class="keyword">NOT NULL</span>,</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (shard_no, phone_hash, order_id),</span><br><span class="line">  KEY idx_user (user_id)</span><br><span class="line">);</span><br></pre></td></tr></table></figure>
+
+<p>查询必须带分片列，否则会广播到全部 256 张表：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> order_id, user_id</span><br><span class="line"><span class="keyword">FROM</span> phone_order_idx</span><br><span class="line"><span class="keyword">WHERE</span> shard_no <span class="operator">=</span> ? <span class="keyword">AND</span> phone_hash <span class="operator">=</span> ?</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> order_id <span class="keyword">DESC</span> LIMIT <span class="number">20</span>;</span><br><span class="line"><span class="comment">-- 必须带 shard_no，否则会广播到全部 256 张表</span></span><br><span class="line"><span class="comment">-- 【实测·素材】写入同一手机号的 2 笔订单，按哈希查询返回 1002, 1001（倒序）</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="4-2-哈希为什么用-HMAC，而不是直接-SHA256"><a href="#4-2-哈希为什么用-HMAC，而不是直接-SHA256" class="headerlink" title="4.2 哈希为什么用 HMAC，而不是直接 SHA256"></a>4.2 哈希为什么用 HMAC，而不是直接 SHA256</h3><p>手机号空间只有几十亿，是<strong>可穷举的</strong>。直接 <code>SHA256(手机号)</code> 可以被彩虹表反向枚举；所以用 HMAC，密钥放密钥管理系统：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">Mac</span> <span class="variable">mac</span> <span class="operator">=</span> Mac.getInstance(<span class="string">&quot;HmacSHA256&quot;</span>);</span><br><span class="line">mac.init(<span class="keyword">new</span> <span class="title class_">SecretKeySpec</span>(hmacKey, <span class="string">&quot;HmacSHA256&quot;</span>));</span><br><span class="line"><span class="comment">// 先规范化手机号（去掉 +86、空格、连字符）</span></span><br><span class="line"><span class="comment">// Mac 实例不是线程安全的：放 ThreadLocal 或每次新建</span></span><br><span class="line"><span class="type">byte</span>[] <span class="variable">phoneHash</span> <span class="operator">=</span> Arrays.copyOf(mac.doFinal(normalize(phone).getBytes(UTF_8)), <span class="number">16</span>);</span><br><span class="line"><span class="type">CRC32</span> <span class="variable">crc</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">CRC32</span>();                       <span class="comment">// java.util.zip.CRC32</span></span><br><span class="line">crc.update(phoneHash);</span><br><span class="line"><span class="type">int</span> <span class="variable">shardNo</span> <span class="operator">=</span> (<span class="type">int</span>) (crc.getValue() % <span class="number">256</span>);    <span class="comment">// getValue() 返回 long</span></span><br></pre></td></tr></table></figure>
+
+<p>（以上为正文中可编译写法的关键片段；<code>mac</code>、<code>normalize()</code>、<code>hmacKey</code> 等为示意变量，需按工程补齐。）</p>
+<h3 id="4-3-分片配置：库号与表号不能都用同一个取模"><a href="#4-3-分片配置：库号与表号不能都用同一个取模" class="headerlink" title="4.3 分片配置：库号与表号不能都用同一个取模"></a>4.3 分片配置：库号与表号不能都用同一个取模</h3><p>本文选用 MOD 取模算法，它要求分片键为整数，因此额外存一列 <code>shard_no = crc32(phone_hash) % 256</code>；若改用 HASH_MOD &#x2F; INLINE，字符串列也可直接作分片键【配置示意，未实跑】：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">rules:</span></span><br><span class="line">  <span class="bullet">-</span> <span class="type">!SHARDING</span></span><br><span class="line">    <span class="attr">tables:</span></span><br><span class="line">      <span class="attr">phone_order_idx:</span></span><br><span class="line">        <span class="attr">actualDataNodes:</span> <span class="string">ds_$&#123;0..15&#125;.phone_order_idx_$&#123;0..15&#125;</span></span><br><span class="line">        <span class="attr">databaseStrategy:</span> &#123; <span class="attr">standard:</span> &#123; <span class="attr">shardingColumn:</span> <span class="string">shard_no</span>, <span class="attr">shardingAlgorithmName:</span> <span class="string">db_mod</span> &#125; &#125;</span><br><span class="line">        <span class="attr">tableStrategy:</span>    &#123; <span class="attr">standard:</span> &#123; <span class="attr">shardingColumn:</span> <span class="string">shard_no</span>, <span class="attr">shardingAlgorithmName:</span> <span class="string">tbl_mod</span> &#125; &#125;</span><br><span class="line">    <span class="attr">shardingAlgorithms:</span></span><br><span class="line">      <span class="attr">db_mod:</span>  &#123; <span class="attr">type:</span> <span class="string">MOD</span>, <span class="attr">props:</span> &#123; <span class="attr">sharding-count:</span> <span class="number">16</span> &#125; &#125;                                       <span class="comment"># 库号 = shard_no % 16</span></span><br><span class="line">      <span class="attr">tbl_mod:</span> &#123; <span class="attr">type:</span> <span class="string">INLINE</span>, <span class="attr">props:</span> &#123; <span class="attr">algorithm-expression:</span> <span class="string">&#x27;phone_order_idx_$&#123;shard_no.intdiv(16) % 16&#125;&#x27;</span> &#125; &#125;     <span class="comment"># 表号 = (shard_no / 16) % 16</span></span><br></pre></td></tr></table></figure>
+
+<p>这个写法有个必须记住的坑：<strong>如果库、表都用 <code>shard_no % 16</code>，库号与表号永远相等，256 个分片里只有 16 张表有数据</strong>。表号用 <code>shard_no.intdiv(16) % 16</code> 才能让 256 个分片都被用到。素材中此配置未实跑，上线前要在目标版本上验证（见第八节）。</p>
+<p>（已联网核查：ShardingSphere 内置算法中，<code>MOD</code> 的属性是 <code>sharding-count</code>，<code>INLINE</code> 的属性是 <code>algorithm-expression</code>，<code>INLINE</code> 基于 Groovy 行表达式、支持单分片键的 <code>=</code> 和 <code>IN</code> 查询。）</p>
+<h2 id="五、写入一致性：订单与索引怎么保证最终一致"><a href="#五、写入一致性：订单与索引怎么保证最终一致" class="headerlink" title="五、写入一致性：订单与索引怎么保证最终一致"></a>五、写入一致性：订单与索引怎么保证最终一致</h2><p>异构索引表最大的风险是”订单写了、索引没写”。素材的写法是 <strong>outbox + MQ + 幂等消费</strong>：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant App as 订单服务
+    participant DB as 订单库(同事务)
+    participant Out as 投递任务
+    participant MQ as 消息队列
+    participant Idx as 索引表消费者
+    App-&gt;&gt;DB: INSERT orders + INSERT outbox(同一事务)
+    Out-&gt;&gt;DB: SELECT ... FOR UPDATE SKIP LOCKED 取批
+    Out-&gt;&gt;MQ: 投递 PHONE_IDX 事件
+    MQ-&gt;&gt;Idx: 消费事件
+    Idx-&gt;&gt;Idx: INSERT ... ON DUPLICATE KEY UPDATE 幂等写入
+    Note over App,Idx: 写索引失败走重试+死信告警,每日对账兜底</code></pre>
+
+<p>关键点：</p>
+<ol>
+<li><strong>outbox 与订单同库同事务</strong>：<code>INSERT INTO orders ...; INSERT INTO outbox(topic, payload) ...;</code>——订单提交成功，事件一定在。</li>
+<li><strong>投递任务取批要防多实例重复</strong>：<code>SELECT id FROM outbox WHERE status=&#39;NEW&#39; ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED;</code>（素材标注此写法已实测过；需 MySQL 8.0+，或已移植该特性的云厂商 5.7 内核）。</li>
+<li><strong>消费端幂等</strong>：用 <code>INSERT ... ON DUPLICATE KEY UPDATE order_id = order_id</code>，主键是 <code>(shard_no, phone_hash, order_id)</code>。**不要用 <code>INSERT IGNORE</code>**——它会把截断等其它错误也吞掉，把真正的问题藏起来。</li>
+<li><strong>写失败怎么办</strong>：outbox 保证最终会重试；超过重试上限进死信并告警；每日对账兜底。</li>
+</ol>
+<h2 id="六、存量回填与对账"><a href="#六、存量回填与对账" class="headerlink" title="六、存量回填与对账"></a>六、存量回填与对账</h2><ul>
+<li><strong>存量回填</strong>：按分片逐个跑游标分批回填脚本；回填期间新订单已通过 outbox + MQ 写入索引表，所以不会漏。</li>
+<li><strong>对账</strong>：每天比对”订单表中有手机号的订单数”与”索引表行数”，按分片分桶对比，用分桶校验和精确定位不一致的桶。</li>
+<li><strong>用户换手机号</strong>：索引表按订单维度记录下单时的手机号，不随用户资料变化；若业务要求按当前手机号查，需另建”用户-手机号”映射。</li>
+<li><strong>明文展示</strong>：不存明文；需要展示时从订单库脱敏展示。</li>
+</ul>
+<h2 id="七、如果选-ES"><a href="#七、如果选-ES" class="headerlink" title="七、如果选 ES"></a>七、如果选 ES</h2><p>链路是 <code>订单库 binlog → Canal Server → Kafka（flat message JSON）→ 消费者按 _id=order_id 批量 upsert 到 ES</code>。同步延迟通常 1 秒级【经验值】，查询后仍应以订单库为准校验状态；ES 与数据库的差异靠每日对账修复。</p>
+<p>ES 多一套集群的运维成本，但换来的是组合筛选、模糊搜索、排序统计的能力。<strong>只有一个新需求时不要上 ES</strong>——这是最常见的过度设计。</p>
+<h2 id="八、没测到的与待核实"><a href="#八、没测到的与待核实" class="headerlink" title="八、没测到的与待核实"></a>八、没测到的与待核实</h2><p>素材明确标注了验证边界，这些不能当成生产结论：</p>
+<table>
+<thead>
+<tr>
+<th>项目</th>
+<th>状态</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>建表与按哈希查询（初版）</td>
+<td>【实测】MySQL 8.0.25，返回倒序 <code>1002, 1001</code></td>
+<td>可作为参考，但要按自己的版本复测</td>
+</tr>
+<tr>
+<td>加入 <code>shard_no</code> 分片列后的版本</td>
+<td><strong>没有重跑</strong></td>
+<td>待核实：在生产版本上重跑建表、查询、分片路由</td>
+</tr>
+<tr>
+<td>ShardingSphere &#x2F; Canal &#x2F; ES 的配置与命令</td>
+<td><strong>未实跑</strong>，凭记忆写</td>
+<td>待核实：以官方文档为准并在测试环境验证</td>
+</tr>
+<tr>
+<td><code>q = 100 QPS</code> 与 <code>256 × q</code></td>
+<td>【推算·素材】</td>
+<td>待核实：用自己的压测数据确认广播查询的实际放大倍数</td>
+</tr>
+<tr>
+<td>ES 同步延迟 1 秒级</td>
+<td>【经验值】</td>
+<td>待核实：以实际链路监控为准</td>
+</tr>
+<tr>
+<td>彩虹表可穷举手机号</td>
+<td>机制结论，已联网核查”手机号空间小、可被枚举”的常识性风险</td>
+<td>密钥管理方案按公司规范落地</td>
+</tr>
+</tbody></table>
+<h2 id="九、常见误区澄清"><a href="#九、常见误区澄清" class="headerlink" title="九、常见误区澄清"></a>九、常见误区澄清</h2><p><strong>误区一：直接在订单表手机号列加索引就行。</strong><br>订单表按 <code>user_id</code> 分片，手机号不是分片键，加索引也避免不了广播到 256 张表。要么换分片路由，要么另建索引表。</p>
+<p><strong>误区二：查询忘了带分片列。</strong><br><code>SELECT ... WHERE phone_hash = ?</code> 不带 <code>shard_no</code>，ShardingSphere 会路由到全部 256 张表——异构索引表的意义就没了。</p>
+<p><strong>误区三：库表都用 <code>shard_no % 16</code>。</strong><br>这样库号恒等于表号，只有 16 张表有数据，另外 240 张空着。表号要用 <code>(shard_no / 16) % 16</code>。</p>
+<p><strong>误区四：<code>INSERT IGNORE</code> 当幂等。</strong><br>它会吞掉截断等其它错误，把数据问题藏起来。用 <code>ON DUPLICATE KEY UPDATE</code> 明确幂等。</p>
+<p><strong>误区五：明文手机号存进索引表。</strong><br>手机号空间可穷举，直接哈希可被彩虹表反推。用 HMAC + 密钥外置，展示时从订单库脱敏。</p>
+<p><strong>误区六：一个需求就上 ES。</strong><br>组合筛选、模糊搜索、统计是多需求场景才需要的。单一”按手机号查”用异构索引表更轻。</p>
+<h2 id="十、小结"><a href="#十、小结" class="headerlink" title="十、小结"></a>十、小结</h2><ol>
+<li><strong>先确认查的是哪种手机号</strong>：账号绑定手机号可直接用 <code>phone → user_id</code> 映射，省掉整张索引表；收货人手机号才需要异构索引。</li>
+<li><strong>广播查询的代价是 256 × q</strong>：<code>q = 100</code> 时约 2.56 万次表查询&#x2F;秒【推算】，P99 被最慢表放大。</li>
+<li><strong>异构索引表要带分片列</strong>：<code>shard_no = crc32(phone_hash) % 256</code>，查询必须带它；库表取模方式不同，避免只用到 16 张表。</li>
+<li><strong>哈希用 HMAC + 密钥外置</strong>，不存明文；写入用 outbox + MQ + <code>ON DUPLICATE KEY UPDATE</code> 保证最终一致与幂等。</li>
+<li><strong>存量回填靠 outbox + MQ 覆盖增量，正确性靠每日分桶对账</strong>；ShardingSphere&#x2F;Canal&#x2F;ES 配置与带分片列版本均未实跑，上线前必须验证。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E5%88%86%E5%BA%93%E5%88%86%E8%A1%A8/" rel="tag"># 分库分表</a>
+              <a href="/tags/ShardingSphere/" rel="tag"># ShardingSphere</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%BC%82%E6%9E%84%E7%B4%A2%E5%BC%95/" rel="tag"># 异构索引</a>
+              <a href="/tags/HMAC/" rel="tag"># HMAC</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%A7%E6%A8%A1%E5%9E%8B%E6%89%B9%E9%87%8F%E6%A0%87%E6%B3%A8%E9%99%90%E6%B5%81/" rel="prev" title="大模型批量标注 200 万条：72% 数据被静默丢弃的限流重试设计">
+                  <i class="fa fa-angle-left"></i> 大模型批量标注 200 万条：72% 数据被静默丢弃的限流重试设计
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%A4%A7%E4%BF%83%E6%B4%AA%E5%B3%B0%E5%85%AD%E5%B1%82%E5%89%8A%E5%B3%B0/" rel="next" title="入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削">
+                  入口 200 万 QPS 到数据库 5000 TPS：大促洪峰的六层漏斗怎么削 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报给短信平台做实时大盘，先算一笔账：一条短信有提交、受理、回执三个事件，峰值 30 万条&#x2F;秒乘以每条 3 个事件，就是每秒约 90 万个事件（【推算】）；假设每个事件 200 字节，峰值约 180 MB&#x2F;秒、日均约 5 TB&#x2F;天（【推算】）。这个量级下，逐条上报再落库聚合既会压垮监控，也会把发送主">
+<meta property="og:type" content="article">
+<meta property="og:title" content="每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%AB%98%E5%90%9E%E5%90%90%E7%9B%91%E6%8E%A7%E8%81%9A%E5%90%88/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报给短信平台做实时大盘，先算一笔账：一条短信有提交、受理、回执三个事件，峰值 30 万条&#x2F;秒乘以每条 3 个事件，就是每秒约 90 万个事件（【推算】）；假设每个事件 200 字节，峰值约 180 MB&#x2F;秒、日均约 5 TB&#x2F;天（【推算】）。这个量级下，逐条上报再落库聚合既会压垮监控，也会把发送主">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="可观测性">
+<meta property="article:tag" content="ClickHouse">
+<meta property="article:tag" content="Prometheus">
+<meta property="article:tag" content="Kafka">
+<meta property="article:tag" content="高并发">
+<meta property="article:tag" content="监控系统">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%AB%98%E5%90%9E%E5%90%90%E7%9B%91%E6%8E%A7%E8%81%9A%E5%90%88/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%AB%98%E5%90%9E%E5%90%90%E7%9B%91%E6%8E%A7%E8%81%9A%E5%90%88/","path":"2026/11/24/系统设计-高吞吐监控聚合/","title":"每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E6%AF%8F%E7%A7%92-90-%E4%B8%87%E4%B8%AA%E4%BA%8B%E4%BB%B6%EF%BC%8C%E5%A4%A7%E7%9B%98%E5%8D%B4%E4%B8%8D%E8%83%BD%E6%8B%96%E6%85%A2%E5%8F%91%E9%80%81%E4%B8%BB%E9%93%BE%E8%B7%AF%EF%BC%9A%E8%BF%9B%E7%A8%8B%E5%86%85%E8%81%9A%E5%90%88-%E5%8F%8C%E9%93%BE%E8%B7%AF%E4%B8%8A%E6%8A%A5"><span class="nav-number">1.</span> <span class="nav-text">每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F"><span class="nav-number">1.1.</span> <span class="nav-text">场景与约束</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E7%A7%8D%E4%B8%8A%E6%8A%A5%E6%96%B9%E5%BC%8F%E5%AF%B9%E6%AF%94"><span class="nav-number">1.2.</span> <span class="nav-text">四种上报方式对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%8A%E6%8A%A5%E9%87%8F%E6%8E%A8%E7%AE%97"><span class="nav-number">1.3.</span> <span class="nav-text">上报量推算</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E5%A4%84%E5%AE%B9%E6%98%93%E5%86%99%E9%94%99%E7%9A%84%E5%AE%9E%E7%8E%B0%E7%BB%86%E8%8A%82"><span class="nav-number">1.4.</span> <span class="nav-text">三处容易写错的实现细节</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%EF%BC%88a%EF%BC%89%E8%BF%9B%E7%A8%8B%E5%86%85%E8%81%9A%E5%90%88%E5%99%A8%EF%BC%9ALongAdder-%E4%B8%8E%E2%80%9D%E9%A2%84%E6%B3%A8%E5%86%8C-0%E2%80%9D"><span class="nav-number">1.4.1.</span> <span class="nav-text">（a）进程内聚合器：LongAdder 与”预注册 0”</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%EF%BC%88b%EF%BC%89%E7%94%A8-PromQL-%E8%AE%A1%E7%AE%97%E6%AF%8F%E7%A7%92%E9%87%8F%E4%B8%8E%E5%88%86%E4%BD%8D%E6%95%B0"><span class="nav-number">1.4.2.</span> <span class="nav-text">（b）用 PromQL 计算每秒量与分位数</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%EF%BC%88c%EF%BC%89%E9%AB%98%E5%9F%BA%E6%95%B0%E9%93%BE%E8%B7%AF%EF%BC%9A%E7%AA%97%E5%8F%A3%E5%A2%9E%E9%87%8F%E5%8C%85-%E2%86%92-Kafka-%E2%86%92-%E6%89%B9%E9%87%8F%E5%86%99-ClickHouse"><span class="nav-number">1.4.3.</span> <span class="nav-text">（c）高基数链路：窗口增量包 → Kafka → 批量写 ClickHouse</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BF%9D%E6%8A%A4%E4%B8%BB%E9%93%BE%E8%B7%AF%E7%9A%84%E4%B8%89%E6%9D%A1%E7%A1%AC%E8%A7%84%E5%88%99"><span class="nav-number">1.5.</span> <span class="nav-text">保护主链路的三条硬规则</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%8C%E4%BB%A5%E5%8F%8A%E4%B8%8D%E8%83%BD%E5%A4%96%E6%8E%A8%E7%9A%84%E9%83%A8%E5%88%86"><span class="nav-number">1.6.</span> <span class="nav-text">没测到的，以及不能外推的部分</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%AB%98%E5%90%9E%E5%90%90%E7%9B%91%E6%8E%A7%E8%81%9A%E5%90%88/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>12 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="每秒-90-万个事件，大盘却不能拖慢发送主链路：进程内聚合-双链路上报"><a href="#每秒-90-万个事件，大盘却不能拖慢发送主链路：进程内聚合-双链路上报" class="headerlink" title="每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报"></a>每秒 90 万个事件，大盘却不能拖慢发送主链路：进程内聚合 + 双链路上报</h1><p>给短信平台做实时大盘，先算一笔账：一条短信有提交、受理、回执三个事件，峰值 30 万条&#x2F;秒乘以每条 3 个事件，就是每秒约 <strong>90 万个事件</strong>（【推算】）；假设每个事件 200 字节，峰值约 180 MB&#x2F;秒、日均约 5 TB&#x2F;天（【推算】）。这个量级下，逐条上报再落库聚合既会压垮监控，也会把发送主链路一起拖下水。做法是把网络 I&#x2F;O 从热路径拿掉，用”两个聚合器、一套埋点”分流：低基数走 Prometheus 拉取累计计数器，高基数走 10 秒窗口增量包进 Kafka；主链路只做一次内存里的 <code>LongAdder.increment()</code>，不做网络调用。全文数字来自场景假设与推算，本篇<strong>没有在本机做实验</strong>，请勿把它们当成”我测过”。</p>
+<span id="more"></span>
+
+<h2 id="场景与约束"><a href="#场景与约束" class="headerlink" title="场景与约束"></a>场景与约束</h2><p>有四个问题会直接改变结论：</p>
+<ul>
+<li><strong>“每秒多少”是哪个事件？</strong> 提交量（我们发出去的）、受理量（网关收下的）、送达量（用户收到的）是三个事件、三个时间点，口径不同。本题先按”提交 &#x2F; 受理两类计数 + 提交耗时分位数”设计，回执类见题 2 的口径链路。</li>
+<li><strong>精度要多少？</strong> 监控大盘（看趋势、触发告警）允许 1～2% 误差、延迟几秒；<strong>计费 &#x2F; 对账必须精确</strong>。两者不是同一条链路，别想用一套数据同时满足。</li>
+<li><strong>维度基数多高？</strong> 监控要的是低基数（通道、阶段、错误码类别，几百个组合）；运营要的是高基数（客户、模板，几十万组合）。<strong>基数不同，存储就不同</strong>。</li>
+<li><strong>量级到底多大？</strong> 这笔账必须自己算一遍，才知道”逐条上报”为什么不成立。</li>
+</ul>
+<p>场景统一假设【假设】如下，后文所有推算都从这里出发：</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>数值</th>
+<th>性质与口径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>峰值提交量</td>
+<td>30 万条 &#x2F; 秒</td>
+<td>【假设】场景给定</td>
+</tr>
+<tr>
+<td>日均提交量</td>
+<td>约 10 万条 &#x2F; 秒（约 86.4 亿条 &#x2F; 天）</td>
+<td>【假设】场景给定</td>
+</tr>
+<tr>
+<td>每条短信事件数</td>
+<td>3（提交 → 受理 → 回执）</td>
+<td>【假设】回执异步，延迟几秒到几十小时</td>
+</tr>
+<tr>
+<td>峰值事件量</td>
+<td>约 90 万个 &#x2F; 秒</td>
+<td>【推算】30 万 × 3</td>
+</tr>
+<tr>
+<td>单事件日志大小</td>
+<td>200 字节</td>
+<td>【假设】用于估算带宽</td>
+</tr>
+<tr>
+<td>峰值日志带宽</td>
+<td>约 180 MB &#x2F; 秒</td>
+<td>【推算】90 万 × 200 字节</td>
+</tr>
+<tr>
+<td>日均日志量</td>
+<td>约 60 MB &#x2F; 秒、约 5 TB &#x2F; 天</td>
+<td>【推算】按日均 10 万条算</td>
+</tr>
+<tr>
+<td>应用实例</td>
+<td>100 个</td>
+<td>【假设】场景给定</td>
+</tr>
+</tbody></table>
+<p><strong>这组数字决定了方案走向</strong>：每条事件都写一行日志再查询聚合，峰值就是 90 万次写入 &#x2F; 秒、180 MB &#x2F; 秒，日均 5 TB &#x2F; 天。这属于把明细存储（那是另一个题）误当成监控。监控要的是<strong>聚合</strong>，不是每条事件的原样留档。</p>
+<h2 id="四种上报方式对比"><a href="#四种上报方式对比" class="headerlink" title="四种上报方式对比"></a>四种上报方式对比</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>能不能扛</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A. 每条事件同步写 Redis <code>INCR</code></td>
+<td>主链路里 <code>INCR sms:&#123;channel&#125;:&#123;second&#125;</code></td>
+<td>90 万次 &#x2F; 秒的命令量远超单实例每秒十万次量级【经验值】，且集中在少数 key 上是热 key；Redis 一抖主链路就抖</td>
+<td><strong>不用</strong>：把监控依赖放进了主链路</td>
+</tr>
+<tr>
+<td>B. 每条事件写 ES &#x2F; 数据库再聚合</td>
+<td>发送后写一条明细</td>
+<td>日均约 5 TB &#x2F; 天、峰值 90 万文档 &#x2F; 秒；ES 每节点每秒数万～十万文档量级【经验值】，峰值要十几个节点以上</td>
+<td><strong>不用</strong>于实时大盘；明细存储另行设计</td>
+</tr>
+<tr>
+<td>C. <strong>进程内聚合 + 周期上报</strong>（推荐）</td>
+<td>每实例用 <code>LongAdder</code> 按维度累加，<strong>低基数交给 Prometheus 拉取累计计数器，高基数每 10 秒发一个窗口增量包进消息队列</strong></td>
+<td>上报量取决于”实例数 × 窗口内活跃维度组合数”，<strong>与流量无关</strong></td>
+<td><strong>采用</strong></td>
+</tr>
+<tr>
+<td>D. 流式计算</td>
+<td>高基数聚合包进 Kafka，消费者批量写 ClickHouse，TopN 等复杂计算用 Flink</td>
+<td>聚合包体积小，下游压力很小</td>
+<td>作为 C 的下游，服务高基数运营指标</td>
+</tr>
+</tbody></table>
+<p><strong>结论一句话：两个聚合器，一套埋点。</strong> 一次事件同时累加两个聚合器——① <strong>低基数聚合器</strong>（通道 × 阶段 × 结果类别，几百个序列 &#x2F; 实例）由 Prometheus 拉取，计数器只增、<code>rate()</code> 自己处理重置，服务大盘与告警；② <strong>高基数聚合器</strong>（客户 × 模板 × 通道 × 阶段 × 结果 + 固定延迟桶）每 10 秒发一个”窗口增量包”进 Kafka，消费者批量写 ClickHouse，服务运营。两者共用同一个埋点入口，主链路只碰内存，不碰网络。</p>
+<p>整体链路如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+  E[&quot;一次事件: 提交 / 受理 / 回执&quot;] --&gt; M[&quot;埋点入口 onEvent&lt;br/&gt;主链路只做 LongAdder.increment()&lt;br/&gt;不抛异常 / 不阻塞 / 不联网&quot;]
+  M --&gt; LOW[&quot;低基数聚合器&lt;br/&gt;通道 × 阶段 × 结果类别&lt;br/&gt;启动时预注册成 0&quot;]
+  M --&gt; HIGH[&quot;高基数聚合器&lt;br/&gt;客户 × 模板 × 通道 × 阶段 × 结果&lt;br/&gt;并发 Map + 12 个固定延迟桶&quot;]
+  LOW --&gt;|&quot;Prometheus 每 15s 拉取累计值&quot;| PROM[&quot;Prometheus&lt;br/&gt;rate() 处理重启重置&quot;]
+  PROM --&gt; DASH[&quot;大盘 + 告警&quot;]
+  HIGH --&gt;|&quot;每 10s 窗口增量包&lt;br/&gt;发完清零&quot;| KAFKA[&quot;Kafka&lt;br/&gt;key = instanceId 保序&quot;]
+  KAFKA --&gt; C[&quot;消费者&lt;br/&gt;seq 去重 / 缺口告警&lt;br/&gt;批量写 ClickHouse&quot;]
+  C --&gt; CH[&quot;ClickHouse 分钟预聚合表&lt;br/&gt;运营 / 对账&quot;]
+  DASH -.-&gt;|&quot;下钻分钟表或明细库&quot;| CH
+  classDef main fill:#e3f2fd,stroke:#1565c0,color:#0d47a1;
+  classDef low fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+  classDef high fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class M main;
+  class LOW,PROM,DASH low;
+  class HIGH,KAFKA,C,CH high;</code></pre>
+
+<h2 id="上报量推算"><a href="#上报量推算" class="headerlink" title="上报量推算"></a>上报量推算</h2><p>方案 C 与 A&#x2F;B 的差别在于上报量不随事件数线性增长，而由”实例数 × 活跃维度组合数”决定【推算】：</p>
+<p><strong>低基数链路</strong>：20 通道 × 3 阶段 × 6 结果类别 &#x3D; 360 个计数序列；每通道一个耗时 Timer（5 个 SLO 桶 + <code>+Inf</code> + <code>_count</code> &#x2F; <code>_sum</code> &#x2F; <code>_max</code> ≈ 9 个序列，共约 180），合计约 540 个序列 &#x2F; 实例；100 个实例约 <strong>5.4 万个序列</strong>，每 15 秒抓取一次约 <strong>3,600 个样本 &#x2F; 秒</strong>。再加一个”回执到达延迟”Timer（按通道，SLO 桶取 5 秒 &#x2F; 30 秒 &#x2F; 2 分钟 &#x2F; 10 分钟 &#x2F; 1 小时，20 × 9 &#x3D; 180 序列 &#x2F; 实例），合计约 720 序列 &#x2F; 实例，100 个实例约 <strong>7.2 万个序列</strong>【推算】。</p>
+<p><strong>高基数链路</strong>：假设每实例每 10 秒窗口内活跃的 (客户 × 模板 × 通道 × 阶段 × 结果) 组合为 5,000 个【假设】，每个组合一行约 100 字节【假设】，则每个包约 500 KB、每实例约 50 KB &#x2F; 秒，100 个实例约 <strong>5 MB &#x2F; 秒</strong>进 Kafka（明细是 60 MB &#x2F; 秒，约 1&#x2F;12）。进程内压缩比并不夸张（每实例每窗口约 3 万个事件压成 5,000 行，约 6 倍），高基数链路的作用是不把明细事件全送进 Kafka。</p>
+<p><strong>放弃的部分</strong>：不再”每条事件都能在大盘上下钻到明细”——下钻去 ClickHouse 的分钟级预聚合表，看单条去明细库；高基数链路也丢掉了自愈能力——丢包就丢，靠序号监控误差，精确数字以明细重算为准。</p>
+<h2 id="三处容易写错的实现细节"><a href="#三处容易写错的实现细节" class="headerlink" title="三处容易写错的实现细节"></a>三处容易写错的实现细节</h2><h3 id="（a）进程内聚合器：LongAdder-与”预注册-0”"><a href="#（a）进程内聚合器：LongAdder-与”预注册-0”" class="headerlink" title="（a）进程内聚合器：LongAdder 与”预注册 0”"></a>（a）进程内聚合器：LongAdder 与”预注册 0”</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.util.concurrent.ConcurrentHashMap;</span><br><span class="line"><span class="keyword">import</span> java.util.concurrent.atomic.LongAdder;</span><br><span class="line"></span><br><span class="line"><span class="comment">/** 思路代码，未在本机运行；record 需 JDK 16+，低版本改成普通类。 */</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">final</span> <span class="keyword">class</span> <span class="title class_">SmsMetrics</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">int</span> <span class="variable">CH</span> <span class="operator">=</span> <span class="number">20</span>, ST = <span class="number">3</span>, RES = <span class="number">6</span>;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">int</span> <span class="variable">MAX_TENANT</span> <span class="operator">=</span> <span class="number">5000</span>, MAX_TPL = <span class="number">20</span>;  <span class="comment">// 白名单上限（同场景假设）</span></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">int</span> <span class="variable">OTHER</span> <span class="operator">=</span> -<span class="number">1</span>;                        <span class="comment">// 白名单外的客户/模板归并到这个桶</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">// 低基数：启动时把全部 (通道 × 阶段 × 结果类别) 组合预注册成 0。</span></span><br><span class="line">    <span class="comment">// 计数器从“不存在”直接变成 1，rate() 会丢掉这第一次增长，所以不能等 computeIfAbsent。</span></span><br><span class="line">    <span class="comment">// 固定三维数组没有 other 桶：越界入参直接丢到 dropped，绝不抛异常。</span></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">LongAdder</span>[][][] <span class="variable">low</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">LongAdder</span>[CH][ST][RES];</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">LongAdder</span> <span class="variable">dropped</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">LongAdder</span>();   <span class="comment">// 指标自身丢了多少（监控监控）</span></span><br><span class="line"></span><br><span class="line">    <span class="comment">// 高基数：并发 Map 里按需创建，key 数量由业务决定（量级见上报量推算）。</span></span><br><span class="line">    <span class="comment">// 白名单外的客户 / 模板合并为 other，防止 key 无限增长。</span></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">ConcurrentHashMap</span>&lt;HighKey, HighAgg&gt; <span class="variable">high</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">ConcurrentHashMap</span>&lt;&gt;();</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">SmsMetrics</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">c</span> <span class="operator">=</span> <span class="number">0</span>; c &lt; CH; c++)</span><br><span class="line">            <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">s</span> <span class="operator">=</span> <span class="number">0</span>; s &lt; ST; s++)</span><br><span class="line">                <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">r</span> <span class="operator">=</span> <span class="number">0</span>; r &lt; RES; r++)</span><br><span class="line">                    low[c][s][r] = <span class="keyword">new</span> <span class="title class_">LongAdder</span>();</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/** 主链路唯一入口：两次内存累加，不抛异常、不阻塞、不做网络调用。 */</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">onEvent</span><span class="params">(<span class="type">int</span> ch, <span class="type">int</span> stage, <span class="type">int</span> res, <span class="type">int</span> tenant, <span class="type">int</span> tpl, <span class="type">long</span> latencyMicros)</span> &#123;</span><br><span class="line">        <span class="keyword">try</span> &#123;</span><br><span class="line">            <span class="comment">// 越界直接丢到 dropped，绝不抛 ArrayIndexOutOfBoundsException。</span></span><br><span class="line">            <span class="keyword">if</span> (ch &lt; <span class="number">0</span> || ch &gt;= CH || stage &lt; <span class="number">0</span> || stage &gt;= ST || res &lt; <span class="number">0</span> || res &gt;= RES) &#123;</span><br><span class="line">                dropped.increment();</span><br><span class="line">                <span class="keyword">return</span>;</span><br><span class="line">            &#125;</span><br><span class="line">            low[ch][stage][res].increment();</span><br><span class="line">            <span class="comment">// 白名单外的客户 / 模板归到 other 桶，而非原样建 key。</span></span><br><span class="line">            <span class="type">int</span> <span class="variable">safeTenant</span> <span class="operator">=</span> (tenant &gt;= <span class="number">0</span> &amp;&amp; tenant &lt; MAX_TENANT) ? tenant : OTHER;</span><br><span class="line">            <span class="type">int</span> <span class="variable">safeTpl</span> <span class="operator">=</span> (tpl &gt;= <span class="number">0</span> &amp;&amp; tpl &lt; MAX_TPL) ? tpl : OTHER;</span><br><span class="line">            high.computeIfAbsent(<span class="keyword">new</span> <span class="title class_">HighKey</span>(safeTenant, safeTpl, ch, stage, res), k -&gt; <span class="keyword">new</span> <span class="title class_">HighAgg</span>())</span><br><span class="line">                .add(latencyMicros);</span><br><span class="line">        &#125; <span class="keyword">catch</span> (Exception e) &#123;</span><br><span class="line">            dropped.increment();   <span class="comment">// 埋点绝不把异常抛回主链路</span></span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">record</span> <span class="title class_">HighKey</span><span class="params">(<span class="type">int</span> tenant, <span class="type">int</span> tpl, <span class="type">int</span> ch, <span class="type">int</span> stage, <span class="type">int</span> res)</span> &#123;&#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/** 1 个计数 + 12 个固定延迟桶（1ms,2,5,10,20,50,100,200,500ms,1s,2s,+Inf）。 */</span></span><br><span class="line">    <span class="keyword">static</span> <span class="keyword">final</span> <span class="keyword">class</span> <span class="title class_">HighAgg</span> &#123;</span><br><span class="line">        <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">long</span>[] <span class="variable">BOUNDS_US</span> <span class="operator">=</span> &#123;</span><br><span class="line">            <span class="number">1_000</span>, <span class="number">2_000</span>, <span class="number">5_000</span>, <span class="number">10_000</span>, <span class="number">20_000</span>, <span class="number">50_000</span>,</span><br><span class="line">            <span class="number">100_000</span>, <span class="number">200_000</span>, <span class="number">500_000</span>, <span class="number">1_000_000</span>, <span class="number">2_000_000</span></span><br><span class="line">        &#125;;</span><br><span class="line">        <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">LongAdder</span> <span class="variable">cnt</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">LongAdder</span>();</span><br><span class="line">        <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">LongAdder</span>[] <span class="variable">buckets</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">LongAdder</span>[<span class="number">12</span>];</span><br><span class="line"></span><br><span class="line">        HighAgg() &#123;</span><br><span class="line">            <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">i</span> <span class="operator">=</span> <span class="number">0</span>; i &lt; buckets.length; i++) buckets[i] = <span class="keyword">new</span> <span class="title class_">LongAdder</span>();</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        <span class="type">void</span> <span class="title function_">add</span><span class="params">(<span class="type">long</span> micros)</span> &#123;</span><br><span class="line">            cnt.increment();</span><br><span class="line">            buckets[bucketOf(micros)].increment();</span><br><span class="line">        &#125;</span><br><span class="line"></span><br><span class="line">        <span class="keyword">private</span> <span class="type">int</span> <span class="title function_">bucketOf</span><span class="params">(<span class="type">long</span> micros)</span> &#123;</span><br><span class="line">            <span class="keyword">for</span> (<span class="type">int</span> <span class="variable">i</span> <span class="operator">=</span> <span class="number">0</span>; i &lt; BOUNDS_US.length; i++)</span><br><span class="line">                <span class="keyword">if</span> (micros &lt;= BOUNDS_US[i]) <span class="keyword">return</span> i;</span><br><span class="line">            <span class="keyword">return</span> BOUNDS_US.length;   <span class="comment">// 第 12 个桶：+Inf</span></span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p><strong>为什么是 <code>LongAdder</code> 而不是 <code>AtomicLong</code><strong>：Oracle 官方 Javadoc 写明，<code>LongAdder</code> 用”一组变量共同维护一个初始为 0 的 sum”，当更新发生线程竞争时这组变量会</strong>动态增长以减少竞争</strong>；在”多线程累加一个用于统计、而非细粒度同步控制的 sum”场景下通常优于 <code>AtomicLong</code>——低竞争时两者相近，<strong>高竞争时 <code>LongAdder</code> 吞吐显著更高，代价是更高的空间消耗</strong>；它还给出了 <code>ConcurrentHashMap.computeIfAbsent(key, k -&gt; new LongAdder()).increment()</code> 作为可扩展频率表的范例，正是上面高基数聚合器的写法【已核查：Oracle JDK 17 <code>LongAdder</code> Javadoc】。</p>
+<p>但 <code>LongAdder</code> 有两个必须知道的代价：① <code>sum()</code> <strong>不是原子快照</strong>，并发更新时可能未把进行中的累加计入——这对监控完全可接受（大盘允许 1～2% 误差），对计费则不可接受；② <code>reset()</code> 是”内在有竞态”的，只应在确认无并发更新时用【已核查：Oracle JDK 17 <code>LongAdder</code> Javadoc】。这也解释了高基数链路为什么用 <code>sumThenReset()</code> 风格的”窗口增量”要放在独立线程的安静点做，而不是业务线程里随时清零。</p>
+<p>**暴露低基数序列时，不要逐条 <code>register()</code>，也不要开 <code>publishPercentileHistogram()</code>**：启动时一次性创建并缓存 Counter &#x2F; Timer，热路径只调用 <code>increment()</code> &#x2F; <code>record()</code>。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// Micrometer, 思路代码, 未运行; 按你使用的版本核对 API。</span></span><br><span class="line"><span class="type">Timer</span> <span class="variable">t</span> <span class="operator">=</span> Timer.builder(<span class="string">&quot;sms_submit_latency&quot;</span>)</span><br><span class="line">    .serviceLevelObjectives(Duration.ofMillis(<span class="number">10</span>), Duration.ofMillis(<span class="number">50</span>),</span><br><span class="line">                            Duration.ofMillis(<span class="number">100</span>), Duration.ofMillis(<span class="number">500</span>),</span><br><span class="line">                            Duration.ofSeconds(<span class="number">1</span>))   <span class="comment">// 只发布围绕 SLO 的 5 个边界</span></span><br><span class="line">    .tag(<span class="string">&quot;channel&quot;</span>, ch).register(registry);          <span class="comment">// 启动时缓存, 热路径只 record()</span></span><br></pre></td></tr></table></figure>
+
+<p><code>publishPercentileHistogram()</code> 会按预期范围（常见为约 1 ms～30 s）发布几十个桶【经验值，按版本核对】，20 通道 × 约 70 桶 × 100 实例约 14 万个序列，加上其余约 18 万，是上面 5.4 万的 3 倍以上。更关键的是：经典直方图里<strong>若分位数落在最高桶，返回的是第二高桶的上界</strong>（本例最高有限桶是 1 秒，就只会读到 1 秒）【已核查：Prometheus <code>histogram_quantile</code> 官方文档】——所以桶边界要围绕你真正关心的 SLO 设，多放几个窄桶，而不是追求”全覆盖”。还可以用 <code>FunctionCounter</code> 把 <code>LongAdder</code> 直接绑定成指标，让两条链路共用同一份计数【待核实：Micrometer 具体 API 名称与版本行为本次未逐项查证，按版本核对】。</p>
+<h3 id="（b）用-PromQL-计算每秒量与分位数"><a href="#（b）用-PromQL-计算每秒量与分位数" class="headerlink" title="（b）用 PromQL 计算每秒量与分位数"></a>（b）用 PromQL 计算每秒量与分位数</h3><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"># 各通道每秒提交量；rate 自动处理实例重启导致的计数器归零</span><br><span class="line">sum by (channel) (rate(sms_events_total&#123;stage=&quot;submit&quot;&#125;[1m]))</span><br><span class="line"></span><br><span class="line"># 提交成功率</span><br><span class="line">sum(rate(sms_events_total&#123;stage=&quot;submit&quot;,result=&quot;ok&quot;&#125;[1m])) / sum(rate(sms_events_total&#123;stage=&quot;submit&quot;&#125;[1m]))</span><br><span class="line"></span><br><span class="line"># 各通道 P99：先按 le 聚合桶计数，再算分位数</span><br><span class="line">histogram_quantile(0.99, sum by (le, channel) (rate(sms_submit_latency_seconds_bucket[5m])))</span><br></pre></td></tr></table></figure>
+
+<p>三条来自官方文档、容易被写错的行为：</p>
+<ol>
+<li><strong>Counter 是累计指标，只增不减，重启时归零</strong>；<code>rate()</code> 计算区间内每秒平均增长率，会<strong>自动调整单调性中断（包括重启导致的计数器重置）</strong>，并向外推到窗口两端以容忍漏抓【已核查：Prometheus Metric types &#x2F; <code>rate()</code> 官方文档】。所以用累计计数器（只增），不要用 gauge 存”每秒量”。</li>
+<li><strong>必须 <code>sum(rate(...))</code>，不能 <code>rate(sum(...))</code><strong>。官方明确警告：与 <code>sum()</code> 等聚合算子组合时，要先 <code>rate()</code> 再聚合，</strong>否则目标重启时 <code>rate()</code> 无法检测计数器重置</strong>【已核查：Prometheus <code>rate()</code> 官方文档】。上面三条 PromQL 都遵循了这个顺序。</li>
+<li><strong>分位数不能”各实例 P99 取平均”<strong>。官方实践文档把 <code>avg(...&#123;quantile=&quot;0.95&quot;&#125;)</code> 直接标为 BAD——summary 的分位数基本不可聚合；正确做法是</strong>聚合桶计数再算分位数</strong>（<code>sum by (le)</code> 后 <code>histogram_quantile</code>），或用可合并草图（HdrHistogram、t-digest）。经典直方图用<strong>桶内均匀分布假设做线性插值</strong>，误差受所在桶宽度限制，所以桶边界要贴近 SLO【已核查：Prometheus Histograms &#x2F; <code>histogram_quantile</code> 官方文档】。</li>
+</ol>
+<p>时序如下，注意”业务线程”这一列全程没有网络调用：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+  autonumber
+  participant B as 业务线程
+  participant L as 低基数聚合器
+  participant H as 高基数聚合器
+  participant Q as 有界发送队列
+  participant P as Prometheus
+  participant K as Kafka
+  participant C as 消费者
+
+  B-&gt;&gt;B: onEvent: 两次 LongAdder.increment()
+  Note over B,H: 主链路全程内存操作, 无网络调用, 不抛异常
+  loop 每 15 秒
+    P-&gt;&gt;L: 抓取累计计数器
+    L--&gt;&gt;P: 序列值 (只增, 重启归零)
+    Note over P: rate() 自动处理重置, 先 rate 后 sum
+  end
+  loop 每 10 秒窗口
+    B-&gt;&gt;H: 窗口结束时取增量包
+    H-&gt;&gt;Q: offer(packet), 满则丢指标
+    Q-&gt;&gt;K: 独立线程发送, key = instanceId
+    Note over Q,K: 业务线程不碰 KafkaProducer
+    K-&gt;&gt;C: 消费, 旧 seq 丢弃, 有缺口记为丢包
+    C-&gt;&gt;C: 批量写 ClickHouse (带去重 token)
+  end</code></pre>
+
+<h3 id="（c）高基数链路：窗口增量包-→-Kafka-→-批量写-ClickHouse"><a href="#（c）高基数链路：窗口增量包-→-Kafka-→-批量写-ClickHouse" class="headerlink" title="（c）高基数链路：窗口增量包 → Kafka → 批量写 ClickHouse"></a>（c）高基数链路：窗口增量包 → Kafka → 批量写 ClickHouse</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 实例端：每 10 秒一个包，内容是这个窗口内的增量（发完清零）。</span></span><br><span class="line"><span class="keyword">record</span> <span class="title class_">AggPacket</span><span class="params">(String instanceId, <span class="type">long</span> bootId, <span class="type">long</span> seq,</span></span><br><span class="line"><span class="params">                 <span class="type">long</span> windowStartMillis, List&lt;HighRow&gt; rows)</span> &#123;&#125;</span><br><span class="line"><span class="comment">// bootId = 启动时间戳；seq 在同一个 bootId 内递增，重启后从 0 重新开始。</span></span><br><span class="line"></span><br><span class="line"><span class="comment">// 发送：独立线程 + 有界队列。业务线程不碰 Kafka：</span></span><br><span class="line"><span class="comment">//   if (!sendQueue.offer(packet)) dropped.increment();   // 队列满了丢指标，不丢业务</span></span><br><span class="line"><span class="comment">// Producer 配置（Kafka 3.0.1+；2.x 需显式设 acks=all + enable.idempotence=true，否则默认仍是 acks=1 且幂等关闭。</span></span><br><span class="line"><span class="comment">//   本篇未测，按所用版本核对）：</span></span><br><span class="line"><span class="comment">//   key = instanceId           同一实例的包进同一分区，保持有序</span></span><br><span class="line"><span class="comment">//   max.block.ms = 50          缓冲区满或元数据取不到时最多阻塞 50ms【文档行为】</span></span><br><span class="line"><span class="comment">//   linger.ms = 20             攒批微批</span></span><br><span class="line"><span class="comment">//   compression.type = lz4</span></span><br><span class="line"><span class="comment">//   acks 用默认 all + 幂等（3.0.1+，KIP-679）；显式设 acks=1 会失去幂等保护，重试可能重复/乱序。</span></span><br><span class="line"><span class="comment">//   配置冲突时：未显式开启幂等会静默关闭幂等；显式设 enable.idempotence=true 又配冲突项则抛 ConfigException。</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>为什么发”窗口增量”而不是”启动以来的累计值”<strong>：累计值要自愈，每个包就得带上所有出现过的 key，而且 key 不能淘汰（淘汰后累计值变小，下游会算出负增量）。100 个实例负载均衡后，每实例运行一天会见到大部分活跃组合（几万到几十万个），包体积和内存都会无界增长。窗口增量包只含”本窗口活跃的 key”，体积只取决于窗口内活跃组合数。</strong>代价是丢一个包就永久丢了那 10 秒的增量</strong>，无法靠后续累计值补回来。能做的只是<strong>发现并量化</strong>：包里带 <code>seq</code>，消费者按 <code>(instanceId, bootId)</code> 分组，<code>seq ≤ last</code> 的一律丢弃（重复 &#x2F; 乱序的旧包），<code>seq</code> 出现缺口说明丢包，记入 <code>pipeline_missing_packets_total</code> 告警。大盘允许 1～2% 误差，精确数字以明细重算为准。重启后 <code>seq</code> 重新从 0 开始，所以 <code>bootId</code> 只用来区分编号空间，<strong>不能把重启后的包当重复丢弃</strong>。</p>
+<p>消费者把包直接转成 ClickHouse 行（窗口起点用 <code>toStartOfMinute(windowStart)</code>），<strong>不需要内存里的差分基线</strong>，所以消费者重启或 rebalance 后不会丢状态、也不会把一段累计值重复计入。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> sms_agg_1m (</span><br><span class="line">  <span class="keyword">minute</span> DateTime, tenant_id UInt32, template_id UInt32,</span><br><span class="line">  channel LowCardinality(String), stage LowCardinality(String), <span class="keyword">result</span> LowCardinality(String),</span><br><span class="line">  cnt SimpleAggregateFunction(sum, UInt64),</span><br><span class="line">  b1 SimpleAggregateFunction(sum, UInt64), b2 SimpleAggregateFunction(sum, UInt64),</span><br><span class="line">  <span class="comment">/* … 共 12 个桶列 b1..b12 … */</span></span><br><span class="line">  b12 SimpleAggregateFunction(sum, UInt64)</span><br><span class="line">) ENGINE <span class="operator">=</span> ReplicatedAggregatingMergeTree(<span class="string">&#x27;/clickhouse/tables/&#123;shard&#125;/sms_agg_1m&#x27;</span>, <span class="string">&#x27;&#123;replica&#125;&#x27;</span>)</span><br><span class="line"><span class="keyword">PARTITION</span> <span class="keyword">BY</span> toYYYYMMDD(<span class="keyword">minute</span>)</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> (tenant_id, template_id, channel, stage, <span class="keyword">result</span>, <span class="keyword">minute</span>)  <span class="comment">-- 运营查询必带客户</span></span><br><span class="line">TTL <span class="keyword">minute</span> <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="number">90</span> <span class="keyword">DAY</span>;</span><br><span class="line"><span class="comment">-- 查询：合并同一键可能存在的多行（后台合并异步），再按桶线性插值估算 P99</span></span><br><span class="line"><span class="keyword">SELECT</span> <span class="keyword">minute</span>, <span class="built_in">sum</span>(cnt) c, <span class="built_in">sum</span>(b1) b1, <span class="built_in">sum</span>(b2) b2 <span class="comment">/* … */</span></span><br><span class="line"><span class="keyword">FROM</span> sms_agg_1m</span><br><span class="line"><span class="keyword">WHERE</span> tenant_id <span class="operator">=</span> <span class="number">1001</span> <span class="keyword">AND</span> <span class="keyword">minute</span> <span class="operator">&gt;=</span> now() <span class="operator">-</span> <span class="type">INTERVAL</span> <span class="number">1</span> <span class="keyword">HOUR</span></span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> <span class="keyword">minute</span> <span class="keyword">ORDER</span> <span class="keyword">BY</span> <span class="keyword">minute</span>;</span><br></pre></td></tr></table></figure>
+
+<p><strong>写入幂等</strong>是这段最容易踩的坑：消费者按 Kafka 分区攒批（一批 &#x3D; 一个分区内连续的 offset 区间），写入时设 <code>insert_deduplication_token = topic-partition-startOffset-endOffset</code>。ClickHouse 官方明确：当 <code>INSERT</code> 里含 <code>now()</code> 这类非幂等表达式、导致每行校验和都不同时，可以用自定义 <code>insert_deduplication_token</code> 保证<strong>同一批数据多次 INSERT 不会重复写入</strong>【已核查：ClickHouse Deduplication strategies 官方文档】。其余配套要求——目标表用复制引擎（非复制表的去重窗口默认为 0）、直接写本地分片表而非按 <code>rand()</code> 分片的 <code>Distributed</code> 表（否则重试时子块哈希不同、去重失效）、源表挂了物化视图时还要设 <code>deduplicate_blocks_in_dependent_materialized_views = 1</code> 且 MV 目标表也用复制引擎——是按 ClickHouse 写入模式推导的做法【待核实：这几个具体配置项名与默认值本次未逐项查证，按你的版本核对】。</p>
+<p><strong>触达用户数（UV）不放这张表</strong>：它需要手机号，而聚合包里没有手机号；UV 由日报从明细离线计算（<code>uniqExact</code> 或近似 <code>uniqCombined64</code>），不做实时。</p>
+<h2 id="保护主链路的三条硬规则"><a href="#保护主链路的三条硬规则" class="headerlink" title="保护主链路的三条硬规则"></a>保护主链路的三条硬规则</h2><ol>
+<li><strong>指标代码不抛异常、不阻塞</strong>：整段埋点用 <code>try/catch</code> 包住，吞掉异常并 <code>dropped.increment()</code>。监控把业务搞挂是本末倒置。</li>
+<li><strong>发包用独立线程 + 有界队列，队列满丢指标不丢业务</strong>：<code>KafkaProducer.send()</code> 在缓冲区满或元数据取不到时会阻塞到 <code>max.block.ms</code>【文档行为】，业务线程绝不能直接调用它。</li>
+<li><strong>暴露 <code>/metrics</code> 的线程池独立</strong>：抓取变慢时不能挤占业务线程。</li>
+</ol>
+<p>再加一条高基数的”护栏”：Prometheus 官方建议把指标基数尽量控制在 10 以下，<strong>基数超过 100 或有增长到那么大的潜力时，就应换方案</strong>（降维，或把分析移到通用处理系统），且每个 labelset 都有 RAM &#x2F; CPU &#x2F; 磁盘 &#x2F; 网络成本【已核查：Prometheus Instrumentation 官方文档】。把客户 ID &#x2F; 模板 ID 塞进 Prometheus 标签，5,000 客户 × 20 模板 × 20 通道 × 6 状态 &#x3D; 1,200 万个序列（这里的”6 状态”是<strong>把阶段折叠进结果后的 6 类</strong>口径；若按前文高基数维度”客户 × 模板 × 通道 × 阶段 × 结果”完整展开，阶段 3 × 结果 6 &#x3D; 18 类，则为 3,600 万个序列——两个口径不要混用，下面统一按 1,200 万的折叠口径估算），<strong>还要乘以实例数</strong>【推算】，足以打爆 Prometheus；这些维度只能进 ClickHouse。官方还建议<strong>预先导出 0</strong>：”不存在才出现”的序列很难处理，所以启动时把已知会出现的序列注册成 0【已核查：Prometheus Instrumentation 官方文档】——这正是（a）里”预注册 0”的依据。</p>
+<h2 id="没测到的，以及不能外推的部分"><a href="#没测到的，以及不能外推的部分" class="headerlink" title="没测到的，以及不能外推的部分"></a>没测到的，以及不能外推的部分</h2><ul>
+<li><strong>本篇不做实验</strong>：Java 代码、PromQL、SQL、Kafka 配置都<strong>没有在本机运行过</strong>，请按自己的版本验证；配置项名是常见写法，版本不同可能有差异。</li>
+<li><strong>30 万条 &#x2F; 秒、200 字节 &#x2F; 事件、100 实例、5,000 组合 &#x2F; 窗口都是假设</strong>；90 万事件 &#x2F; 秒、180 MB &#x2F; 秒、5 TB &#x2F; 天、5.4 万序列、5 MB &#x2F; 秒全部是<strong>按假设推算</strong>，不是压测结果。改一个参数，整条推算链就要重算。</li>
+<li><strong>“每条事件约 3 个”是场景简化</strong>：真实回执异步、长短信按段拆分、重试去重，口径见题 2；计数单位按”条”还是”段”必须写进口径。</li>
+<li><strong>“高基数窗口包丢一个包就丢 10 秒”是设计取舍，不是故障</strong>：它能被序号检测发现并量化，但<strong>不会自愈</strong>；要精确就必须回到明细重算。</li>
+<li><strong>待核实项</strong>：Micrometer <code>publishPercentileHistogram</code> 默认桶范围与 <code>FunctionCounter</code> 绑定 API；ClickHouse <code>deduplicate_blocks_in_dependent_materialized_views</code>、非复制表去重窗口默认值、<code>ReplicatedAggregatingMergeTree</code> 宏路径写法；Kafka Producer 各配置项的当前默认值。均需在目标版本上核对。</li>
+<li>**数据新鲜度告警要能覆盖”监控自己断了”**：<code>absent()</code> 只在整个指标名的所有序列都消失时触发；抓取失败时 Prometheus 写 staleness marker，序列会从瞬时查询里消失，所以 <code>time() - max(timestamp(...))</code> 基本不触发；实例全挂时 <code>count(up == 1) &lt; 常数</code> 也是空。更可靠的是 <code>avg(up&#123;job=&quot;sms&quot;&#125;) &lt; 0.9</code>（实例全挂时 up 为 0，会触发）配一个独立的网关侧信号 <code>sum(rate(sms_events_total[5m])) == 0 and on() sum(rate(gateway_requests_total[5m])) &gt; 0</code>，Kafka 链路则由消费者按 <code>instanceId</code> 暴露最近包时间并用 <code>absent(...)</code> 兜底【待核实：这些 PromQL 写法本次未逐条实跑验证，按目标环境核对】。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”每条事件上报一次就行”**——峰值约 90 万事件 &#x2F; 秒、180 MB &#x2F; 秒（【推算】），同步 <code>INCR</code> 把监控依赖塞进主链路，Redis 一抖业务就抖。</li>
+<li>**”大盘、计费、对账共用一套数据”**——前者允许 1～2% 误差，后两者必须精确；低基数走 Prometheus、精确数字走明细，不要混。</li>
+<li>**”高基数维度也塞进 Prometheus 标签”**——1,200 万序列（6 状态已折叠阶段，完全展开则 3,600 万）还要乘实例数【推算】，官方建议基数超 100 就换方案【已核查】。</li>
+<li><strong>“计数器清零会让 rate 算错，所以存 gauge”<strong>——错。<code>rate()</code> 自动处理重置，正确用法是</strong>累计计数器 + 先 rate 后 sum</strong>；存 gauge 反而没有累计语义【已核查】。</li>
+<li>**”各实例 P99 平均就是全局 P99”**——错。慢请求集中在少数实例时会严重低估，要按 <code>le</code> 聚合桶计数再算分位数【已核查】。</li>
+<li>**”histogram 桶越全越好”**——经典直方图分位数落在最高桶只返回第二高桶上界，桶边界要围绕 SLO 设【已核查】。</li>
+<li><strong>“高基数发累计值更稳，丢包能自愈”<strong>——累计值要求 key 永不淘汰，包体积和内存无界增长；窗口增量包体积可控，但</strong>丢一个包就永久丢那 10 秒</strong>，只能靠 <code>seq</code> 发现并量化，这是诚实取舍。</li>
+<li>**”发包放在业务线程没问题”**——<code>KafkaProducer.send()</code> 可能阻塞到 <code>max.block.ms</code>【文档行为】，必须独立线程 + 有界队列，满则丢指标。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><strong>两个聚合器、一套埋点</strong>是核心：一次事件同时累加低基数与高基数聚合器，低基数由 Prometheus 拉取累计计数器（大盘 &#x2F; 告警），高基数每 10 秒发窗口增量包进 Kafka → ClickHouse（运营 &#x2F; 对账），主链路只做内存 <code>LongAdder.increment()</code>，<strong>绝不做网络调用</strong>。</li>
+<li>量级账要自己算：30 万条 &#x2F; 秒 × 3 事件 ≈ 90 万事件 &#x2F; 秒、180 MB &#x2F; 秒、5 TB &#x2F; 天，全是【推算】或【假设】，不是实测；上报量与流量无关，取决于实例数 × 活跃维度组合数。</li>
+<li><code>LongAdder</code> 适合高竞争统计累加（吞吐显著高于 <code>AtomicLong</code>，代价是更高空间消耗、<code>sum()</code> 非原子快照）；序列要预注册成 0，热路径不要逐条 <code>register()</code>，也不要开全量直方图桶【已核查部分官方行为】。</li>
+<li>计数用累计计数器 + <code>rate()</code>，<strong>先 rate 后 sum</strong>；分位数按 <code>le</code> 聚合桶再算，桶边界围绕 SLO——这三条都有官方文档依据【已核查】。</li>
+<li>高基数窗口增量包的代价是<strong>丢包不可自愈</strong>：用 <code>bootId + seq</code> 去重和缺口检测量化误差，精确数字回明细重算；指标管道自身的断流要靠独立信号做新鲜度告警。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E5%8F%AF%E8%A7%82%E6%B5%8B%E6%80%A7/" rel="tag"># 可观测性</a>
+              <a href="/tags/ClickHouse/" rel="tag"># ClickHouse</a>
+              <a href="/tags/Prometheus/" rel="tag"># Prometheus</a>
+              <a href="/tags/Kafka/" rel="tag"># Kafka</a>
+              <a href="/tags/%E9%AB%98%E5%B9%B6%E5%8F%91/" rel="tag"># 高并发</a>
+              <a href="/tags/%E7%9B%91%E6%8E%A7%E7%B3%BB%E7%BB%9F/" rel="tag"># 监控系统</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%AB%98%E5%9F%BA%E6%95%B0%E7%BB%B4%E5%BA%A6%E6%8B%86%E8%A7%A3/" rel="prev" title="5000 客户 × 20 模板 × 20 通道：1200 万组合（加号段 12 亿）怎么存">
+                  <i class="fa fa-angle-left"></i> 5000 客户 × 20 模板 × 20 通道：1200 万组合（加号段 12 亿）怎么存
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A4%E7%89%8C/" rel="next" title="限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌">
+                  限流阈值定多少？压测拐点的 70% 到 80% 加本地与 Redis 批量领令牌 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

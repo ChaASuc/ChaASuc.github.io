@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传 YApi 是常用的接口管理平台，依赖 MongoDB 存储接口、项目与 token 数据。但很多人按 compose 文件部署后访问 13000 却连不上——问题常出在**端口映射写错、MongoDB 未就绪、或压根没执行 up -d**。本文一次讲清部署、启动初始化、平台使用与 IDEA 上传全链路。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传">
+<meta property="og:url" content="https://chaasuc.github.io/2021/02/28/Yapi%E7%9A%84%E9%83%A8%E7%BD%B2%E5%92%8C%E4%BD%BF%E7%94%A8/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传 YApi 是常用的接口管理平台，依赖 MongoDB 存储接口、项目与 token 数据。但很多人按 compose 文件部署后访问 13000 却连不上——问题常出在**端口映射写错、MongoDB 未就绪、或压根没执行 up -d**。本文一次讲清部署、启动初始化、平台使用与 IDEA 上传全链路。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2021-02-28T02:26:20.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Docker">
+<meta property="article:tag" content="YApi">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2021/02/28/Yapi%E7%9A%84%E9%83%A8%E7%BD%B2%E5%92%8C%E4%BD%BF%E7%94%A8/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2021/02/28/Yapi%E7%9A%84%E9%83%A8%E7%BD%B2%E5%92%8C%E4%BD%BF%E7%94%A8/","path":"2021/02/28/Yapi的部署和使用/","title":"YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#YApi-%E9%83%A8%E7%BD%B2%E4%B8%8E%E4%BD%BF%E7%94%A8%E5%AE%9E%E6%88%98%EF%BC%9Adocker-compose-%E4%B8%80%E9%94%AE%E8%B5%B7%E6%9C%8D%E5%8A%A1-IDEA-%E6%8E%A5%E5%8F%A3%E4%B8%8A%E4%BC%A0"><span class="nav-number">1.</span> <span class="nav-text">YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%89%88%E6%9C%AC%E7%8E%B0%E7%8A%B6%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.1.</span> <span class="nav-text">版本现状（截至 2026-11）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9F%BA%E4%BA%8E-docker-compose-%E9%83%A8%E7%BD%B2-YApi"><span class="nav-number">1.2.</span> <span class="nav-text">一、基于 docker-compose 部署 YApi</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%90%AF%E5%8A%A8%E4%B8%8E%E5%88%9D%E5%A7%8B%E5%8C%96"><span class="nav-number">1.3.</span> <span class="nav-text">二、启动与初始化</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81YApi-%E5%B9%B3%E5%8F%B0%E4%BD%BF%E7%94%A8"><span class="nav-number">1.4.</span> <span class="nav-text">三、YApi 平台使用</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81IDEA-%E9%9B%86%E6%88%90%EF%BC%9A%E4%B8%8A%E4%BC%A0%E6%8E%A5%E5%8F%A3%E5%88%B0-YApi"><span class="nav-number">1.5.</span> <span class="nav-text">四、IDEA 集成：上传接口到 YApi</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2021/02/28/Yapi%E7%9A%84%E9%83%A8%E7%BD%B2%E5%92%8C%E4%BD%BF%E7%94%A8/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2021-02-28 10:26:20" itemprop="dateCreated datePublished" datetime="2021-02-28T10:26:20+08:00">2021-02-28</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E5%B7%A5%E5%85%B7/" itemprop="url" rel="index"><span itemprop="name">工具</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="YApi-部署与使用实战：docker-compose-一键起服务-IDEA-接口上传"><a href="#YApi-部署与使用实战：docker-compose-一键起服务-IDEA-接口上传" class="headerlink" title="YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传"></a>YApi 部署与使用实战：docker-compose 一键起服务 + IDEA 接口上传</h1><blockquote>
+<p>YApi 是常用的接口管理平台，依赖 MongoDB 存储接口、项目与 token 数据。但很多人按 compose 文件部署后访问 13000 却连不上——问题常出在**端口映射写错、MongoDB 未就绪、或压根没执行 <code>up -d</code>**。本文一次讲清部署、启动初始化、平台使用与 IDEA 上传全链路。</p>
+</blockquote>
+<p><strong>三步跑通（结论前置）：</strong></p>
+<ol>
+<li><code>docker-compose up -d</code> 一次起 YApi + MongoDB 两个容器，<code>docker-compose ps</code> 验证；</li>
+<li>浏览器访问 13000 注册管理员、建项目拿到 <code>projectToken</code>；</li>
+<li>IDEA 安装插件、填写 <code>misc.xml</code>、上传接口，回平台验证。</li>
+</ol>
+<span id="more"></span>
+
+<h2 id="版本现状（截至-2026-11）"><a href="#版本现状（截至-2026-11）" class="headerlink" title="版本现状（截至 2026-11）"></a>版本现状（截至 2026-11）</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>状态</th>
+<th>建议</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>YApi（YMFE&#x2F;yapi）主线</td>
+<td>停更于 2022，末版 <strong>1.12.0</strong></td>
+<td>新部署尽量用 1.12.0，避免老版本安全问题</td>
+</tr>
+<tr>
+<td>本文 <code>VERSION=1.5.6</code>（约 2019）</td>
+<td>历史版本，存在已知安全问题（具体 CVE 条目待核实）</td>
+<td>仅作历史记录，生产升级前先备份 MongoDB</td>
+</tr>
+<tr>
+<td>延续版 Yapix</td>
+<td>基于 1.12，支持 Node 24、含安全修复（据 2026-09 社区信息，<strong>维护状态待核实</strong>）</td>
+<td>可作为安全加固的可选方案</td>
+</tr>
+<tr>
+<td>第三方镜像 <code>mrjin/yapi</code></td>
+<td><code>latest</code> 标签不锁定版本，构建不可复现</td>
+<td>生产请锁定具体 tag &#x2F; digest（可用 tag 列表待核实）</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>升级前务必先备份 MongoDB 数据卷（<code>../mongodb/db</code>），避免版本迁移丢数据。</p>
+<p><strong>操作系统注意</strong>：CentOS 7 已于 <strong>2024-06-30 EOL</strong>（官方源归档、无免费安全更新）。新部署建议选 <strong>Rocky Linux &#x2F; AlmaLinux 8&#x2F;9</strong> 或 <strong>CentOS Stream 9</strong>；本文的 docker-compose 方式在这些系统上同样适用，只需按对应系统安装 Docker 与 Compose V2。</p>
+</blockquote>
+<h2 id="一、基于-docker-compose-部署-YApi"><a href="#一、基于-docker-compose-部署-YApi" class="headerlink" title="一、基于 docker-compose 部署 YApi"></a>一、基于 docker-compose 部署 YApi</h2><blockquote>
+<p>如何部署 docker-compose，参见我博客的<a target="_blank" rel="noopener" href="https://deschen.gitee.io/2021/03/23/docker-compose%20+%20jenkins%E6%90%AD%E5%BB%BA%E9%83%A8%E7%BD%B2/">链接</a>。Compose V2 的命令是 <code>docker compose</code>（空格），V1 是 <code>docker-compose</code>（连字符）；V1 已停止维护，下文命令以 V1 写法为主，V2 用户把所有 <code>docker-compose</code> 换成 <code>docker compose</code> 即可。</p>
+</blockquote>
+<p>先看服务拓扑，明确端口映射与网络关系：<code>13000:3000</code> 是宿主机端口到容器端口的映射，YApi 与 MongoDB 在同一 bridge 网络内用服务名 <code>mongo</code> 互访。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    U[&quot;浏览器 / IDEA 插件&quot;] --&gt;|&quot;13000→3000&quot;| Y[&quot;YApi 容器&quot;]
+    Y --&gt;|&quot;mongo:27017&quot;| M[(&quot;MongoDB 容器&quot;)]
+    Y -.-&gt;|&quot;同一 bridge 网络 yapi&quot;| M</code></pre>
+
+<blockquote>
+<p>YApi 为什么依赖 MongoDB？接口、项目、token 等都是 schema 灵活的文档型数据，用 MongoDB 存储可以避免频繁改表结构。</p>
+</blockquote>
+<p>部署 YApi 的 <code>docker-compose.yml</code>（<strong>YApi 与它的数据库 MongoDB 需同时编排</strong>）：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">version:</span> <span class="string">&#x27;2.1&#x27;</span>   <span class="comment"># Compose V2 可删除此字段，保留会触发弃用警告</span></span><br><span class="line"><span class="attr">services:</span></span><br><span class="line">  <span class="attr">yapi:</span></span><br><span class="line">    <span class="attr">image:</span> <span class="string">mrjin/yapi:latest</span>   <span class="comment"># 待核实：生产请锁定具体 tag（如 mrjin/yapi:v1.12.0），以镜像仓库实际 tag 为准</span></span><br><span class="line">    <span class="comment"># build: ./</span></span><br><span class="line">    <span class="attr">container_name:</span> <span class="string">yapi</span></span><br><span class="line">    <span class="attr">environment:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">VERSION=1.12.0</span>            <span class="comment"># 从历史版本 1.5.6 升级到末版 1.12.0</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">LOG_PATH=/tmp/yapi.log</span>    <span class="comment"># 待核实：见下方日志挂载说明</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">HOME=/home</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">PORT=3000</span>                 <span class="comment"># 容器内端口</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">ADMIN_EMAIL=admin@example.com</span>   <span class="comment"># 改为你的管理员邮箱</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">DB_SERVER=mongo</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">DB_NAME=yapi</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">DB_PORT=27017</span></span><br><span class="line">    <span class="comment"># restart: always</span></span><br><span class="line">    <span class="attr">ports:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="number">13000</span><span class="string">:3000</span></span><br><span class="line">      <span class="bullet">-</span> <span class="number">9090</span><span class="string">:9090</span></span><br><span class="line">    <span class="attr">volumes:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">./log/yapi.log:/home/vendors/log</span> <span class="comment"># log dir（与 LOG_PATH 路径关系待核实）</span></span><br><span class="line">    <span class="attr">depends_on:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">mongo</span></span><br><span class="line">    <span class="comment"># 该 entrypoint 为 mrjin/yapi 镜像专有（待核实）；换镜像时改用 healthcheck + depends_on condition</span></span><br><span class="line">    <span class="attr">entrypoint:</span> <span class="string">&quot;bash /wait-for-it.sh mongo:27017 -- entrypoint.sh&quot;</span></span><br><span class="line">    <span class="attr">networks:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">yapi</span></span><br><span class="line">  <span class="attr">mongo:</span></span><br><span class="line">    <span class="attr">image:</span> <span class="string">mongo</span></span><br><span class="line">    <span class="attr">container_name:</span> <span class="string">mongo</span></span><br><span class="line">    <span class="comment"># restart: always</span></span><br><span class="line">    <span class="attr">ports:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="number">27017</span><span class="string">:27017</span>   <span class="comment"># 安全建议见下文：生产环境可去掉此映射</span></span><br><span class="line">    <span class="attr">volumes:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">../mongodb/db:/data/db</span> <span class="comment"># db dir</span></span><br><span class="line">    <span class="attr">networks:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">yapi</span></span><br><span class="line"><span class="attr">networks:</span></span><br><span class="line">  <span class="attr">yapi:</span></span><br><span class="line">    <span class="attr">driver:</span> <span class="string">bridge</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>日志路径说明（待核实）</strong>：<code>LOG_PATH=/tmp/yapi.log</code> 与 volume 目标 <code>/home/vendors/log</code> 不在同一路径，<code>mrjin/yapi</code> 镜像的 entrypoint 如何使用 <code>LOG_PATH</code> 属镜像特定行为。若日志实际写到 <code>/tmp/yapi.log</code>，则挂载 <code>/home/vendors/log</code> 不会落盘到宿主机。核对镜像文档后，建议把两者统一（例如 <code>LOG_PATH=/home/vendors/log/yapi.log</code>，并把 volume 目标改为对应文件）。</p>
+<h2 id="二、启动与初始化"><a href="#二、启动与初始化" class="headerlink" title="二、启动与初始化"></a>二、启动与初始化</h2><p>compose 文件只是声明，不执行 <code>up -d</code> 不会创建和启动容器。在 <strong>yml 所在目录</strong>执行：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;mkdir -p 创建日志与数据目录&quot;] --&gt; B[&quot;docker-compose up -d&quot;]
+    B --&gt; C[&quot;docker-compose ps 验证容器&quot;]
+    C --&gt; D[&quot;访问 13000 注册管理员&quot;]
+    D --&gt; E[&quot;创建项目，取 projectToken&quot;]
+    E --&gt; F[&quot;IDEA 填 misc.xml&quot;]
+    F --&gt; G[&quot;上传接口，平台验证&quot;]</code></pre>
+
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">mkdir -p ./log</span><br><span class="line">mkdir -p ../mongodb/db</span><br><span class="line">docker-compose up -d           # 后台启动两个容器（V2：docker compose up -d）</span><br><span class="line">docker-compose ps              # 验证：yapi 与 mongo 两个容器均为 Up</span><br><span class="line">docker-compose logs -f yapi    # 观察启动日志，确认无报错</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p><strong><code>depends_on</code> 与 <code>wait-for-it.sh</code><strong>：<code>depends_on</code> 只保证</strong>启动顺序</strong>（先 mongo 后 yapi），不保证 MongoDB 已就绪；镜像自带的 <code>wait-for-it.sh</code> 持续探测 <code>mongo:27017</code>，端口通了才执行 <code>entrypoint.sh</code> 初始化，否则 YApi 会因连不上数据库启动失败。</p>
+</blockquote>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant C as docker-compose
+    participant M as mongo
+    participant Y as yapi
+    C-&gt;&gt;M: 启动 mongo
+    C-&gt;&gt;Y: 启动 yapi
+    Y-&gt;&gt;M: wait-for-it mongo:27017 探测就绪
+    Note over Y,M: depends_on 只保证启动顺序&lt;br/&gt;wait-for-it 才保证就绪
+    M--&gt;&gt;Y: 端口就绪
+    Y-&gt;&gt;Y: entrypoint.sh 初始化</code></pre>
+
+<p><strong>初始化步骤：</strong></p>
+<ol>
+<li>浏览器访问 <code>http://&lt;IP&gt;:13000</code>，用 compose 中 <code>ADMIN_EMAIL</code> 配置的邮箱注册首个管理员账号；</li>
+<li>登录后创建项目，在「项目设置 → token 配置」中获取 <code>projectToken</code>；</li>
+<li>记下 <code>projectId</code>（URL 或项目设置中的数字 ID），IDEA 插件配置要用。</li>
+</ol>
+<blockquote>
+<p><strong>端口说明</strong>：compose 中 <code>PORT=3000</code> 是容器内端口，<code>13000:3000</code> 表示宿主机 13000 映射到容器 3000，因此<strong>外部访问一律用 13000</strong>。若误写成 3000，会连接失败。</p>
+</blockquote>
+<h2 id="三、YApi-平台使用"><a href="#三、YApi-平台使用" class="headerlink" title="三、YApi 平台使用"></a>三、YApi 平台使用</h2><p>部署完成后，日常使用主要在平台侧完成：</p>
+<ul>
+<li><strong>建项目与成员管理</strong>：「创建项目」后，在「成员管理」中添加开发者并分配角色（管理员 &#x2F; 开发 &#x2F; 访客），便于接口分工维护；</li>
+<li><strong>导入 &#x2F; 录入接口</strong>：支持手动新建分类与接口，也可「项目设置 → 数据导入」导入 Swagger、Postman、Har 等格式的接口定义；</li>
+<li><strong>查看接口文档</strong>：每个接口可填请求参数、响应示例、Mock 数据，前端按文档联调；</li>
+<li><strong>Mock 服务</strong>：开启后按 <code>projectId</code> 与接口路径请求即可返回示例数据，前端可脱离后端先行开发；</li>
+<li><strong>数据导出与备份</strong>：定期从「项目设置 → 数据导出」备份，或备份 MongoDB 数据卷 <code>../mongodb/db</code>。</li>
+</ul>
+<h2 id="四、IDEA-集成：上传接口到-YApi"><a href="#四、IDEA-集成：上传接口到-YApi" class="headerlink" title="四、IDEA 集成：上传接口到 YApi"></a>四、IDEA 集成：上传接口到 YApi</h2><p>主流插件是 <strong>easy-yapi</strong>（tangcent 出品，在 JetBrains 插件市场搜索 <code>easy-yapi</code> 安装）；旧资料常提的「YapiUpload」是否为准确插件名<strong>待核实</strong>。两者配置入口类似，下面以 <code>misc.xml</code> 配置为例。</p>
+<ol>
+<li>在 IDEA 的 Settings → Plugins → Marketplace 搜索 <code>easy-yapi</code>，安装并重启；</li>
+<li>在项目的 <code>.idea/misc.xml</code> 插入 YApi 配置（<strong>不要提交到代码库</strong>）；</li>
+<li>在代码里按插件规范添加接口注解，通过右键菜单 &#x2F; 插件面板执行上传；</li>
+<li>回 YApi 平台的对应项目验证接口是否生成。</li>
+</ol>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">&lt;!-- yapi配置 --&gt;</span></span><br><span class="line"><span class="tag">&lt;<span class="name">component</span> <span class="attr">name</span>=<span class="string">&quot;yapi&quot;</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">option</span> <span class="attr">name</span>=<span class="string">&quot;projectToken&quot;</span>&gt;</span>（在 YApi 项目设置中获取真实 token，请勿提交到代码库）<span class="tag">&lt;/<span class="name">option</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">option</span> <span class="attr">name</span>=<span class="string">&quot;projectId&quot;</span>&gt;</span>11<span class="tag">&lt;/<span class="name">option</span>&gt;</span>  <span class="comment">&lt;!-- 按你的项目实际 ID 填写 --&gt;</span></span><br><span class="line">  <span class="comment">&lt;!-- compose 把容器 3000 映射到宿主机 13000，这里要写宿主机端口 --&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">option</span> <span class="attr">name</span>=<span class="string">&quot;yapiUrl&quot;</span>&gt;</span>http://192.168.163.138:13000<span class="tag">&lt;/<span class="name">option</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">option</span> <span class="attr">name</span>=<span class="string">&quot;projectType&quot;</span>&gt;</span>api<span class="tag">&lt;/<span class="name">option</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">component</span>&gt;</span></span><br></pre></td></tr></table></figure>
+
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「写好 compose 文件就等于部署完成」</strong>：错。必须执行 <code>docker-compose up -d</code> 创建并启动容器，再用 <code>docker-compose ps</code> 验证。</li>
+<li><strong>「外部访问用 3000 端口」</strong>：错。<code>3000</code> 是容器内端口，宿主机映射为 <code>13000</code>，外部访问和 IDEA 配置都要用 13000。</li>
+<li><strong>「<code>depends_on</code> 能等 MongoDB 就绪」</strong>：错。它只保证启动顺序，真正等待就绪靠镜像里的 <code>wait-for-it.sh</code>（或 healthcheck）。</li>
+<li><strong>「MongoDB 端口映射到宿主机无所谓」</strong>：不建议。未授权 MongoDB 是数据泄露高发面；生产环境可去掉 <code>27017:27017</code> 映射——同一 bridge 网络内 YApi 用 <code>mongo:27017</code> 即可互访——或开启认证（<code>MONGO_INITDB_ROOT_USERNAME</code> &#x2F; <code>MONGO_INITDB_ROOT_PASSWORD</code>）并限制来源 IP。</li>
+<li><strong>「<code>latest</code> 镜像方便又省心」</strong>：错。<code>latest</code> 不锁定版本，构建不可复现；应固定具体 tag 或 digest，并在升级前备份数据。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>YApi 依赖 MongoDB，用 docker-compose 可一次启动两个服务；容器内 3000 映射到宿主机 13000，外部访问与 IDEA 插件都要用 13000。</li>
+<li>**在 yml 所在目录执行 <code>mkdir -p ./log ../mongodb/db</code> 与 <code>docker-compose up -d</code>**，再用 <code>ps</code> &#x2F; <code>logs</code> 验证；<code>depends_on</code> 只管顺序，<code>wait-for-it.sh</code> 才保证数据库就绪。</li>
+<li>部署后先用配置的 <code>ADMIN_EMAIL</code> 注册管理员，再创建项目获取 <code>projectToken</code> 与 <code>projectId</code>。</li>
+<li>IDEA 端安装插件（如 easy-yapi）、填写 <code>misc.xml</code> 后上传接口，回平台验证；<code>projectToken</code> 属于敏感信息，勿提交到代码库。</li>
+<li>YApi 主线已停更（末版 1.12.0），本文的 1.5.6 仅作历史记录；生产建议升级并关注延续版 Yapix（待核实），同时加固 MongoDB 认证与端口暴露，CentOS 7 已于 2024-06-30 EOL，请迁到 Rocky&#x2F;AlmaLinux 8&#x2F;9。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Docker/" rel="tag"># Docker</a>
+              <a href="/tags/YApi/" rel="tag"># YApi</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2021/02/03/ELK%E9%83%A8%E7%BD%B2%E2%80%94%E2%80%94CentOS7.X/" rel="prev" title="从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录">
+                  <i class="fa fa-angle-left"></i> 从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2021/03/05/Freemarker%E5%AD%A6%E4%B9%A0/" rel="next" title="FreeMarker 语法速查 + 8 个高频坑：从插值到 macro 复用">
+                  FreeMarker 语法速查 + 8 个高频坑：从插值到 macro 复用 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

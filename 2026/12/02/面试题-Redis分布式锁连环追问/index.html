@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效面试官问”Redis 分布式锁怎么实现”，多数人能答到 SET NX PX 就停了，而追问还有五层：锁怎么释放才不误删、业务没跑完锁过期怎么办、过期持有者还在写怎么办、令牌从哪来、主从切换锁丢了怎么办。每一层我都搭过一主一从的环境实测过：Lua 校验令牌能让误删的返回值从 1 变成 0，看门狗续期 4 秒内让另一个客户">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/02/%E9%9D%A2%E8%AF%95%E9%A2%98-Redis%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E8%BF%9E%E7%8E%AF%E8%BF%BD%E9%97%AE/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效面试官问”Redis 分布式锁怎么实现”，多数人能答到 SET NX PX 就停了，而追问还有五层：锁怎么释放才不误删、业务没跑完锁过期怎么办、过期持有者还在写怎么办、令牌从哪来、主从切换锁丢了怎么办。每一层我都搭过一主一从的环境实测过：Lua 校验令牌能让误删的返回值从 1 变成 0，看门狗续期 4 秒内让另一个客户">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-01T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-01T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Redis">
+<meta property="article:tag" content="主从复制">
+<meta property="article:tag" content="面试">
+<meta property="article:tag" content="分布式锁">
+<meta property="article:tag" content="fencing token">
+<meta property="article:tag" content="Redlock">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/02/%E9%9D%A2%E8%AF%95%E9%A2%98-Redis%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E8%BF%9E%E7%8E%AF%E8%BF%BD%E9%97%AE/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/02/%E9%9D%A2%E8%AF%95%E9%A2%98-Redis%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E8%BF%9E%E7%8E%AF%E8%BF%BD%E9%97%AE/","path":"2026/12/02/面试题-Redis分布式锁连环追问/","title":"Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Redis-%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E8%BF%9E%E7%8E%AF%E8%BF%BD%E9%97%AE%EF%BC%9A%E4%BB%8E%E8%AF%AF%E5%88%A0%E5%88%AB%E4%BA%BA%E7%9A%84%E9%94%81%E5%88%B0-fencing-token-%E5%A4%B1%E6%95%88"><span class="nav-number">1.</span> <span class="nav-text">Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%BF%BD%E9%97%AE%E9%93%BE%E6%80%BB%E8%A7%88"><span class="nav-number">1.1.</span> <span class="nav-text">追问链总览</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%AC%AC%E4%B8%80%E9%97%AE%EF%BC%9A%E6%80%8E%E4%B9%88%E9%87%8A%E6%94%BE%E6%89%8D%E4%B8%8D%E4%BC%9A%E8%AF%AF%E5%88%A0%E5%88%AB%E4%BA%BA%E7%9A%84%E9%94%81"><span class="nav-number">1.2.</span> <span class="nav-text">一、第一问：怎么释放才不会误删别人的锁</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E7%AC%AC%E4%BA%8C%E9%97%AE%EF%BC%9A%E4%B8%9A%E5%8A%A1%E6%B2%A1%E8%B7%91%E5%AE%8C%E9%94%81%E8%BF%87%E6%9C%9F%E4%BA%86%E6%80%8E%E4%B9%88%E5%8A%9E"><span class="nav-number">1.3.</span> <span class="nav-text">二、第二问：业务没跑完锁过期了怎么办</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%AC%AC%E4%B8%89%E9%97%AE%EF%BC%9A%E8%BF%87%E6%9C%9F%E6%8C%81%E6%9C%89%E8%80%85%E8%BF%98%E5%9C%A8%E5%86%99%E6%80%8E%E4%B9%88%E5%8A%9E%E2%80%94%E2%80%94fencing-token"><span class="nav-number">1.4.</span> <span class="nav-text">三、第三问：过期持有者还在写怎么办——fencing token</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E7%AC%AC%E5%9B%9B%E9%97%AE%EF%BC%9A%E4%BB%A4%E7%89%8C%E4%BB%8E%E5%93%AA%E6%9D%A5%E2%80%94%E2%80%94%E5%90%8C%E4%B8%80%E5%A5%97-Redis-%E5%8F%91%E4%BB%A4%E7%89%8C%E4%BC%9A%E7%BF%BB%E8%BD%A6"><span class="nav-number">1.5.</span> <span class="nav-text">四、第四问：令牌从哪来——同一套 Redis 发令牌会翻车</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E7%AC%AC%E4%BA%94%E9%97%AE%EF%BC%9A%E4%B8%BB%E4%BB%8E%E5%88%87%E6%8D%A2%E6%9C%AC%E8%BA%AB%EF%BC%8C%E9%94%81%E4%BC%9A%E6%80%8E%E4%B9%88%E6%A0%B7"><span class="nav-number">1.6.</span> <span class="nav-text">五、第五问：主从切换本身，锁会怎么样</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#Redlock-%E4%BA%89%E8%AE%AE%EF%BC%9A%E8%BF%99%E5%B1%82%E7%BB%95%E4%B8%8D%E5%BC%80%E7%9A%84%E8%BE%A9%E8%AE%BA"><span class="nav-number">1.6.1.</span> <span class="nav-text">Redlock 争议：这层绕不开的辩论</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E8%90%BD%E5%9C%B0%EF%BC%9A%E6%8C%89%E5%9C%BA%E6%99%AF%E9%80%89%E5%9E%8B%E7%9A%84%E8%A7%A3%E5%86%B3%E6%96%B9%E6%A1%88"><span class="nav-number">1.7.</span> <span class="nav-text">六、落地：按场景选型的解决方案</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E8%BF%BD%E9%97%AE%E5%B1%82-%E2%86%92-%E4%BF%AE%E6%B3%95%E9%80%9F%E6%9F%A5"><span class="nav-number">1.7.1.</span> <span class="nav-text">追问层 → 修法速查</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%B3%E7%AD%96%E4%B8%80%EF%BC%9A%E9%94%81%E6%9C%8D%E5%8A%A1%E6%8C%89%E2%80%9D%E6%AD%A3%E7%A1%AE%E6%80%A7%E8%A6%81%E6%B1%82%E2%80%9D%E9%80%89%EF%BC%8C%E4%B8%8D%E6%98%AF%E6%8C%89%E6%80%A7%E8%83%BD%E9%80%89"><span class="nav-number">1.7.2.</span> <span class="nav-text">决策一：锁服务按”正确性要求”选，不是按性能选</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%B3%E7%AD%96%E4%BA%8C%EF%BC%9ARedisson-%E7%9A%84%E6%AD%A3%E7%A1%AE%E9%85%8D%E7%BD%AE%EF%BC%88%E6%95%88%E7%8E%87%E9%94%81%E5%9C%BA%E6%99%AF%EF%BC%89"><span class="nav-number">1.7.3.</span> <span class="nav-text">决策二：Redisson 的正确配置（效率锁场景）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%B3%E7%AD%96%E4%B8%89%EF%BC%9A%E8%B5%84%E6%BA%90%E7%AB%AF%E5%85%9C%E5%BA%95%E2%80%94%E2%80%94%E9%94%81%E5%A4%B1%E6%95%88%E4%B9%9F%E4%B8%8D%E5%87%BA%E9%94%99%EF%BC%88%E6%AD%A3%E7%A1%AE%E6%80%A7%E5%9C%BA%E6%99%AF%EF%BC%89"><span class="nav-number">1.7.4.</span> <span class="nav-text">决策三：资源端兜底——锁失效也不出错（正确性场景）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%86%B3%E7%AD%96%E5%9B%9B%EF%BC%9A%E9%83%A8%E7%BD%B2%E4%BE%A7%E7%9A%84%E4%B8%89%E4%BB%B6%E9%85%8D%E5%A5%97"><span class="nav-number">1.7.5.</span> <span class="nav-text">决策四：部署侧的三件配套</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/02/%E9%9D%A2%E8%AF%95%E9%A2%98-Redis%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81%E8%BF%9E%E7%8E%AF%E8%BF%BD%E9%97%AE/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-02 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-02T00:00:00+08:00">2026-12-02</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E9%9D%A2%E8%AF%95/" itemprop="url" rel="index"><span itemprop="name">面试</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>8 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="Redis-分布式锁连环追问：从误删别人的锁到-fencing-token-失效"><a href="#Redis-分布式锁连环追问：从误删别人的锁到-fencing-token-失效" class="headerlink" title="Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效"></a>Redis 分布式锁连环追问：从误删别人的锁到 fencing token 失效</h1><p>面试官问”Redis 分布式锁怎么实现”，多数人能答到 <code>SET NX PX</code> 就停了，而追问还有五层：锁怎么释放才不误删、业务没跑完锁过期怎么办、过期持有者还在写怎么办、令牌从哪来、主从切换锁丢了怎么办。每一层我都搭过一主一从的环境实测过：Lua 校验令牌能让误删的返回值从 1 变成 0，看门狗续期 4 秒内让另一个客户端抢到 0 次，但 fencing token 用同一套异步复制的 Redis 发令牌，主从切换后 A、B 会拿到同一个令牌 2——fencing 整个失效。这篇按追问链把五层走一遍，每层给实测数据和这层的边界。</p>
+<span id="more"></span>
+
+<h2 id="追问链总览"><a href="#追问链总览" class="headerlink" title="追问链总览"></a>追问链总览</h2><pre><code class="highlight mermaid">flowchart TD
+    Q0[&quot;Redis 分布式锁怎么实现？&quot;] --&gt; A1[&quot;SET key 令牌 NX PX 毫秒&quot;]
+    A1 --&gt; Q1[&quot;追问①：怎么释放才不会删掉别人的锁？&quot;]
+    Q1 --&gt; A2[&quot;Lua 校验令牌再 DEL&quot;]
+    A2 --&gt; Q2[&quot;追问②：业务没跑完锁过期了？&quot;]
+    Q2 --&gt; A3[&quot;看门狗续期&quot;]
+    A3 --&gt; Q3[&quot;追问③：续期也停了，过期持有者还在写？&quot;]
+    Q3 --&gt; A4[&quot;fencing token：资源端拒绝旧令牌&quot;]
+    A4 --&gt; Q4[&quot;追问④：令牌从哪来？&quot;]
+    Q4 --&gt; A5[&quot;不能用同一套异步复制的 Redis 发令牌&quot;]
+    A5 --&gt; Q5[&quot;追问⑤：主从切换本身锁会丢吗？&quot;]
+    Q5 --&gt; A6[&quot;WAIT 能知道不能保证；强一致用 ZK/etcd&quot;]
+    A6 --&gt; S[&quot;落地：按场景选型 + 资源端兜底&quot;]</code></pre>
+
+<p>每一层解决上一层留下的洞，同时引入新的前提。下面逐层看实测。</p>
+<h2 id="一、第一问：怎么释放才不会误删别人的锁"><a href="#一、第一问：怎么释放才不会误删别人的锁" class="headerlink" title="一、第一问：怎么释放才不会误删别人的锁"></a>一、第一问：怎么释放才不会误删别人的锁</h2><p>加锁用 <code>SET key &lt;唯一令牌&gt; NX PX &lt;毫秒&gt;</code>，令牌每次随机生成。释放的坑在令牌校验：直接 <code>DEL</code> 会把别人的锁删掉。</p>
+<p>【实测】在一主一从的 <code>redis:7.2</code> 上复现（WSL2 + Docker，Python 多线程模拟客户端）：A 业务 2 秒、TTL 1 秒；A 的锁过期后 B 拿到锁（TTL 3 秒、业务 1.5 秒）；C 在 A 释放之后马上来。</p>
+<table>
+<thead>
+<tr>
+<th>释放方式</th>
+<th>A 释放锁的返回</th>
+<th>同时在干活的重叠对</th>
+<th>C 何时拿到锁</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>不校验持有者，直接 <code>DEL</code></td>
+<td>1（<strong>把 B 的锁删了</strong>）</td>
+<td>A 与 B、<strong>B 与 C</strong></td>
+<td>2.05 秒（B 还要干到 2.74 秒）</td>
+</tr>
+<tr>
+<td>Lua 校验持有者再删</td>
+<td>0（不是我的锁，没删）</td>
+<td>A 与 B</td>
+<td>2.72 秒（B 释放之后才拿到）</td>
+</tr>
+</tbody></table>
+<figure class="highlight lua"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 释放：只有锁还是自己持有的才删除</span></span><br><span class="line"><span class="keyword">if</span> redis.call(<span class="string">&#x27;get&#x27;</span>, KEYS[<span class="number">1</span>]) == ARGV[<span class="number">1</span>] <span class="keyword">then</span> <span class="keyword">return</span> redis.call(<span class="string">&#x27;del&#x27;</span>, KEYS[<span class="number">1</span>]) <span class="keyword">else</span> <span class="keyword">return</span> <span class="number">0</span> <span class="keyword">end</span></span><br></pre></td></tr></table></figure>
+
+<p>Lua 校验令牌后，误删这一层堵住了：A 的释放返回 0，B 与 C 的重叠消失。但注意表格第二行——<strong>A 与 B 的重叠还在</strong>。校验持有者解决不了锁过期后两个客户端同时干活的问题，这是第二问。</p>
+<h2 id="二、第二问：业务没跑完锁过期了怎么办"><a href="#二、第二问：业务没跑完锁过期了怎么办" class="headerlink" title="二、第二问：业务没跑完锁过期了怎么办"></a>二、第二问：业务没跑完锁过期了怎么办</h2><p>锁的 TTL 是固定的，业务耗时是不确定的。A 业务 2 秒 &gt; TTL 1 秒，锁过期后 B 拿到锁，A 还在跑——两个客户端同时持锁，且此时谁都不觉得有问题。</p>
+<p>常规答案是看门狗续期。Redisson 的实现：不指定 <code>leaseTime</code> 时启用看门狗，默认 <code>lockWatchdogTimeout</code> 30 秒，续期周期是其 1&#x2F;3（约 10 秒）；显式传了 <code>leaseTime</code>（如 <code>lock.lock(10, TimeUnit.SECONDS)</code> 或 <code>tryLock(waitTime, leaseTime, unit)</code>）则走固定租约、不续期【文档】（Redisson <code>lockWatchdogTimeout</code> 配置，续期逻辑带持有者校验，防止旧持有者给后来者的锁续期）。</p>
+<p>【实测】TTL 1 秒、业务 4 秒，后台线程每 0.3 秒用 Lua 校验持有者并 <code>PEXPIRE</code>：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>续期正常</td>
+<td>另一个客户端 4 秒内<strong>抢到锁 0 次</strong></td>
+</tr>
+<tr>
+<td>模拟整个进程卡住（暂停续期线程与业务线程）</td>
+<td>锁在 TTL 后过期，B 拿到锁并写入；A 恢复后<strong>仍以为自己持有锁，继续写入</strong></td>
+</tr>
+</tbody></table>
+<figure class="highlight lua"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 续期：只有锁还是自己持有的才延长</span></span><br><span class="line"><span class="keyword">if</span> redis.call(<span class="string">&#x27;get&#x27;</span>, KEYS[<span class="number">1</span>]) == ARGV[<span class="number">1</span>] <span class="keyword">then</span> <span class="keyword">return</span> redis.call(<span class="string">&#x27;pexpire&#x27;</span>, KEYS[<span class="number">1</span>], ARGV[<span class="number">2</span>]) <span class="keyword">else</span> <span class="keyword">return</span> <span class="number">0</span> <span class="keyword">end</span></span><br></pre></td></tr></table></figure>
+
+<p>看门狗的边界在这里显形：续期线程和业务跑在<strong>同一个进程</strong>里，进程被 GC 停顿、虚拟机暂停或 <code>docker pause</code> 冻住时，续期和业务一起停。锁会正常过期（这是防死锁的正确兜底），但恢复后的 A 不知道锁已经易主，继续写。Redisson 的看门狗也一样——它是客户端 JVM 里的定时任务（HashedWheelTimer），不是 Redis 服务端的能力，客户端假死时续期停止。</p>
+<p>所以第二层的答案是”看门狗 + 业务本身要能被安全重试”，但”过期持有者还在写”这层洞还在，需要第三问。</p>
+<h2 id="三、第三问：过期持有者还在写怎么办——fencing-token"><a href="#三、第三问：过期持有者还在写怎么办——fencing-token" class="headerlink" title="三、第三问：过期持有者还在写怎么办——fencing token"></a>三、第三问：过期持有者还在写怎么办——fencing token</h2><p>fencing token 的思路：加锁时拿到一个<strong>单调递增</strong>的令牌，被保护的资源只接受令牌不小于历史最大值的写入。旧的持有者哪怕还以为自己持锁，它的旧令牌也会被资源拒绝。</p>
+<p>【实测】加锁时用 Lua 原子地 <code>INCR</code> 一个计数器作为令牌：</p>
+<figure class="highlight lua"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> redis.call(<span class="string">&#x27;set&#x27;</span>, KEYS[<span class="number">1</span>], ARGV[<span class="number">1</span>], <span class="string">&#x27;NX&#x27;</span>, <span class="string">&#x27;PX&#x27;</span>, ARGV[<span class="number">2</span>]) <span class="keyword">then</span> <span class="keyword">return</span> redis.call(<span class="string">&#x27;incr&#x27;</span>, KEYS[<span class="number">2</span>]) <span class="keyword">else</span> <span class="keyword">return</span> <span class="number">0</span> <span class="keyword">end</span></span><br></pre></td></tr></table></figure>
+
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>资源收到的写入</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>没有 fencing 校验</td>
+<td>B(令牌 2) 接受；<strong>A(令牌 1) 也接受</strong>，A 的写入覆盖了 B</td>
+</tr>
+<tr>
+<td>资源校验令牌</td>
+<td>B(令牌 2) 接受；<strong>A(令牌 1) 被拒绝</strong>（旧令牌）</td>
+</tr>
+</tbody></table>
+<p>资源端必须**原子地”校验并记录”**令牌，数据库里是一条条件更新：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">UPDATE</span> t <span class="keyword">SET</span> data <span class="operator">=</span> ?, fence_token <span class="operator">=</span> ?</span><br><span class="line"><span class="keyword">WHERE</span> id <span class="operator">=</span> ? <span class="keyword">AND</span> fence_token <span class="operator">&lt;</span> ?</span><br><span class="line"><span class="comment">-- 看影响行数：0 行 = 自己是过期持有者，放弃写入</span></span><br></pre></td></tr></table></figure>
+
+<p>只加 <code>WHERE</code> 条件而不把令牌写回也没用——历史最大值没有被记录，下一个持有者无从比较。</p>
+<p>到这里机制是通的。但第四问会问到一个更根本的问题：这个递增的令牌，是从哪来的？</p>
+<h2 id="四、第四问：令牌从哪来——同一套-Redis-发令牌会翻车"><a href="#四、第四问：令牌从哪来——同一套-Redis-发令牌会翻车" class="headerlink" title="四、第四问：令牌从哪来——同一套 Redis 发令牌会翻车"></a>四、第四问：令牌从哪来——同一套 Redis 发令牌会翻车</h2><p>上面的实验里，令牌计数器和锁在同一个 Redis 里。看起来顺理成章，实测证明这是第四层的坑：<strong>用同一套异步复制的 Redis <code>INCR</code> 发令牌，主从切换后计数器会回退</strong>。</p>
+<p>【实测】一主一从，复现时序：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>复制健康时 A 加锁，拿令牌</td>
+<td>令牌 1（<code>WAIT 1 200</code> 返回 1，副本已确认）</td>
+</tr>
+<tr>
+<td>切断副本与主库的复制网络，A 再加锁</td>
+<td>令牌 2（<code>WAIT 1 200</code> 返回 <strong>0</strong>，副本未确认）</td>
+</tr>
+<tr>
+<td>杀主库，副本 <code>REPLICAOF NO ONE</code> 提升为新主</td>
+<td>新主库上计数器<strong>还是 1</strong>（令牌 2 的 INCR 没同步过来）</td>
+</tr>
+<tr>
+<td>B 在新主库加锁</td>
+<td>拿到令牌 <strong>2</strong>——与 A 相同</td>
+</tr>
+</tbody></table>
+<p>按”不小于历史最大值就接受”的规则，A(2) 和 B(2) 都会被资源接受，fencing 失效。令牌的递增性被主从切换打断了。</p>
+<p>正确的令牌来源要满足”故障切换后仍然单调递增”：</p>
+<ol>
+<li><strong>有共识、持久化的存储</strong>：etcd 的 revision、ZooKeeper 的 zxid、数据库自增序列（<code>AUTO_INCREMENT</code> 在 binlog 里是有序持久化的）。</li>
+<li><strong>退一步</strong>：至少放在开启 AOF、并用 <code>WAITAOF</code> 确认刷盘之后的存储上——<code>WAITAOF</code> 是 Redis 7.2.0 起提供的命令（<code>WAITAOF numlocal numreplicas timeout</code>），等待当前连接此前的写入被 fsync 到本地和&#x2F;或副本的 AOF。但官方文档同时说明：与 <code>WAIT</code> 一样，它<strong>不把 Redis 变成强一致存储</strong>，只是缩小丢失窗口【文档】（redis.io WAITAOF，Available since 7.2.0）。</li>
+</ol>
+<p>面试里能答出”令牌要来自有共识的来源，不能用同一套异步复制的 Redis 发”这一句，第四问就过了——大多数候选人在这层之前就停了。</p>
+<h2 id="五、第五问：主从切换本身，锁会怎么样"><a href="#五、第五问：主从切换本身，锁会怎么样" class="headerlink" title="五、第五问：主从切换本身，锁会怎么样"></a>五、第五问：主从切换本身，锁会怎么样</h2><p>把第四问的实验拆开看，就是第五问的答案。完整时序【实测】：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>复制健康，主库 <code>SET lock NX PX</code>，然后 <code>WAIT 1 200</code></td>
+<td>返回 <strong>1</strong>（1 个副本确认），副本上能读到锁</td>
+</tr>
+<tr>
+<td>切断复制网络，主库再 <code>SET lock:pay2 NX PX</code></td>
+<td>返回 <strong>OK</strong></td>
+</tr>
+<tr>
+<td>随后 <code>WAIT 1 200</code></td>
+<td>返回 <strong>0</strong>（没有副本确认）</td>
+</tr>
+<tr>
+<td>杀主库，副本提升为新主库</td>
+<td><code>lock:pay</code>（断网前写入）存在；**<code>lock:pay2</code>（断网后写入）不存在**</td>
+</tr>
+<tr>
+<td>另一个客户端在新主库上抢 <code>lock:pay2</code></td>
+<td>返回 <strong>OK</strong>——两个客户端同时持有同一把锁</td>
+</tr>
+</tbody></table>
+<p>三个要点：</p>
+<ol>
+<li><strong>主库 <code>SET</code> 返回 <code>OK</code> 不代表副本已收到</strong>。异步复制下，断网后写入的锁只存在于即将死掉的主库上。</li>
+<li>**<code>WAIT n 毫秒</code> 能”知道”有没有副本确认，但不能”保证”**：它不回滚已经执行的写入，返回 0 时要由调用方自己决定重试或放弃这把锁。<code>WAIT</code> 保证的语义是”等待时阻塞到指定数量的副本确认复制流”，不是”确认后永不丢”。</li>
+<li><strong>时钟是隐藏前提</strong>【实测踩坑】：Redis 用墙钟判断过期。这批实验里 WSL 的墙钟被 Hyper-V 时间同步回拨过 2.5 秒，TTL 实验结果被污染（锁多活）。被拨回，锁多活；被拨快，锁提前过期而业务还在跑。生产环境用 NTP 平滑校时（slew 模式而非 step），并监控时钟漂移。</li>
+</ol>
+<h3 id="Redlock-争议：这层绕不开的辩论"><a href="#Redlock-争议：这层绕不开的辩论" class="headerlink" title="Redlock 争议：这层绕不开的辩论"></a>Redlock 争议：这层绕不开的辩论</h3><p>单实例和一主一从的锁在故障切换时都可能不安全，Redlock 用 N 个（通常 5 个）独立主节点取多数来降低风险。但 2016 年 Martin Kleppmann 的《How to do distributed locking》提出两点批评：Redlock 依赖时间假设（网络延迟、进程停顿、时钟漂移都要有上限，GC 停顿一样能打穿它），且它不产生 fencing token；antirez 次日发《Is Redlock safe?》回应，认为时间假设在合理运维下成立，并论证可用 Redlock 的随机令牌加资源端 CAS 达到类似 fencing 的效果。这场辩论没有裁判，实践的结论大致是：<strong>效率锁（防止重复计算）用单实例 Redis 足够；正确性敏感的锁（涉及资金、库存扣减）要靠 fencing token 与幂等兜底，或直接用 ZK&#x2F;etcd 这类共识组件</strong>——Redlock 增加了 5 个节点的运维成本，但没有消除对 fencing 的需求。本批实验只有单实例和一主一从，Redlock 多实例未测，上面的转述以双方原文为准【待核实：细节以 Kleppmann 2016-02-08 与 antirez 2016-02-09 原文为准】。</p>
+<h2 id="六、落地：按场景选型的解决方案"><a href="#六、落地：按场景选型的解决方案" class="headerlink" title="六、落地：按场景选型的解决方案"></a>六、落地：按场景选型的解决方案</h2><p>五层追问走完，落到生产就三个决策：锁服务怎么选、客户端怎么配、资源端怎么兜。逐一给可执行方案。</p>
+<h3 id="追问层-→-修法速查"><a href="#追问层-→-修法速查" class="headerlink" title="追问层 → 修法速查"></a>追问层 → 修法速查</h3><table>
+<thead>
+<tr>
+<th>追问层</th>
+<th>实测暴露的问题</th>
+<th>修法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>① 释放</td>
+<td>不校验持有者会误删（C 提前拿到锁）</td>
+<td>Lua 校验令牌再 <code>DEL</code>；客户端侧 <code>unlock</code> 前判持有（Redisson <code>isHeldByCurrentThread()</code>）</td>
+</tr>
+<tr>
+<td>② 业务超 TTL</td>
+<td>A、B 同时持锁干活</td>
+<td>看门狗续期（Redisson 默认 30 秒租约约 10 秒续；显式 leaseTime 则不续）+ 业务可安全重试</td>
+</tr>
+<tr>
+<td>③ 进程卡住续期停</td>
+<td>过期持有者恢复后继续写</td>
+<td>fencing token：资源端原子”校验并记录”，条件更新看影响行数</td>
+</tr>
+<tr>
+<td>④ 令牌来源</td>
+<td>同一套 Redis INCR 发令牌，切换后 A、B 同拿令牌 2</td>
+<td>令牌来自共识来源（etcd revision&#x2F;ZK zxid&#x2F;数据库自增）；退化用开 AOF + <code>WAITAOF</code> 确认</td>
+</tr>
+<tr>
+<td>⑤ 主从切换</td>
+<td>断网后写的锁提升后消失</td>
+<td><code>WAIT</code> 知道不能保证；正确性敏感场景换 ZK&#x2F;etcd，或资源端兜底</td>
+</tr>
+<tr>
+<td>环境</td>
+<td>墙钟回拨 2.5 秒锁多活</td>
+<td>NTP slew 平滑校时 + 时钟漂移监控</td>
+</tr>
+</tbody></table>
+<h3 id="决策一：锁服务按”正确性要求”选，不是按性能选"><a href="#决策一：锁服务按”正确性要求”选，不是按性能选" class="headerlink" title="决策一：锁服务按”正确性要求”选，不是按性能选"></a>决策一：锁服务按”正确性要求”选，不是按性能选</h3><table>
+<thead>
+<tr>
+<th>场景</th>
+<th>方案</th>
+<th>理由</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>防重复计算、任务调度去重（效率锁）</td>
+<td>单实例 &#x2F; 哨兵 Redis + Redisson</td>
+<td>锁偶尔失效的代价只是多算一次，幂等可兜；不值得为它上共识组件</td>
+</tr>
+<tr>
+<td>缓存重建、防击穿</td>
+<td>同上，配 <code>tryLock</code> 快速失败</td>
+<td>拿不到锁就返回旧值或等待，失败无害</td>
+</tr>
+<tr>
+<td>库存扣减、支付回调（正确性锁）</td>
+<td><strong>资源端条件更新为主，锁只是优化</strong></td>
+<td>见决策三——这类场景锁失效就资损，不能赌锁</td>
+</tr>
+<tr>
+<td>跨服务强互斥、选主</td>
+<td>ZooKeeper &#x2F; etcd</td>
+<td>锁与令牌（zxid&#x2F;revision）同源且经共识，切换不回退</td>
+</tr>
+</tbody></table>
+<p>选型判断一句话：<strong>先问”锁失效一次会怎样”。答案是无害或幂等可兜 → Redis；答案是资损 → 资源端兜底或共识组件。</strong> Redlock 处在中间地带：它降低了单点切换丢锁的概率，但不产生 fencing token、依赖时钟假设，5 个节点的运维成本换不来源头安全——要用它，仍然要配决策三。</p>
+<h3 id="决策二：Redisson-的正确配置（效率锁场景）"><a href="#决策二：Redisson-的正确配置（效率锁场景）" class="headerlink" title="决策二：Redisson 的正确配置（效率锁场景）"></a>决策二：Redisson 的正确配置（效率锁场景）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 1. 锁 key 带业务实体，粒度到冲突的最小单元</span></span><br><span class="line"><span class="type">RLock</span> <span class="variable">lock</span> <span class="operator">=</span> redissonClient.getLock(<span class="string">&quot;lock:order:&quot;</span> + orderNo);</span><br><span class="line"></span><br><span class="line"><span class="comment">// 2. 用 tryLock + 等待上限，不用无参 lock()（防止无限阻塞拖垮线程）</span></span><br><span class="line"><span class="comment">//    不传 leaseTime → 走看门狗（默认 30 秒租约、约 10 秒续期）</span></span><br><span class="line"><span class="type">boolean</span> <span class="variable">acquired</span> <span class="operator">=</span> lock.tryLock(<span class="number">3</span>, TimeUnit.SECONDS);</span><br><span class="line"><span class="keyword">if</span> (!acquired) &#123;</span><br><span class="line">    <span class="keyword">throw</span> <span class="keyword">new</span> <span class="title class_">BizException</span>(<span class="string">&quot;操作频繁，请稍后再试&quot;</span>);</span><br><span class="line">&#125;</span><br><span class="line"><span class="keyword">try</span> &#123;</span><br><span class="line">    doBusiness();          <span class="comment">// 业务自身要有超时控制（HTTP/DB 超时）</span></span><br><span class="line">&#125; <span class="keyword">finally</span> &#123;</span><br><span class="line">    <span class="keyword">if</span> (lock.isHeldByCurrentThread()) &#123;   <span class="comment">// 3. 防止锁已易主后误释放</span></span><br><span class="line">        lock.unlock();</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>四条配置纪律：</p>
+<ol>
+<li>**不显式传 <code>leaseTime</code>**（除非业务耗时可精确预估且远小于租约）——显式租约关闭看门狗，业务超时锁先走，两个客户端同时干活。</li>
+<li><strong><code>tryLock</code> 必须带等待上限</strong>：无参 <code>lock()</code> 死等，锁竞争异常时把工作线程全部挂住，比锁失效更早拖垮服务。</li>
+<li>**<code>unlock</code> 前判 <code>isHeldByCurrentThread()</code>**：业务超过锁有效期后锁已易主，无条件 unlock 会删掉别人的锁（第一问的误删，Redisson 侧同理）。</li>
+<li><strong>给业务自身设超时</strong>：锁只管互斥，业务卡死（慢 SQL、下游无超时）看门狗管不了——它会一直续期把锁占住。</li>
+</ol>
+<h3 id="决策三：资源端兜底——锁失效也不出错（正确性场景）"><a href="#决策三：资源端兜底——锁失效也不出错（正确性场景）" class="headerlink" title="决策三：资源端兜底——锁失效也不出错（正确性场景）"></a>决策三：资源端兜底——锁失效也不出错（正确性场景）</h3><p>锁五层都有洞，正确的架构是<strong>资源端自己保证正确，锁只用来减少冲突</strong>：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 资源端原子&quot;校验并记录&quot;fencing 令牌（第四问的条件更新）</span></span><br><span class="line"><span class="keyword">UPDATE</span> account <span class="keyword">SET</span> balance <span class="operator">=</span> balance <span class="operator">-</span> ?, fence_token <span class="operator">=</span> ?</span><br><span class="line"><span class="keyword">WHERE</span> id <span class="operator">=</span> ? <span class="keyword">AND</span> fence_token <span class="operator">&lt;</span> ?</span><br><span class="line"><span class="comment">-- 影响行数 = 0：自己是过期持有者，放弃或重取</span></span><br></pre></td></tr></table></figure>
+
+<p>配合状态机条件更新（与《系统设计-幂等去重表模式》同一套思路）：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 幂等兜底：重复请求/过期持有者在这里被拦</span></span><br><span class="line"><span class="keyword">UPDATE</span> pay_order <span class="keyword">SET</span> status <span class="operator">=</span> <span class="string">&#x27;PAID&#x27;</span></span><br><span class="line"><span class="keyword">WHERE</span> order_no <span class="operator">=</span> ? <span class="keyword">AND</span> status <span class="operator">=</span> <span class="string">&#x27;UNPAID&#x27;</span>;</span><br><span class="line"><span class="comment">-- 影响行数 = 0：已处理过，直接返回成功</span></span><br></pre></td></tr></table></figure>
+
+<p>三层组合起来：<strong>锁挡掉 99% 的并发冲突（效率）→ fencing token 拦住过期持有者（正确性）→ 状态机&#x2F;唯一索引保证重复执行也不产生副作用（兜底）</strong>。令牌来源按第四问的结论：etcd revision &#x2F; ZK zxid &#x2F; 数据库自增列；退化方案才用开 AOF + <code>WAITAOF</code> 确认的 Redis，并接受它不是强一致。</p>
+<h3 id="决策四：部署侧的三件配套"><a href="#决策四：部署侧的三件配套" class="headerlink" title="决策四：部署侧的三件配套"></a>决策四：部署侧的三件配套</h3><ol>
+<li><strong>时钟</strong>：NTP 用 slew 平滑校时（禁 step 跳变），监控 <code>clock skew</code> 告警——实验里 2.5 秒回拨让 TTL 全乱，生产量级同理。</li>
+<li><strong>监控</strong>：锁等待时长、<code>tryLock</code> 失败率、看门狗续期失败数（Redisson 客户端日志）三个指标进监控；续期失败突增通常意味着网络分区，是锁即将失效的先行信号。</li>
+<li><strong>压测</strong>：上线前按真实业务耗时验证 TTL 与看门狗配置（业务 P99 耗时的 3 倍以上起步），并把”锁过期后业务还在跑”的场景注入进去验证幂等兜底真的生效。</li>
+</ol>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li>**”Lua 校验了令牌，锁就安全了”**：校验持有者只堵住”误删”这一层。A 业务超过 TTL 后 B 拿到锁的重叠，两种释放方式下都存在——校验解决不了过期问题。</li>
+<li>**”有看门狗就不会并发”**：看门狗是客户端 JVM 里的定时任务，进程停顿时续期与业务一起停；锁过期是故意的防死锁设计。看门狗要配合 fencing token，业务本身要能被安全重试。</li>
+<li>**”<code>WAIT</code> 返回 1 就不会丢”**：<code>WAIT</code> 只保证”等待期间至少 n 个副本确认了复制流”，不回滚写入，也不覆盖等待之后的窗口。Redis 7.2 的 <code>WAITAOF</code> 把确认推进到 fsync，官方文档仍明确它不是强一致。</li>
+<li>**”fencing token 随便找个 Redis INCR 就行”**：令牌与锁放同一套异步复制的 Redis，主从切换后一起回退（实测 A、B 同拿令牌 2）。令牌要来自有共识、持久化的来源。</li>
+<li>**”锁配好了就万事大吉”**：锁只保证互斥过程。涉及资金、库存的场景，幂等（唯一索引、状态机）是独立于锁的最后一道兜底——锁失效时不丢数据，靠的是幂等而不是锁。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li><strong>加锁与释放</strong>：<code>SET key 随机令牌 NX PX 毫秒</code> + Lua 校验令牌再删；实测不校验会误删（C 在 2.05 秒拿到锁、B 干到 2.74 秒），校验后 A 的释放返回 0、C 到 2.72 秒才拿到。</li>
+<li><strong>业务超 TTL</strong>：看门狗续期（Redisson 默认 30 秒租约、约 10 秒周期，显式 leaseTime 则不续期）；实测续期正常时 4 秒抢到 0 次，但续期随进程一起停，过期持有者恢复后继续写。</li>
+<li><strong>fencing token</strong>：资源端原子”校验并记录”令牌（条件更新看影响行数），实测旧令牌被拒；但令牌不能来自同一套异步复制的 Redis——主从切换后计数回退，A、B 同拿令牌 2，fencing 失效。</li>
+<li><strong>主从切换</strong>：<code>SET OK</code> 不等于副本收到；<code>WAIT</code> 能知道不能保证；<code>WAITAOF</code>（7.2.0+）推进到 fsync 仍非强一致。正确性敏感的锁用 ZK&#x2F;etcd 或带共识来源的 fencing token。</li>
+<li><strong>时钟与兜底</strong>：锁的过期依赖墙钟（实测回拨 2.5 秒锁多活），生产要 NTP slew + 漂移监控；资金、库存场景用幂等兜底，不赌锁不失效。</li>
+<li><strong>落地方案</strong>：锁服务按”失效一次的代价”选型（无害 → Redis，资损 → 资源端兜底或共识组件）；Redisson 用 <code>tryLock</code> 带等待上限 + 不显式 leaseTime + 判持有再 unlock；正确性场景资源端条件更新 + fencing 令牌（共识来源）+ 状态机三层组合。</li>
+</ol>
+<blockquote>
+<p><strong>素材与验证说明</strong>：本文全部实测数据来自本机 WSL2 + Docker（<code>redis:7.2</code>，一主一从）的复现实验，脚本为自写 Lua 续期&#x2F;校验（非 Redisson 客户端），数字为单次实验读数，不可外推生产 SLA。Redisson 看门狗参数（<code>lockWatchdogTimeout</code> 默认 30 秒、续期 1&#x2F;3 周期、显式 leaseTime 不续期）、<code>WAITAOF</code> 语法与 7.2.0 版本门槛，写作当天（2026-12-02）联网核对官方文档与多个一致来源；Redlock 争议转述自 Kleppmann 与 antirez 2016 年原文，多实例 Redlock 未实测。幂等的完整方案（唯一索引&#x2F;状态机&#x2F;去重表）见《系统设计-幂等去重表模式》；主从切换的数据面问题（丢写入）见《Redis稳定性-脑裂与min-replicas》。</p>
+</blockquote>
+<p><strong>相关阅读</strong>：《Redis故障排查-大key与慢命令》《Redis稳定性-脑裂与min-replicas》《系统设计-幂等去重表模式》《系统设计-消费失败三层重试》</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Redis/" rel="tag"># Redis</a>
+              <a href="/tags/%E4%B8%BB%E4%BB%8E%E5%A4%8D%E5%88%B6/" rel="tag"># 主从复制</a>
+              <a href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag"># 面试</a>
+              <a href="/tags/%E5%88%86%E5%B8%83%E5%BC%8F%E9%94%81/" rel="tag"># 分布式锁</a>
+              <a href="/tags/fencing-token/" rel="tag"># fencing token</a>
+              <a href="/tags/Redlock/" rel="tag"># Redlock</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/02/%E9%9D%A2%E8%AF%95%E9%A2%98-%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%98%9F%E5%88%97%E6%BB%A1%E6%89%8D%E6%89%A9%E5%AE%B9/" rel="prev" title="core&#x3D;4、max&#x3D;16，提交 1004 个任务线程还是 4 个：线程池扩容时机实测">
+                  <i class="fa fa-angle-left"></i> core=4、max=16，提交 1004 个任务线程还是 4 个：线程池扩容时机实测
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/02/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%80%89%E9%A2%98%E7%BC%BA%E5%8F%A3%E7%9B%98%E7%82%B9/" rel="next" title="197 条选题写了 82 篇之后：缺口盘点与下一步写什么">
+                  197 条选题写了 82 篇之后：缺口盘点与下一步写什么 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

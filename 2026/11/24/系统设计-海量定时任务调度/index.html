@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ“会员到期前 3 天发提醒、预约开始前 30 分钟发通知”，5,000 万个待触发任务如果一个任务挂一个定时器，内存放不下，进程一重启还会全部丢失；而很多会员的到期时间又都挤在当天 0 点，形成整点洪峰。 可行的路子是分层：数据库当权威存全量，近线加载器只把”未来一小段时间”装进内存&#x2F;Redis，到点投 M">
+<meta property="og:type" content="article">
+<meta property="og:title" content="5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E5%AE%9A%E6%97%B6%E4%BB%BB%E5%8A%A1%E8%B0%83%E5%BA%A6/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ“会员到期前 3 天发提醒、预约开始前 30 分钟发通知”，5,000 万个待触发任务如果一个任务挂一个定时器，内存放不下，进程一重启还会全部丢失；而很多会员的到期时间又都挤在当天 0 点，形成整点洪峰。 可行的路子是分层：数据库当权威存全量，近线加载器只把”未来一小段时间”装进内存&#x2F;Redis，到点投 M">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="RocketMQ">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="SKIP LOCKED">
+<meta property="article:tag" content="定时任务">
+<meta property="article:tag" content="调度">
+<meta property="article:tag" content="Redis ZSET">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E5%AE%9A%E6%97%B6%E4%BB%BB%E5%8A%A1%E8%B0%83%E5%BA%A6/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E5%AE%9A%E6%97%B6%E4%BB%BB%E5%8A%A1%E8%B0%83%E5%BA%A6/","path":"2026/11/24/系统设计-海量定时任务调度/","title":"5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#5000-%E4%B8%87%E4%B8%AA%E5%BE%85%E8%A7%A6%E5%8F%91%E4%BB%BB%E5%8A%A1%E6%80%8E%E4%B9%88%E5%AD%98%E3%80%81%E6%80%8E%E4%B9%88%E6%89%AB%EF%BC%9A%E6%95%B0%E6%8D%AE%E5%BA%93%E6%9D%83%E5%A8%81-%E8%BF%91%E7%BA%BF%E5%8A%A0%E8%BD%BD-%E5%88%B0%E7%82%B9%E6%8A%95-MQ"><span class="nav-number">1.</span> <span class="nav-text">5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A%E5%85%88%E6%8A%8A%E5%9B%9B%E4%B8%AA%E9%97%AE%E9%A2%98%E9%97%AE%E6%B8%85%E6%A5%9A"><span class="nav-number">1.1.</span> <span class="nav-text">一、场景与约束：先把四个问题问清楚</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E9%87%8F%E7%BA%A7%E6%8E%A8%E7%AE%97%EF%BC%9A%E5%90%9E%E5%90%90%E8%A6%81%E7%AE%97%E5%88%B0%E6%AF%8F%E4%B8%80%E5%B1%82"><span class="nav-number">1.2.</span> <span class="nav-text">二、量级推算：吞吐要算到每一层</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%A8%E8%8D%90%E6%9E%B6%E6%9E%84%E4%B8%8E%E5%85%B3%E9%94%AE%E5%AE%9E%E7%8E%B0"><span class="nav-number">1.3.</span> <span class="nav-text">三、推荐架构与关键实现</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E4%BB%BB%E5%8A%A1%E8%A1%A8%EF%BC%88%E6%9D%83%E5%A8%81%E5%B1%82%EF%BC%89"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 任务表（权威层）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E8%BF%91%E7%BA%BF%E5%8A%A0%E8%BD%BD%EF%BC%9A%E9%A2%86%E5%8F%96%E4%BB%BB%E5%8A%A1%EF%BC%88SKIP-LOCKED-%E7%A7%9F%E7%BA%A6%EF%BC%89"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 近线加载：领取任务（SKIP LOCKED + 租约）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E5%88%B0%E7%82%B9%E8%A7%A6%E5%8F%91%EF%BC%9AZREM-%E6%8A%A2%E5%8D%A0-%E4%B8%A4%E6%AE%B5%E7%A7%9F%E7%BA%A6"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 到点触发：ZREM 抢占 + 两段租约</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-4-%E8%A7%A6%E5%8F%91%E6%97%B6%E4%BA%8C%E6%AC%A1%E7%A1%AE%E8%AE%A4%E4%B8%8E%E5%B9%82%E7%AD%89%E6%89%A7%E8%A1%8C"><span class="nav-number">1.3.4.</span> <span class="nav-text">3.4 触发时二次确认与幂等执行</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-5-%E5%8F%96%E6%B6%88-%E4%BF%AE%E6%94%B9%EF%BC%9A%E5%88%AB%E8%AE%A9%E2%80%9D%E6%94%B9%E5%9B%9E%E5%8E%9F%E5%80%BC%E2%80%9D%E5%A4%8D%E6%B4%BB%E5%87%BA%E9%87%8D%E5%A4%8D%E4%BB%BB%E5%8A%A1"><span class="nav-number">1.3.5.</span> <span class="nav-text">3.5 取消 &#x2F; 修改：别让”改回原值”复活出重复任务</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.4.</span> <span class="nav-text">四、没测到的与边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">五、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">六、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E5%AE%9A%E6%97%B6%E4%BB%BB%E5%8A%A1%E8%B0%83%E5%BA%A6/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="5000-万个待触发任务怎么存、怎么扫：数据库权威-近线加载-到点投-MQ"><a href="#5000-万个待触发任务怎么存、怎么扫：数据库权威-近线加载-到点投-MQ" class="headerlink" title="5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ"></a>5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ</h1><p>“会员到期前 3 天发提醒、预约开始前 30 分钟发通知”，5,000 万个待触发任务如果一个任务挂一个定时器，内存放不下，进程一重启还会全部丢失；而很多会员的到期时间又都挤在当天 0 点，形成整点洪峰。</p>
+<p>可行的路子是分层：<strong>数据库当权威存全量，近线加载器只把”未来一小段时间”装进内存&#x2F;Redis，到点投 MQ 由消费者执行</strong>。难的是几个细节：领取任务时租约起点必须是 <code>GREATEST(fire_at, NOW())</code>，到点后靠 <code>ZREM</code> 的返回值抢占，租约还要分两段。下面算清 5,000 万任务的账，再逐一看这几处。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字性质声明</strong>：题设”5,000 万待触发任务、平均 3 天内触发、整点 5 分钟 200 万个”为【假设】；平均约 193 个&#x2F;秒、整点洪峰约 6,700 个&#x2F;秒、任务表约 10 GB、Redis ZSET 约 5 GB、每分片触发线程 300～1,000 条&#x2F;秒、至少 7～22 个分片等均为【推算 &#x2F; 经验值】；每条 MQ 消费 10 ms、租约 120 秒&#x2F;30 分钟为【假设】。MySQL <code>SKIP LOCKED</code> 自 8.0.1 可用、<code>innodb_lock_wait_timeout</code> 默认 50 秒、Redis 6.2 起 <code>ZRANGE ... BYSCORE</code> 可替代已弃用的 <code>ZRANGEBYSCORE</code>、RocketMQ 4.x 的 18 个延迟等级最长 2 小时，均已联网核查官方文档（截至 2026-11）；RocketMQ 5.x 任意时间定时消息的最大可设时长，官方文档表述与素材中的 broker 参数说法不一致，<strong>以你所用版本为准</strong>。</p>
+</blockquote>
+<h2 id="一、场景与约束：先把四个问题问清楚"><a href="#一、场景与约束：先把四个问题问清楚" class="headerlink" title="一、场景与约束：先把四个问题问清楚"></a>一、场景与约束：先把四个问题问清楚</h2><ol>
+<li><strong>精度要到什么程度？</strong> 到点 ±1 分钟就够，还是要秒级？提醒类通常分钟级够用，这决定了可以按分钟批量扫描，不需要每个任务一个定时器。</li>
+<li><strong>触发时间集中吗？</strong> 很多会员到期时间都是当天 0 点，会产生”整点洪峰”；平均速率和峰值速率可能差两个数量级。</li>
+<li><strong>任务会被取消&#x2F;修改吗？</strong> 用户改预约、续费会员。这决定触发时要不要二次确认业务状态。</li>
+<li><strong>量级有多大？</strong> 题设同时待触发 5,000 万个，平均 3 天内触发（会员到期类可能提前几个月创建，量级更大）：平均 <code>5,000万 ÷ 3天 ≈ 193 个/秒</code>；整点洪峰假设 5 分钟内触发 200 万个，即约 <strong>6,700 个&#x2F;秒</strong>【推算】。</li>
+</ol>
+<p>四个方案先摆在一起看：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>5,000 万任务的现实</th>
+<th>缺点</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>A. 数据库扫描</td>
+<td>任务表存 <code>fire_at</code>，定时扫”到期未执行”</td>
+<td>100 字节&#x2F;行，加两个索引后总量约 10 GB【经验值】，一张表放得下</td>
+<td>扫描频率与精度、对库压力、多实例并发领取</td>
+<td><strong>权威存储，采用</strong></td>
+</tr>
+<tr>
+<td>B. Redis ZSET</td>
+<td><code>ZADD tasks fire_at task_id</code>，定时取到期</td>
+<td>每成员约 100 字节【经验值】≈ 5 GB 内存，成本偏高</td>
+<td>丢数据后无法自己恢复，必须能从数据库重建</td>
+<td>只作<strong>近期任务的加速索引</strong></td>
+</tr>
+<tr>
+<td>C. MQ 延迟消息</td>
+<td>RocketMQ 定时消息</td>
+<td>4.x 的 18 个延迟等级最长 2 小时【文档】；5.x 任意时间定时消息有最大延迟限制（broker 配置相关，以版本为准）</td>
+<td>取消&#x2F;修改不方便，消息发出就无法撤回</td>
+<td>只用于<strong>未来几分钟内</strong>的触发缓冲</td>
+</tr>
+<tr>
+<td>D. 内存时间轮</td>
+<td>Netty <code>HashedWheelTimer</code>、Kafka 分层时间轮</td>
+<td>5,000 万个对象的堆内存压力大，进程重启全丢</td>
+<td>单机、不持久</td>
+<td>只放<strong>未来几分钟</strong>的任务</td>
+</tr>
+</tbody></table>
+<p>另外，Redis 键过期事件做触发不可靠（过期通知不保证送达、过期不精确），不适合当触发机制。</p>
+<p><strong>结论：分层。</strong> 数据库适合”存”和”按范围扫”，不适合”每秒精确到点调度几百万个”；内存适合到点触发，但不能当权威。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    BIZ[&quot;业务创建任务&lt;br/&gt;会员到期 / 预约提醒&quot;] --&gt; L0[(&quot;L0 权威层&lt;br/&gt;MySQL 分片 + 按天分区&lt;br/&gt;全部 5000 万任务&quot;)]
+    L0 --&gt;|&quot;每分钟批量读未来 10 分钟&quot;| L1[&quot;L1 近线加载器&lt;br/&gt;领取任务，装进 Redis ZSET&quot;]
+    L1 --&gt;|&quot;到点 ZREM 抢占&quot;| L2[&quot;L2 触发线程：投 MQ&quot;]
+    L2 --&gt; MQ[(&quot;TASK_FIRE 消息&quot;)]
+    MQ --&gt; C[&quot;消费者：二次确认 + 幂等发送&lt;br/&gt;回写 status=2&quot;]
+
+    C -.-&gt;|&quot;业务状态变化 / 取消&quot;| L0
+    REC[&quot;租约回收任务&quot;] -.-&gt;|&quot;status=1 且租约过期 → 0&quot;| L0</code></pre>
+
+<h2 id="二、量级推算：吞吐要算到每一层"><a href="#二、量级推算：吞吐要算到每一层" class="headerlink" title="二、量级推算：吞吐要算到每一层"></a>二、量级推算：吞吐要算到每一层</h2><p>整点洪峰约 6,700 个&#x2F;秒【推算】，每一层都要核算：</p>
+<ul>
+<li><strong>近线加载器</strong>：每分钟只需读 <code>6,700 × 60 = 40 万</code> 行（单批 1,000 行、400 批，每批锁 1,000 行再更新，按几十到上百毫秒算【经验值】，几十秒到一两分钟可读完）；</li>
+<li><strong>MQ</strong>：6,700 条&#x2F;秒；消费者按每条 10 ms【假设】计，需要约 67 个并发，都是轻量级；</li>
+<li><strong>触发线程也要算</strong>：每个分片同一时刻只有一个触发线程，每条任务是”<code>ZREM</code> + 同步 <code>mq.send</code>“，按 1～3 ms 一条【经验值】，每线程只有 300～1,000 条&#x2F;秒。要扛 6,700 条&#x2F;秒至少需要 <strong>7～22 个分片</strong>【推算】；或者改成异步&#x2F;批量发送（<code>sendAsync</code>，<code>ZREM</code> 用 Lua 批量）。</li>
+</ul>
+<p><strong>这一步很多人会漏掉</strong>：只算 MQ 和消费者的并发，忘了触发线程本身也是串行瓶颈，结果上线后洪峰全卡在”到点了但发不出去”。</p>
+<h2 id="三、推荐架构与关键实现"><a href="#三、推荐架构与关键实现" class="headerlink" title="三、推荐架构与关键实现"></a>三、推荐架构与关键实现</h2><h3 id="3-1-任务表（权威层）"><a href="#3-1-任务表（权威层）" class="headerlink" title="3.1 任务表（权威层）"></a>3.1 任务表（权威层）</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> task (</span><br><span class="line">  id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>, shard_id <span class="type">SMALLINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  biz_type TINYINT <span class="keyword">NOT NULL</span>, biz_key <span class="type">VARCHAR</span>(<span class="number">64</span>) <span class="keyword">NOT NULL</span>,   <span class="comment">-- 如 &#x27;member_expire:&#123;userId&#125;&#x27;</span></span><br><span class="line">  fire_at DATETIME <span class="keyword">NOT NULL</span>,</span><br><span class="line">  status TINYINT <span class="keyword">NOT NULL</span> <span class="keyword">DEFAULT</span> <span class="number">0</span>,      <span class="comment">-- 0 待触发 1 已领取（等待触发/执行中）2 已完成 3 已取消</span></span><br><span class="line">  owner <span class="type">VARCHAR</span>(<span class="number">64</span>) <span class="keyword">NULL</span>, lease_until DATETIME <span class="keyword">NULL</span>,</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (id, fire_at),                              <span class="comment">-- 分区键必须在主键里</span></span><br><span class="line">  <span class="keyword">UNIQUE</span> KEY uk_biz (biz_type, biz_key, fire_at),         <span class="comment">-- 同一业务同一时间只有一个任务（创建幂等）</span></span><br><span class="line">  KEY idx_scan (shard_id, status, fire_at),</span><br><span class="line">  KEY idx_lease (shard_id, status, lease_until)</span><br><span class="line">) <span class="keyword">PARTITION</span> <span class="keyword">BY</span> <span class="keyword">RANGE</span> COLUMNS(fire_at) (...);</span><br><span class="line"><span class="comment">-- 按天分区；未来分区要提前建好，或留一个 MAXVALUE 分区，否则 fire_at 超范围的任务插不进去</span></span><br></pre></td></tr></table></figure>
+
+<p>旧分区只在确认里面没有 <code>status IN (0,1)</code> 的任务后才能 <code>DROP</code>（思路见冷热分层那篇）。</p>
+<h3 id="3-2-近线加载：领取任务（SKIP-LOCKED-租约）"><a href="#3-2-近线加载：领取任务（SKIP-LOCKED-租约）" class="headerlink" title="3.2 近线加载：领取任务（SKIP LOCKED + 租约）"></a>3.2 近线加载：领取任务（<code>SKIP LOCKED</code> + 租约）</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">START</span> TRANSACTION;</span><br><span class="line"><span class="keyword">SELECT</span> id, fire_at <span class="keyword">FROM</span> task</span><br><span class="line"><span class="keyword">WHERE</span> shard_id <span class="operator">=</span> ? <span class="keyword">AND</span> status <span class="operator">=</span> <span class="number">0</span></span><br><span class="line">  <span class="keyword">AND</span> fire_at <span class="operator">&gt;=</span> NOW() <span class="operator">-</span> <span class="type">INTERVAL</span> <span class="number">1</span> <span class="keyword">DAY</span></span><br><span class="line">  <span class="keyword">AND</span> fire_at <span class="operator">&lt;=</span> NOW() <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="number">10</span> <span class="keyword">MINUTE</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> fire_at LIMIT <span class="number">1000</span> <span class="keyword">FOR</span> <span class="keyword">UPDATE</span> <span class="keyword">SKIP</span> LOCKED;   <span class="comment">-- 被别的实例锁着的行直接跳过（MySQL 8.0.1+）</span></span><br><span class="line"><span class="keyword">UPDATE</span> task <span class="keyword">SET</span> status <span class="operator">=</span> <span class="number">1</span>, owner <span class="operator">=</span> ?,</span><br><span class="line">       lease_until <span class="operator">=</span> GREATEST(fire_at, NOW()) <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="number">120</span> <span class="keyword">SECOND</span></span><br><span class="line"><span class="keyword">WHERE</span> (id, fire_at) <span class="keyword">IN</span> (...);</span><br><span class="line"><span class="keyword">COMMIT</span>;</span><br></pre></td></tr></table></figure>
+
+<p><strong>租约起点取 <code>GREATEST(fire_at, NOW())</code> 的原因</strong>：</p>
+<ul>
+<li>任务提前 10 分钟被领取，如果租约从”领取时刻”起算 120 秒，任务还没到点租约就过期了，会被回收成待触发、再被别的实例领一次——在洪峰前的大量任务上反复发生，既放大数据库写入，也会重复触发。</li>
+<li>但<strong>只写 <code>fire_at + 120 秒</code> 对已经过期的任务不成立</strong>：加载器停过留下的积压、”已过 5 分钟仍待触发”的任务、<code>ZREM</code> 后崩溃被回收的任务，领取时 <code>fire_at</code> 早于 <code>NOW() - 120 秒</code>，租约一领到就失效，下一轮回收立刻把它改回待触发，再被领取，死循环；消费端最后的 <code>UPDATE ... WHERE status = 1</code> 碰上刚被回收成 0 的时刻影响 0 行，任务被反复触发。</li>
+</ul>
+<p>所以起点必须取 <code>GREATEST(fire_at, NOW())</code>。另外要清楚：<strong>保证互斥的是 <code>FOR UPDATE</code> 加”同一事务里把状态改成 1”，<code>SKIP LOCKED</code> 只是让其他实例不等待</strong>。加 <code>fire_at &gt;= NOW() - 1 DAY</code> 下限是为了只探测最近几个分区，更早的积压由另一个低频任务扫。</p>
+<p>领到的任务进 Redis ZSET：<code>ZADD due:&#123;shard&#125; &lt;fire_at毫秒&gt; &lt;id&gt;:&lt;fire_at毫秒&gt;</code>，成员里带 <code>fire_at</code>，后面的 SQL 要靠它裁剪分区。</p>
+<h3 id="3-3-到点触发：ZREM-抢占-两段租约"><a href="#3-3-到点触发：ZREM-抢占-两段租约" class="headerlink" title="3.3 到点触发：ZREM 抢占 + 两段租约"></a>3.3 到点触发：<code>ZREM</code> 抢占 + 两段租约</h3><p>每个分片同一时刻只有一个触发线程；到点时用 <code>ZREM</code> 的返回值抢占——先删，返回 1 的才发 MQ：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">for</span> (String m : redis.zrangeByScore(<span class="string">&quot;due:&quot;</span> + shard, <span class="number">0</span>, nowMillis, <span class="number">0</span>, <span class="number">500</span>)) &#123;   <span class="comment">// m = id:fire_at</span></span><br><span class="line">    <span class="keyword">if</span> (redis.zrem(<span class="string">&quot;due:&quot;</span> + shard, m) == <span class="number">1</span>) &#123;</span><br><span class="line">        mq.sendAsync(<span class="string">&quot;TASK_FIRE&quot;</span>, m, ok -&gt; leaseExtender.add(m));               <span class="comment">// 抢占成功才发</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"><span class="comment">// 注意：上面客户端方法 zrangeByScore 发送的是服务端 ZRANGEBYSCORE（Redis 6.2 起已弃用，当前仍可用）；</span></span><br><span class="line"><span class="comment">// 新项目请改用 ZRANGE ... BYSCORE（如 Lettuce 的 byScore 重载 / Jedis 新版签名），与此处说明保持一致</span></span><br><span class="line"><span class="comment">// &quot;删了还没发就崩溃&quot;的丢失由数据库租约兜底：租约到期后任务回到待触发，被重新领取并触发</span></span><br></pre></td></tr></table></figure>
+
+<p><strong>租约分两段</strong>：</p>
+<ul>
+<li>到点后到发送成功之前只有 <strong>120 秒</strong>【假设】：崩溃后能在 2 分钟内被重新触发；</li>
+<li>发送成功后续租到 <strong>30 分钟</strong>【假设】：覆盖 MQ 积压和消费重试（RocketMQ 并发消费重试从第 6 档起延迟已超过 2 分钟）。</li>
+</ul>
+<p>代价是明确的：消息已发出但 MQ 故障时丢失，要等 30 分钟才会被回收。这是用”重复触发”换”恢复慢”的取舍，所以消费端一律要幂等。续租由 <code>leaseExtender</code> 每 100 ms 批量执行，避免洪峰时 MQ 积压超过 120 秒导致回收后重复触发。</p>
+<p>租约回收由定时任务把”已领取、租约已过期仍未完成”的任务改回待触发：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">UPDATE</span> task <span class="keyword">SET</span> status <span class="operator">=</span> <span class="number">0</span>, owner <span class="operator">=</span> <span class="keyword">NULL</span></span><br><span class="line"><span class="keyword">WHERE</span> shard_id <span class="operator">=</span> ? <span class="keyword">AND</span> status <span class="operator">=</span> <span class="number">1</span> <span class="keyword">AND</span> lease_until <span class="operator">&lt;</span> NOW()</span><br><span class="line">  <span class="keyword">AND</span> fire_at <span class="operator">&gt;=</span> NOW() <span class="operator">-</span> <span class="type">INTERVAL</span> <span class="number">1</span> <span class="keyword">DAY</span>;    <span class="comment">-- 走 idx_lease；下限限制探测的分区数</span></span><br></pre></td></tr></table></figure>
+
+<p>所以 Redis 侧是”最多一次”（<code>ZREM</code> 成功才发），数据库租约负责”至少一次”的兜底，消费端幂等负责最终结果唯一。</p>
+<h3 id="3-4-触发时二次确认与幂等执行"><a href="#3-4-触发时二次确认与幂等执行" class="headerlink" title="3.4 触发时二次确认与幂等执行"></a>3.4 触发时二次确认与幂等执行</h3><p>消费者收到任务后先读一次任务状态和业务状态（会员是否已续费、预约是否已取消），不满足就不发。发送动作以 <code>(biz_type, biz_key, fire_at)</code> 作幂等键（见幂等去重表那篇），完成后：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">UPDATE</span> task <span class="keyword">SET</span> status <span class="operator">=</span> <span class="number">2</span> <span class="keyword">WHERE</span> id <span class="operator">=</span> ? <span class="keyword">AND</span> fire_at <span class="operator">=</span> ? <span class="keyword">AND</span> status <span class="keyword">IN</span> (<span class="number">0</span>,<span class="number">1</span>);</span><br><span class="line"><span class="comment">-- 带 fire_at 才能裁剪分区；status IN (0,1) 是因为租约可能刚好把它回收成 0，这时仍应记为完成</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="3-5-取消-修改：别让”改回原值”复活出重复任务"><a href="#3-5-取消-修改：别让”改回原值”复活出重复任务" class="headerlink" title="3.5 取消 &#x2F; 修改：别让”改回原值”复活出重复任务"></a>3.5 取消 &#x2F; 修改：别让”改回原值”复活出重复任务</h3><p>取消写成 <code>UPDATE task SET status = 3 WHERE biz_type = ? AND biz_key = ? AND status IN (0,1)</code>。<strong>必须带 <code>biz_type</code></strong> 才能用上 <code>uk_biz</code> 的最左前缀，否则在 5,000 万行上全表扫描并加大量锁；表是分区表，业务方知道任务时间时尽量带上 <code>AND fire_at = ?</code>。</p>
+<p>修改时间 &#x3D; 取消旧任务 + 创建新任务（同一事务）。坑在于<strong>用户把时间改回原来的值</strong>：新任务会和那条已取消（<code>status=3</code>）的旧行冲突，所以创建要”只复活已取消的旧行”：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">INSERT INTO</span> task (...) <span class="keyword">VALUES</span> (...)</span><br><span class="line"><span class="keyword">ON</span> DUPLICATE KEY <span class="keyword">UPDATE</span></span><br><span class="line">  lease_until <span class="operator">=</span> IF(status <span class="operator">=</span> <span class="number">3</span>, <span class="keyword">NULL</span>, lease_until),</span><br><span class="line">  owner      <span class="operator">=</span> IF(status <span class="operator">=</span> <span class="number">3</span>, <span class="keyword">NULL</span>, owner),</span><br><span class="line">  status     <span class="operator">=</span> IF(status <span class="operator">=</span> <span class="number">3</span>, <span class="number">0</span>, status);</span><br><span class="line"><span class="comment">-- MySQL 按列从左到右赋值：status 必须写在最后，否则后面的 IF 读到的已是新值。</span></span><br><span class="line"><span class="comment">-- 不能无条件改成 status = 0：创建请求重试或同一时间点的任务已被领取/完成（1/2）时，会被复活成待触发、重新触发</span></span><br></pre></td></tr></table></figure>
+
+<pre><code class="highlight mermaid">stateDiagram-v2
+    [*] --&gt; Pending: 创建任务
+
+    state &quot;待触发 0&quot; as Pending
+    state &quot;已领取 1&quot; as Leased
+    state &quot;已完成 2&quot; as Done
+    state &quot;已取消 3&quot; as Canceled
+
+    Pending --&gt; Leased: 近线领取，写 owner 和租约
+    Leased --&gt; Done: 到点发 MQ，消费端回写
+    Leased --&gt; Pending: 租约到期回收
+    Pending --&gt; Canceled: 用户取消
+    Leased --&gt; Canceled: 用户取消
+    Canceled --&gt; Pending: 改回原时间，ON DUPLICATE 复活</code></pre>
+
+<h2 id="四、没测到的与边界"><a href="#四、没测到的与边界" class="headerlink" title="四、没测到的与边界"></a>四、没测到的与边界</h2><ul>
+<li><strong>Redis 丢数据</strong>：近线层是缓存，丢了就从数据库重建——只重装 <code>status=1</code> 且 <code>fire_at</code> 还在未来的任务；<code>fire_at</code> 已过的任务要么已发进 MQ，要么由租约回收兜底，重装可能把已在 MQ 里的任务再发一次；</li>
+<li><strong>选进程内时间轮的代价</strong>：加载器所在实例崩溃，洪峰期最多丢掉 10 分钟 × 6,700 条&#x2F;秒 ≈ 400 万个已领取任务【推算】，它们要等 <code>fire_at + 120 秒</code> 后才被回收，整体晚 2 分钟以上，不满足 ±1 分钟。要满足就用 Redis ZSET 做近线层；</li>
+<li><strong>时钟</strong>：加载器和租约用数据库的 <code>NOW()</code>，触发线程比较的 <code>nowMillis</code> 用本机时钟；要么改用 Redis <code>TIME</code>，要么明确容忍 NTP 级别（毫秒到秒级）误差；</li>
+<li><strong>漏发监控</strong>：监控”应触发时间与实际触发时间的差”（调度延迟分位数）和”<code>fire_at</code> 已过 5 分钟仍是待触发的任务数”，后者非零就告警；</li>
+<li><strong>超大批量同一时刻</strong>（如所有会员同一个 0 点）：创建时给 <code>fire_at</code> 加 0～10 分钟抖动把洪峰摊开，且<strong>抖动用 <code>hash(biz_key)</code> 生成以保证确定性</strong>——用随机数的话重试创建会得到不同的 <code>fire_at</code>，<code>uk_biz</code> 拦不住重复任务；”开始前 30 分钟”这类提醒只能往前抖。</li>
+</ul>
+<h2 id="五、常见误区澄清"><a href="#五、常见误区澄清" class="headerlink" title="五、常见误区澄清"></a>五、常见误区澄清</h2><ol>
+<li><strong>“一个任务一个定时器”。</strong> 5,000 万个定时器堆内存放不下、重启全丢；应按分钟批量扫描，近线层只放未来一小段。</li>
+<li><strong>“Redis ZSET 能当权威存储”。</strong> 持久化有丢失风险，丢了必须能从数据库重建；权威永远是数据库。</li>
+<li><strong>“租约从领取时刻起算就行”。</strong> 提前 10 分钟领取时会在到点前就过期；但对积压任务，只写 <code>fire_at + 租约</code> 又会一领就失效。必须取 <code>GREATEST(fire_at, NOW())</code>。</li>
+<li><strong>“20 个线程抢着扫，谁扫到算谁的”。</strong> 靠 <code>FOR UPDATE SKIP LOCKED</code> 加同事务状态更新保证互斥；<code>SKIP LOCKED</code> 本身不提供互斥，只是不等待。</li>
+<li><strong>“到点 <code>ZRANGE</code> 出来直接发 MQ”。</strong> 多实例会重复发；必须用 <code>ZREM</code> 返回值抢占，返回 1 的才发。</li>
+<li><strong>“取消任务直接 <code>DELETE</code> 或只按 <code>biz_key</code> 查”。</strong> 取消写成 <code>status=3</code> 保留历史，并带 <code>biz_type</code>（必要时带 <code>fire_at</code>）才能用上索引；只按 <code>biz_key</code> 会在 5,000 万行上全表扫描。</li>
+</ol>
+<h2 id="六、小结"><a href="#六、小结" class="headerlink" title="六、小结"></a>六、小结</h2><ol>
+<li>海量定时触发采用三层：<strong>L0 数据库权威（分片 + 按天分区，存全量）→ L1 近线加载器（每分钟读未来 10 分钟，装 Redis ZSET）→ L2 到点 <code>ZREM</code> 抢占投 MQ，消费者幂等执行</strong>。</li>
+<li>吞吐要算到每一层，尤其是触发线程本身：按 1～3 ms&#x2F;条算，单线程只有 300～1,000 条&#x2F;秒，扛 6,700 条&#x2F;秒需要 7～22 个分片或异步批量发送。</li>
+<li>租约起点取 <code>GREATEST(fire_at, NOW())</code>，避免”提前领取后到点前过期”和”积压任务一领就失效”两个死循环；租约分 120 秒 &#x2F; 30 分钟两段，用重复触发换快速恢复。</li>
+<li>触发时二次确认业务状态，发送以 <code>(biz_type, biz_key, fire_at)</code> 为幂等键；取消用 <code>status=3</code> 并带 <code>biz_type</code>，改回原时间时用 <code>ON DUPLICATE KEY UPDATE</code> 只复活已取消行。</li>
+<li>洪峰抖动必须用 <code>hash(biz_key)</code> 确定性生成；漏发靠调度延迟分位数和”<code>fire_at</code> 已过 5 分钟仍待触发”的告警来发现，而不是等用户投诉。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/RocketMQ/" rel="tag"># RocketMQ</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/SKIP-LOCKED/" rel="tag"># SKIP LOCKED</a>
+              <a href="/tags/%E5%AE%9A%E6%97%B6%E4%BB%BB%E5%8A%A1/" rel="tag"># 定时任务</a>
+              <a href="/tags/%E8%B0%83%E5%BA%A6/" rel="tag"># 调度</a>
+              <a href="/tags/Redis-ZSET/" rel="tag"># Redis ZSET</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%95%B0%E6%8D%AE%E5%88%A0%E9%99%A4/" rel="prev" title="删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时">
+                  <i class="fa fa-angle-left"></i> 删 15 亿行老表：DELETE 千万别执行，DROP PARTITION 秒级、分批 21 小时
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%87%E6%A1%A3%E5%85%A5%E5%BA%93%E6%B5%81%E6%B0%B4%E7%BA%BF/" rel="next" title="每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等">
+                  每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

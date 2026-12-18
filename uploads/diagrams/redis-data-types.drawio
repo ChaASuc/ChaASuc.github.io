@@ -1,0 +1,32 @@
+<mxGraphModel dx="1000" dy="520" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1100" pageHeight="600" math="0" shadow="0">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="title" value="Redis 五种基础数据结构：差异只在 value 的组织方式" style="text;html=1;align=center;verticalAlign=middle;fontSize=20;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+      <mxGeometry x="150" y="14" width="700" height="30" as="geometry"/>
+    </mxCell>
+    <mxCell id="sub" value="所有结构都以唯一的 key 字符串命名，区别在 value —— 附现代底层实现（Redis 7+）" style="text;html=1;align=center;verticalAlign=middle;fontSize=12;fontColor=#64748B;" vertex="1" parent="1">
+      <mxGeometry x="150" y="44" width="700" height="22" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="string" value="String&#10;类比 Java：String&#10;底层：SDS（简单动态字符串）&#10;场景：缓存用户信息（JSON）&#10;value 上限 512MB" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#DC2626;strokeWidth=2;fontColor=#475569;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="30" y="85" width="290" height="120" as="geometry"/>
+    </mxCell>
+    <mxCell id="list" value="List&#10;类比 Java：LinkedList&#10;底层：quicklist（链表+压缩列表）&#10;场景：异步队列、消息流&#10;头尾增删 O(1)，索引 O(n)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#F59E0B;strokeWidth=2;fontColor=#475569;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="355" y="85" width="290" height="120" as="geometry"/>
+    </mxCell>
+    <mxCell id="hash" value="Hash&#10;类比 Java：HashMap&#10;底层：listpack / hashtable&#10;场景：对象字段部分存取&#10;小对象用 listpack 省内存" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#2563EB;strokeWidth=2;fontColor=#475569;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="680" y="85" width="290" height="120" as="geometry"/>
+    </mxCell>
+    <mxCell id="set" value="Set&#10;类比 Java：HashSet&#10;底层：hashtable / intset&#10;场景：去重、共同好友&#10;无序、唯一，value 均为 NULL" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#16A34A;strokeWidth=2;fontColor=#475569;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="180" y="235" width="290" height="120" as="geometry"/>
+    </mxCell>
+    <mxCell id="zset" value="ZSet&#10;类比 Java：SortedSet+HashMap&#10;底层：skiplist（跳跃表）+ hashtable&#10;场景：粉丝列表、成绩排名&#10;score 作为排序权重" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#7C3AED;strokeWidth=2;fontColor=#475569;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=13;" vertex="1" parent="1">
+      <mxGeometry x="530" y="235" width="290" height="120" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="evo" value="高版本底层演进（Redis 3.x → 7.x）&#10;· list：早期 ziplist + 双向链表 → Redis 3.2 起统一为 quicklist　· hash/set/zset 小对象：ziplist → Redis 7.0 起改为 listpack&#10;· Redis 7.0：listpack 全面替代 ziplist，更省内存、无级联更新问题&#10;· 记忆技巧：这些数据结构的底层都是“小对象用紧凑连续内存，大对象才用链表/哈希表”" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="30" y="385" width="940" height="115" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>

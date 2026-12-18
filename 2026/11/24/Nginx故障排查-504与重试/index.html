@@ -1,0 +1,711 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑Nginx 返回 504 之后后端并没有停手，它把请求完整处理完，只是在写响应时才发现连接已被关掉；更糟的是 proxy_next_upstream 默认就会把失败请求重试到下一台后端，一旦有人为 POST 打开了 non_idempotent，客户端发 4 个 POST，后端合计执行了 5 次（其中一个被两台各">
+<meta property="og:type" content="article">
+<meta property="og:title" content="504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/Nginx%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-504%E4%B8%8E%E9%87%8D%E8%AF%95/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑Nginx 返回 504 之后后端并没有停手，它把请求完整处理完，只是在写响应时才发现连接已被关掉；更糟的是 proxy_next_upstream 默认就会把失败请求重试到下一台后端，一旦有人为 POST 打开了 non_idempotent，客户端发 4 个 POST，后端合计执行了 5 次（其中一个被两台各">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Nginx">
+<meta property="article:tag" content="504">
+<meta property="article:tag" content="499">
+<meta property="article:tag" content="proxy_next_upstream">
+<meta property="article:tag" content="proxy_read_timeout">
+<meta property="article:tag" content="重试">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/Nginx%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-504%E4%B8%8E%E9%87%8D%E8%AF%95/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/Nginx%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-504%E4%B8%8E%E9%87%8D%E8%AF%95/","path":"2026/11/24/Nginx故障排查-504与重试/","title":"504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#504-%E5%90%8E%E5%90%8E%E7%AB%AF%E8%BF%98%E5%9C%A8%E6%89%A7%E8%A1%8C%EF%BC%8C4-%E4%B8%AA-POST-%E8%A2%AB%E6%89%A7%E8%A1%8C%E4%BA%86-5-%E6%AC%A1%EF%BC%9ANginx-%E8%B6%85%E6%97%B6%E4%B8%8E%E9%87%8D%E8%AF%95%E7%9A%84%E5%9D%91"><span class="nav-number">1.</span> <span class="nav-text">504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E7%8E%B0%E8%B1%A1%EF%BC%9A%E7%AD%89%E4%B8%80%E5%88%86%E9%92%9F%E6%89%8D%E6%8B%BF%E5%88%B0-504%EF%BC%8C%E6%88%96%E8%80%85%E6%97%A5%E5%BF%97%E9%87%8C%E4%B8%80%E5%A0%86-499"><span class="nav-number">1.1.</span> <span class="nav-text">一、现象：等一分钟才拿到 504，或者日志里一堆 499</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E4%BF%9D%E7%95%99%E7%8E%B0%E5%9C%BA%EF%BC%8C%E5%88%AB%E6%80%A5%E7%9D%80%E8%B0%83%E5%A4%A7%E8%B6%85%E6%97%B6"><span class="nav-number">1.2.</span> <span class="nav-text">二、止损：先保留现场，别急着调大超时</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%8E%92%E6%9F%A5%EF%BC%9A%E8%B0%81%E5%85%88%E6%94%BE%E5%BC%83%EF%BC%8C%E4%BB%A5%E5%8F%8A%E8%AF%B7%E6%B1%82%E8%A2%AB%E9%87%8D%E8%AF%95%E4%BA%86%E5%87%A0%E5%8F%B0"><span class="nav-number">1.3.</span> <span class="nav-text">三、排查：谁先放弃，以及请求被重试了几台</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-504-%E4%B8%8E-499%EF%BC%9A%E6%96%B9%E5%90%91%E7%9B%B8%E5%8F%8D%EF%BC%8C%E6%8E%92%E6%9F%A5%E6%80%9D%E8%B7%AF%E4%B9%9F%E7%9B%B8%E5%8F%8D"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 504 与 499：方向相反，排查思路也相反</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E9%87%8D%E8%AF%95%EF%BC%9AGET-%E9%BB%98%E8%AE%A4%E9%87%8D%E8%AF%95%EF%BC%8CPOST-%E9%BB%98%E8%AE%A4%E4%B8%8D%E9%87%8D%E8%AF%95%EF%BC%8C%E9%99%A4%E9%9D%9E%E4%BD%A0%E5%BC%80%E4%BA%86-non-idempotent"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 重试：GET 默认重试，POST 默认不重试，除非你开了 non_idempotent</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E4%B8%89%E4%B8%AA%E8%B6%85%E6%97%B6%E7%9A%84%E9%BB%98%E8%AE%A4%E5%80%BC%EF%BC%88%E5%B7%B2%E8%81%94%E7%BD%91%E6%A0%B8%E5%AF%B9%E5%AE%98%E6%96%B9%E6%96%87%E6%A1%A3%EF%BC%89"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 三个超时的默认值（已联网核对官方文档）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%A7%A3%E5%86%B3%EF%BC%9A%E8%B6%85%E6%97%B6%E9%85%8D%E5%A5%97-%E5%86%99%E6%8E%A5%E5%8F%A3%E5%B9%82%E7%AD%89-%E9%99%90%E5%88%B6%E9%87%8D%E8%AF%95"><span class="nav-number">1.4.</span> <span class="nav-text">四、解决：超时配套 + 写接口幂等 + 限制重试</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8B%E5%AE%9E%E6%A0%B8%E6%9F%A5%E4%B8%8E%E5%BE%85%E6%A0%B8%E5%AE%9E"><span class="nav-number">1.9.</span> <span class="nav-text">事实核查与待核实</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/Nginx%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-504%E4%B8%8E%E9%87%8D%E8%AF%95/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>7 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="504-后后端还在执行，4-个-POST-被执行了-5-次：Nginx-超时与重试的坑"><a href="#504-后后端还在执行，4-个-POST-被执行了-5-次：Nginx-超时与重试的坑" class="headerlink" title="504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑"></a>504 后后端还在执行，4 个 POST 被执行了 5 次：Nginx 超时与重试的坑</h1><p>Nginx 返回 504 之后<strong>后端并没有停手</strong>，它把请求完整处理完，只是在写响应时才发现连接已被关掉；更糟的是 <code>proxy_next_upstream</code> 默认就会把失败请求重试到下一台后端，一旦有人为 POST 打开了 <code>non_idempotent</code>，客户端发 4 个 POST，后端合计执行了 <strong>5 次</strong>（其中一个被两台各执行一次）。”接口超时了就重试一下”这个习惯，在 Nginx 这一层会把后果放大。<code>nginx 1.27.5</code> 下的实测数据覆盖 504 与 499 的时序、三个超时的默认值，以及重试的边界。</p>
+<span id="more"></span>
+
+<h2 id="一、现象：等一分钟才拿到-504，或者日志里一堆-499"><a href="#一、现象：等一分钟才拿到-504，或者日志里一堆-499" class="headerlink" title="一、现象：等一分钟才拿到 504，或者日志里一堆 499"></a>一、现象：等一分钟才拿到 504，或者日志里一堆 499</h2><p>实验环境【实测】：<code>nginx:1.27-alpine</code>（<code>nginx -v</code> 实测 <strong>1.27.5</strong>），<code>worker_processes 1</code>，每个场景一份配置；后端是 WSL 里的 Python 线程 HTTP 服务器（容器通过 <code>--add-host winhost:host-gateway</code> 访问），客户端用 Python <code>http.client</code>。<strong>每个场景只跑了一两次，下面的秒数是单次读数</strong>；单 worker 意味着摘除状态这类行为在多 worker 下会不一样。</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>配置</th>
+<th>客户端看到</th>
+<th>Nginx 日志</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>后端睡 70 秒，未配 <code>proxy_read_timeout</code></td>
+<td>默认（60 秒）</td>
+<td><strong>504，60.1 秒</strong></td>
+<td><code>upstream timed out (110: Operation timed out) while reading response header from upstream</code>；access：<code>504 ust=504 urt=60.071 rt=60.071</code></td>
+</tr>
+<tr>
+<td>后端睡 5 秒</td>
+<td><code>proxy_read_timeout 2s</code></td>
+<td><strong>504，2.0 秒</strong></td>
+<td>同样的 error 行；access：<code>504 ust=504 urt=2.003 rt=2.003</code></td>
+</tr>
+<tr>
+<td>客户端 1 秒超时，后端睡 4 秒</td>
+<td>默认（60 秒）</td>
+<td>客户端 <code>TimeoutError</code>，1.0 秒</td>
+<td>access：**<code>499 ust=- urt=1.001 rt=1.002</code>**</td>
+</tr>
+</tbody></table>
+<p><strong>504 是 Nginx 等后端等不到</strong>（<code>while reading response header from upstream</code>）；<strong>499 是 Nginx 自己的状态码</strong>，表示<strong>客户端先关了连接</strong>——客户端超时、用户刷新页面、Nginx 前面还有一层网关或负载均衡器提前断开。它不是 HTTP 标准状态码，不在 IANA 注册表里；在 Nginx 的日志语义里是 “Client Closed Request”（已联网核查，见文末）。</p>
+<h2 id="二、止损：先保留现场，别急着调大超时"><a href="#二、止损：先保留现场，别急着调大超时" class="headerlink" title="二、止损：先保留现场，别急着调大超时"></a>二、止损：先保留现场，别急着调大超时</h2><ol>
+<li><strong>保留现场</strong>：<code>error.log</code> 里先分清是哪一类超时——<code>while reading response header from upstream</code>（读响应头超时）、<code>while connecting to upstream</code>（连接超时）、还是 <code>while sending request</code>（发送请求超时）；</li>
+<li><strong>带上关键日志字段</strong>：access 日志强烈建议带 <code>$upstream_status</code>、<code>$upstream_addr</code>、<code>$upstream_response_time</code>，否则判断不了谁慢、谁失败、有没有被重试。实验用的格式：</li>
+</ol>
+<figure class="highlight nginx"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="attribute">log_format</span> main <span class="string">&#x27;<span class="variable">$remote_addr</span> &quot;<span class="variable">$request</span>&quot; <span class="variable">$status</span> ust=<span class="variable">$upstream_status</span> &#x27;</span></span><br><span class="line">                <span class="string">&#x27;upstream=<span class="variable">$upstream_addr</span> urt=<span class="variable">$upstream_response_time</span> rt=<span class="variable">$request_time</span>&#x27;</span>;</span><br><span class="line"><span class="attribute">access_log</span> /var/log/nginx/access.log main;</span><br></pre></td></tr></table></figure>
+
+<ol start="3">
+<li><strong>先看是哪台后端慢、慢了多久</strong>（<code>$upstream_addr</code> &#x2F; <code>$upstream_response_time</code>），再去查应用日志、线程栈、慢查询；</li>
+<li><strong>临时调大 <code>proxy_read_timeout</code> 只会让更多请求挂在 Nginx 上占连接</strong>，不是根治办法；</li>
+<li><strong>写接口要在后端做幂等</strong>，因为 504 &#x2F; 499 之后后端仍可能继续执行。</li>
+</ol>
+<h2 id="三、排查：谁先放弃，以及请求被重试了几台"><a href="#三、排查：谁先放弃，以及请求被重试了几台" class="headerlink" title="三、排查：谁先放弃，以及请求被重试了几台"></a>三、排查：谁先放弃，以及请求被重试了几台</h2><h3 id="3-1-504-与-499：方向相反，排查思路也相反"><a href="#3-1-504-与-499：方向相反，排查思路也相反" class="headerlink" title="3.1 504 与 499：方向相反，排查思路也相反"></a>3.1 504 与 499：方向相反，排查思路也相反</h3><pre><code class="highlight mermaid">sequenceDiagram
+    participant C as 客户端
+    participant N as Nginx
+    participant B as 后端
+    Note over C,B: 同一个慢后端，谁先停止等待决定日志里是 504 还是 499
+    C-&gt;&gt;N: 发起请求
+    N-&gt;&gt;B: 转发请求
+    B-&gt;&gt;B: sleep 70s（仍在处理）
+    alt Nginx 读超时先到（默认 60s）
+        N--&gt;&gt;C: 504 Gateway Time-out（60.1s）
+        N--xB: 关闭到后端的连接，不通知后端取消
+        B-&gt;&gt;B: 继续处理完，写响应时才发现 client_gone
+    else 客户端超时先到（如 1s）
+        C--xN: 客户端主动断开
+        N-&gt;&gt;N: 记录 499（ust=-，urt=1.001）
+        N--xB: 关闭到后端的连接
+        B-&gt;&gt;B: 继续处理完，写响应时才发现 client_gone
+    end</code></pre>
+
+<p><strong>一个关键事实：Nginx 返回 504 &#x2F; 499 之后，后端并没有因此停手</strong>【实测，第 2、3 个场景】后端计数都是 <code>get_start=1</code>、<code>get_done=1</code>、<code>client_gone=1</code>——后端把请求<strong>完整处理完</strong>（<code>get_done</code>），在写响应时才发现连接已被 Nginx 关掉（<code>client_gone</code>，写失败）。Nginx 只是关掉了到后端的连接（<code>urt=2.003</code> &#x2F; <code>urt=1.001</code> 说明它在那一刻放弃），<strong>不会通知后端取消</strong>。实验后端是 <code>time.sleep</code>，期间不看 socket，所以到写响应才发现；同步阻塞型后端（Tomcat + Spring MVC 一类）通常也这样【经验值】，能感知连接关闭并取消的后端（Go 的 <code>r.Context()</code>、Node 的 <code>close</code> 事件等）才会停手【经验值，未测】。</p>
+<table>
+<thead>
+<tr>
+<th>对比项</th>
+<th>504</th>
+<th>499</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>谁先放弃</td>
+<td>Nginx 等后端超时</td>
+<td>客户端（或前置网关）先断开</td>
+</tr>
+<tr>
+<td>是否 HTTP 标准码</td>
+<td>是（网关超时）</td>
+<td>否，Nginx 私有状态码</td>
+</tr>
+<tr>
+<td>谁的记录</td>
+<td>Nginx 返回给客户端 + access 日志</td>
+<td>仅 Nginx 日志记录，客户端看不到 499 响应</td>
+</tr>
+<tr>
+<td>典型原因</td>
+<td>后端处理超过 <code>proxy_read_timeout</code></td>
+<td>前端 &#x2F; 网关超时设得比后端处理时间短</td>
+</tr>
+<tr>
+<td>排查方向</td>
+<td>查后端慢在哪</td>
+<td>查超时链路是否对齐</td>
+</tr>
+</tbody></table>
+<h3 id="3-2-重试：GET-默认重试，POST-默认不重试，除非你开了-non-idempotent"><a href="#3-2-重试：GET-默认重试，POST-默认不重试，除非你开了-non-idempotent" class="headerlink" title="3.2 重试：GET 默认重试，POST 默认不重试，除非你开了 non_idempotent"></a>3.2 重试：GET 默认重试，POST 默认不重试，除非你开了 <code>non_idempotent</code></h3><p>upstream 里有两台后端 <code>be1</code>、<code>be2</code>，轮询；对带 <code>only=be1</code> 的请求，<code>be1</code> 睡 5 秒（超过 <code>proxy_read_timeout 2s</code>），<code>be2</code> 立即返回；各发 6 个 GET &#x2F; 4 个 POST。</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>客户端看到</th>
+<th>后端实际执行的 POST（<code>post_start</code>）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>GET</strong>，默认 <code>proxy_next_upstream error timeout</code></td>
+<td>6 个全是 200：第一个 <strong>2.0 秒</strong>（<code>be2</code> 响应），后 5 个 0.0 秒；access 第一个 <code>ust=504, 200 upstream=…9201, …9202 urt=2.002, 0.002</code></td>
+<td>—</td>
+</tr>
+<tr>
+<td><strong>POST</strong>，默认（非幂等 POST 不重试）</td>
+<td><code>[504 (2.0 秒), 200, 200, 200]</code>；access 第一个 <code>504 ust=504 upstream=…9201 urt=2.002</code></td>
+<td>be1&#x3D;1，be2&#x3D;3，<strong>合计 4</strong>（客户端发了 4 个）；<strong>504 的那个 POST 在 be1 上已经开始执行</strong></td>
+</tr>
+<tr>
+<td><strong>POST</strong>，<code>proxy_next_upstream error timeout non_idempotent</code></td>
+<td><code>[200 (2.0 秒), 200, 200, 200]</code>，<strong>客户端全部成功</strong>；access 第一个 <code>200 ust=504, 200 upstream=…9201, …9202 urt=2.003, 0.001</code></td>
+<td>be1&#x3D;1，be2&#x3D;4，<strong>合计 5</strong>（客户端发了 4 个）：<strong>有一个请求被执行了两次</strong></td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;上游 error / timeout&quot;] --&gt; B&#123;&quot;请求方法是否非幂等？&lt;br/&gt;POST / LOCK / PATCH&quot;&#125;
+    B --&gt;|&quot;是&quot;| C&#123;&quot;是否配置 non_idempotent？&quot;&#125;
+    C --&gt;|&quot;否：默认&quot;| D[&quot;不重试下一台，返回 504&lt;br/&gt;但当前后端可能已执行&quot;]
+    C --&gt;|&quot;是&quot;| E[&quot;重试下一台：客户端可能 200&lt;br/&gt;两台各执行一次 → 重复业务操作&quot;]
+    B --&gt;|&quot;否：GET/HEAD/PUT/DELETE&quot;| F[&quot;默认重试下一台&lt;br/&gt;若业务有副作用同样会重复执行&quot;]
+    E --&gt; G[&quot;写接口必须做幂等，或不要开 non_idempotent&quot;]
+    classDef bad fill:#ffe6e6,stroke:#cc0000,color:#333
+    classDef good fill:#e6ffe6,stroke:#008800,color:#333
+    class D,E,F bad
+    class G good</code></pre>
+
+<p>读法：</p>
+<ul>
+<li>第一个 POST 在 <code>be1</code> 上<strong>已经被处理</strong>（<code>post_start</code>）；默认配置下 Nginx 读超时后直接返回 504，客户端以为失败；开启 <code>non_idempotent</code> 后 Nginx 又把它发给 <code>be2</code>，客户端拿到 200——<strong>同一个业务请求被两台后端各执行一次</strong>。</li>
+<li>第一次失败之后，后面的请求都直接去 <code>be2</code>：<code>be1</code> 被临时摘除（<code>max_fails=1</code>、<code>fail_timeout=10s</code> 是默认行为【经验值，版本相关，待核实】）。证据【实测】：<code>error.log</code> 里有 <code>[warn] upstream server temporarily disabled while reading response header from upstream</code>；且按轮询，若 <code>be1</code> 没被摘除，第 3、5 个请求应回到 <code>be1</code> 各耗时 2 秒，实测全是 <code>be2</code>、0.0 秒。6 个请求总共只用了约 2 秒，<strong>验证不了 <code>fail_timeout=10s</code> 本身</strong>。摘除状态默认每个 worker 各一份（未配 <code>zone</code>），多 worker 下每个 worker 都要各自失败一次，会有更多请求打到坏后端【经验值】。</li>
+<li><strong>GET 也在 <code>be1</code> 上被执行了</strong>【实测，后端计数 <code>be1:get_start=1</code>、<code>be2:get_start=6</code>】：如果 GET 有副作用，同样会重复执行。</li>
+</ul>
+<h3 id="3-3-三个超时的默认值（已联网核对官方文档）"><a href="#3-3-三个超时的默认值（已联网核对官方文档）" class="headerlink" title="3.3 三个超时的默认值（已联网核对官方文档）"></a>3.3 三个超时的默认值（已联网核对官方文档）</h3><table>
+<thead>
+<tr>
+<th>指令</th>
+<th>默认值</th>
+<th>含义</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>proxy_connect_timeout</code></td>
+<td><strong>60s</strong></td>
+<td>与上游建立连接的超时；官方文档提醒通常不应超过 75 秒</td>
+</tr>
+<tr>
+<td><code>proxy_send_timeout</code></td>
+<td><strong>60s</strong></td>
+<td>两次连续写操作之间的超时，不是整个请求传输时间</td>
+</tr>
+<tr>
+<td><code>proxy_read_timeout</code></td>
+<td><strong>60s</strong></td>
+<td>两次连续读操作之间的超时，不是整个响应的传输时间</td>
+</tr>
+</tbody></table>
+<p>素材里 <code>proxy_send_timeout</code> 的默认值原标为经验值，本次已用 Nginx 官方文档核实为 <strong>60s</strong>。<code>proxy_next_upstream_tries</code> 和 <code>proxy_next_upstream_timeout</code> 默认都是 <strong>0</strong>，即”关闭限制”（本次一并核实）。</p>
+<h2 id="四、解决：超时配套-写接口幂等-限制重试"><a href="#四、解决：超时配套-写接口幂等-限制重试" class="headerlink" title="四、解决：超时配套 + 写接口幂等 + 限制重试"></a>四、解决：超时配套 + 写接口幂等 + 限制重试</h2><p><strong>1. 设置合理的三个超时，且逐层对齐</strong>：</p>
+<figure class="highlight nginx"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="section">upstream</span> backend &#123;</span><br><span class="line">    <span class="attribute">server</span> <span class="number">172.17.0.1:9201</span> max_fails=<span class="number">1</span> fail_timeout=<span class="number">10s</span>;</span><br><span class="line">    <span class="attribute">server</span> <span class="number">172.17.0.1:9202</span> max_fails=<span class="number">1</span> fail_timeout=<span class="number">10s</span>;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="section">location</span> /api/ &#123;</span><br><span class="line">    <span class="attribute">proxy_pass</span> http://backend;</span><br><span class="line">    <span class="attribute">proxy_connect_timeout</span> <span class="number">5s</span>;    <span class="comment"># 连接阶段要短</span></span><br><span class="line">    <span class="attribute">proxy_send_timeout</span>   <span class="number">30s</span>;</span><br><span class="line">    <span class="attribute">proxy_read_timeout</span>   <span class="number">30s</span>;    <span class="comment"># 应略大于后端处理上限、小于客户端超时</span></span><br><span class="line">    <span class="attribute">proxy_next_upstream</span>  <span class="literal">error</span> timeout;   <span class="comment"># 不要给写接口加 non_idempotent</span></span><br><span class="line">    <span class="attribute">proxy_next_upstream_tries</span> <span class="number">2</span>;          <span class="comment"># 限制重试次数</span></span><br><span class="line">    <span class="attribute">proxy_next_upstream_timeout</span> <span class="number">5s</span>;       <span class="comment"># 限制重试总时长</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>原则：<strong>后端处理上限 &lt; Nginx 超时 &lt; 客户端 &#x2F; 前置网关超时</strong>。上面是示例值，需按你的业务实测调整；<code>proxy_next_upstream_tries</code> &#x2F; <code>proxy_next_upstream_timeout</code> 的默认值是 0（不限制），不设置就可能出现多次重试叠加放大故障。</p>
+<p><strong>2. 499 多的时候</strong>，先看前置网关 &#x2F; 前端的超时是否比后端处理时间短，而不是先怀疑后端”没报错”。</p>
+<p>**3. 不要给写接口配置 <code>non_idempotent</code>**，除非后端有幂等保护；GET &#x2F; HEAD &#x2F; PUT &#x2F; DELETE 在 Nginx 眼里是幂等的、默认会被重试——如果业务把 PUT 做成”加积分”这类非幂等操作，同样会被执行两次【经验值】。</p>
+<p><strong>4. 后端对写操作做幂等</strong>：请求 ID 去重、数据库唯一键、状态机前置检查。这是”504 后后端仍在执行”的唯一根治办法——你无法靠 Nginx 配置让一个已经在执行的请求停下来。</p>
+<p><strong>5. 重试会让慢请求更慢</strong>：重试前要先等满一个读超时（本例 2 秒），所以客户端第一个请求耗时 2.0 秒；再加一次重试就是两个超时叠加。</p>
+<h2 id="五、前后对比"><a href="#五、前后对比" class="headerlink" title="五、前后对比"></a>五、前后对比</h2><table>
+<thead>
+<tr>
+<th>项目</th>
+<th>改前</th>
+<th>改后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>504 的表现</td>
+<td>后端睡 70 秒，默认 60 秒才返回 504（<code>urt=60.071</code>）</td>
+<td><code>proxy_read_timeout 30s</code>，30 秒返回；超时与后端上限对齐</td>
+</tr>
+<tr>
+<td>POST 重试</td>
+<td><code>non_idempotent</code>：4 个 POST 执行了 <strong>5 次</strong>，客户端全 200</td>
+<td>去掉 <code>non_idempotent</code>：4 个 POST 执行 <strong>4 次</strong>，1 个 504 + 3 个 200</td>
+</tr>
+<tr>
+<td>客户端感知</td>
+<td>“第一个请求成功了，但订单有两笔”</td>
+<td>失败就是失败，靠幂等 ID 安全重试</td>
+</tr>
+<tr>
+<td>后端状态</td>
+<td><code>get_done=1</code>、<code>client_gone=1</code>，白干一场</td>
+<td>后端幂等键去重，重复请求不产生新订单</td>
+</tr>
+<tr>
+<td>重试放大</td>
+<td>默认不限制次数与总时长</td>
+<td><code>tries 2</code> + <code>timeout 5s</code> 限制重试预算</td>
+</tr>
+</tbody></table>
+<p>注：改后数值为按机制推断的配置建议【推算】，本实验没有跑这套配置的完整对照组；实测只覆盖第一节表格与第二节三组场景。</p>
+<h2 id="六、防复发"><a href="#六、防复发" class="headerlink" title="六、防复发"></a>六、防复发</h2><ol>
+<li>access 日志固定带 <code>$upstream_status</code>、<code>$upstream_addr</code>、<code>$upstream_response_time</code>、<code>$request_time</code>；</li>
+<li>监控两类信号：5xx（尤其 504）占比、499 占比，并把 <code>ust=</code> 出现多值的请求作为”重试率”指标；</li>
+<li>把各层超时（前端 &#x2F; 网关 &#x2F; Nginx &#x2F; 后端处理上限）在文档里列成一张对齐表，新接口上线时检查；</li>
+<li>写接口强制幂等；压测场景必须包含”一台后端慢”的情况；</li>
+<li>禁止对写接口开启 <code>non_idempotent</code>，把它写进 Nginx 配置评审 checklist。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>误区：客户端收到 504 &#x2F; 499，后端就停止了。</strong> 实测 <code>get_done=1</code>、<code>client_gone=1</code>：后端完整跑完，只是写响应失败。Nginx 不会通知后端取消。</li>
+<li><strong>误区：499 是”服务器返回给客户端的错误码”。</strong> 499 是 Nginx 私有状态码、只记在日志里；客户端看到的是自己的超时异常（如 <code>TimeoutError</code>），不会收到 499 响应。</li>
+<li><strong>误区：504 和 499 都代表后端挂了。</strong> 504 是 Nginx 等不及后端；499 是客户端等不及——可能后端慢，也可能只是用户刷新了页面。方向相反，排查思路相反。</li>
+<li><strong>误区：POST 默认不会被重试，所以写接口天然安全。</strong> 默认确实不重试”已发出的 POST”，但<strong>连接阶段失败时 POST 仍可能被重试</strong>；而 GET &#x2F; PUT &#x2F; DELETE 默认会被重试，业务若有副作用同样重复执行。</li>
+<li><strong>误区：开了 <code>non_idempotent</code> 只是”多试一次”，客户端成功就没问题。</strong> 实测客户端全 200，但后端合计执行了 5 次——成功响应掩盖了重复业务操作，这比 504 更危险。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>504 &#x3D; Nginx 等后端读超时；499 &#x3D; 客户端 &#x2F; 前置网关先断开，是 Nginx 私有状态码。谁先放弃决定看到哪个，排查方向相反。</li>
+<li>Nginx 返回 504 &#x2F; 499 后只关闭到后端的连接，<strong>不通知后端取消</strong>：实测后端 <code>get_done=1</code>、<code>client_gone=1</code>，慢查询、重计算、写库照样执行完。</li>
+<li><code>proxy_next_upstream</code> 默认 <code>error timeout</code>：GET 默认重试、已发出的 POST 默认不重试；开启 <code>non_idempotent</code> 后 POST 也重试，实测 4 个 POST 执行了 5 次。</li>
+<li><code>proxy_connect_timeout</code> &#x2F; <code>proxy_send_timeout</code> &#x2F; <code>proxy_read_timeout</code> 默认均为 60s；<code>proxy_next_upstream_tries</code> &#x2F; <code>proxy_next_upstream_timeout</code> 默认 0（不限制），需显式设置重试预算。</li>
+<li>根治办法是后端幂等 + 各层超时对齐，而不是调大超时；所有实测基于 <code>nginx 1.27.5</code>、单 worker 的单机实验，数字是单次读数，不可外推成生产 SLA。</li>
+</ol>
+<h2 id="事实核查与待核实"><a href="#事实核查与待核实" class="headerlink" title="事实核查与待核实"></a>事实核查与待核实</h2><p><strong>已联网核查（截至 2026-11，来源：Nginx 官方 <code>ngx_http_proxy_module</code> 文档及权威技术资料）</strong></p>
+<ul>
+<li><code>proxy_next_upstream</code> 默认 <code>proxy_next_upstream error timeout</code>；**<code>non_idempotent</code> 不在默认值里**。官方原文：非幂等方法（<code>POST</code>、<code>LOCK</code>、<code>PATCH</code>）一旦请求已发给上游，默认不传给下一台（自 1.9.13），显式启用该参数才允许重试。</li>
+<li><code>proxy_connect_timeout</code>、<code>proxy_send_timeout</code>、<code>proxy_read_timeout</code> 默认值均为 <strong>60s</strong>；<code>proxy_read_timeout</code> 是两次连续读操作之间的超时，不是整个响应的传输时间。</li>
+<li><code>proxy_next_upstream_tries</code> &#x2F; <code>proxy_next_upstream_timeout</code> 默认 <strong>0</strong>，官方说明 <code>0</code> 表示关闭限制。</li>
+<li>499 不在 HTTP 标准（RFC 9110 &#x2F; IANA 注册表）中，是 Nginx 自定义的 “Client Closed Request”；AWS ALB 用 460 记录同类事件。504 是网关等上游响应超时；两者常由同一个慢后端引起，区别在谁先停止等待。</li>
+</ul>
+<p><strong>待核实</strong></p>
+<ul>
+<li><code>max_fails=1</code>、<code>fail_timeout=10s</code> 的默认值与具体 Nginx 版本绑定，本实验<strong>只验证了 <code>be1</code> 被临时摘除</strong>，6 个请求约 2 秒，<strong>没有验证 <code>fail_timeout=10s</code> 时长本身</strong>。</li>
+<li>单 worker 下摘除状态每 worker 一份、多 worker 下每个 worker 都要各自失败一次——属【经验值】，未实测多 worker。</li>
+<li>同步阻塞型后端（Tomcat + Spring MVC）在客户端断开后仍执行完、以及 Go <code>r.Context()</code> &#x2F; Node <code>close</code> 事件能感知取消——均为【经验值】，本次未测。</li>
+<li>其他平台状态码映射（AWS ALB 460、Azure Application Gateway v2 记 499 &#x2F; v1 记 0）来自第三方资料，未逐一验证。</li>
+</ul>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Nginx/" rel="tag"># Nginx</a>
+              <a href="/tags/504/" rel="tag"># 504</a>
+              <a href="/tags/499/" rel="tag"># 499</a>
+              <a href="/tags/proxy-next-upstream/" rel="tag"># proxy_next_upstream</a>
+              <a href="/tags/proxy-read-timeout/" rel="tag"># proxy_read_timeout</a>
+              <a href="/tags/%E9%87%8D%E8%AF%95/" rel="tag"># 重试</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Prometheus%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-rate%E7%AA%97%E5%8F%A3/" rel="prev" title="5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑">
+                  <i class="fa fa-angle-left"></i> 5 秒抓取下 rate()[5s] 0% 有数据、[10s] 100%：Prometheus 窗口的坑
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/RabbitMQ%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AF%92%E6%B6%88%E6%81%AF%E6%AD%BB%E5%BE%AA%E7%8E%AF/" rel="next" title="毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法">
+                  毒消息 8 秒投递 14265 次：经典队列 requeue 死循环与 quorum 破法 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

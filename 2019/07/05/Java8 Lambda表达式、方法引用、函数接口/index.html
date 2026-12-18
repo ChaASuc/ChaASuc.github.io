@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照[toc] 同一段逻辑，为什么有人写 5 行匿名内部类，有人只写 Person::getName？list.forEach(System.out::println) 你天天在写，但它到底”引用”了什么、编译器又替你生成了什么？ 本文用一条贯穿全文的对照主线——先写 Lambda 原式，再写等价的方法引用简式——把 Lambd">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照">
+<meta property="og:url" content="https://chaasuc.github.io/2019/07/05/Java8%20Lambda%E8%A1%A8%E8%BE%BE%E5%BC%8F%E3%80%81%E6%96%B9%E6%B3%95%E5%BC%95%E7%94%A8%E3%80%81%E5%87%BD%E6%95%B0%E6%8E%A5%E5%8F%A3/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照[toc] 同一段逻辑，为什么有人写 5 行匿名内部类，有人只写 Person::getName？list.forEach(System.out::println) 你天天在写，但它到底”引用”了什么、编译器又替你生成了什么？ 本文用一条贯穿全文的对照主线——先写 Lambda 原式，再写等价的方法引用简式——把 Lambd">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210313210454997.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210313210542064.png">
+<meta property="article:published_time" content="2019-07-05T08:02:06.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="Lambda">
+<meta property="article:tag" content="函数式接口">
+<meta property="article:tag" content="Stream">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210313210454997.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2019/07/05/Java8%20Lambda%E8%A1%A8%E8%BE%BE%E5%BC%8F%E3%80%81%E6%96%B9%E6%B3%95%E5%BC%95%E7%94%A8%E3%80%81%E5%87%BD%E6%95%B0%E6%8E%A5%E5%8F%A3/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2019/07/05/Java8%20Lambda%E8%A1%A8%E8%BE%BE%E5%BC%8F%E3%80%81%E6%96%B9%E6%B3%95%E5%BC%95%E7%94%A8%E3%80%81%E5%87%BD%E6%95%B0%E6%8E%A5%E5%8F%A3/","path":"2019/07/05/Java8 Lambda表达式、方法引用、函数接口/","title":"从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BB%8E%E5%8C%BF%E5%90%8D%E5%86%85%E9%83%A8%E7%B1%BB%E5%88%B0%E6%96%B9%E6%B3%95%E5%BC%95%E7%94%A8%EF%BC%9AJava-8-Lambda-%E4%B8%8E%E5%9B%9B%E7%B1%BB%E6%96%B9%E6%B3%95%E5%BC%95%E7%94%A8%E4%BA%94%E6%AD%A5%E5%AF%B9%E7%85%A7"><span class="nav-number">1.</span> <span class="nav-text">从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81Lambda-%E8%AF%AD%E6%B3%95"><span class="nav-number">1.1.</span> <span class="nav-text">一、Lambda 语法</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%8F%98%E9%87%8F%E6%8D%95%E8%8E%B7%EF%BC%9Aeffectively-final-%E5%88%B0%E5%BA%95%E6%80%8E%E4%B9%88%E7%AE%97"><span class="nav-number">1.1.1.</span> <span class="nav-text">变量捕获：effectively final 到底怎么算</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%87%BD%E6%95%B0%E5%BC%8F%E6%8E%A5%E5%8F%A3"><span class="nav-number">1.2.</span> <span class="nav-text">二、函数式接口</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%96%B9%E6%B3%95%E5%BC%95%E7%94%A8"><span class="nav-number">1.3.</span> <span class="nav-text">三、方法引用</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%9E%84%E9%80%A0%E5%99%A8%E5%BC%95%E7%94%A8"><span class="nav-number">1.4.</span> <span class="nav-text">四、构造器引用</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%95%B0%E7%BB%84%E5%BC%95%E7%94%A8"><span class="nav-number">1.5.</span> <span class="nav-text">五、数组引用</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%8E%9F%E7%90%86%E4%B8%8E%E7%89%88%E6%9C%AC%E9%80%82%E7%94%A8%E8%AF%B4%E6%98%8E"><span class="nav-number">1.6.</span> <span class="nav-text">六、原理与版本适用说明</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#6-1-Lambda-%E4%B8%8D%E6%98%AF%E5%8C%BF%E5%90%8D%E5%86%85%E9%83%A8%E7%B1%BB%E7%9A%84%E8%AF%AD%E6%B3%95%E7%B3%96"><span class="nav-number">1.6.1.</span> <span class="nav-text">6.1 Lambda 不是匿名内部类的语法糖</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#6-2-%E9%80%82%E7%94%A8%E7%89%88%E6%9C%AC%EF%BC%88%E6%88%AA%E8%87%B3-2026-11%EF%BC%89"><span class="nav-number">1.6.2.</span> <span class="nav-text">6.2 适用版本（截至 2026-11）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2019/07/05/Java8%20Lambda%E8%A1%A8%E8%BE%BE%E5%BC%8F%E3%80%81%E6%96%B9%E6%B3%95%E5%BC%95%E7%94%A8%E3%80%81%E5%87%BD%E6%95%B0%E6%8E%A5%E5%8F%A3/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2019-07-05 16:02:06" itemprop="dateCreated datePublished" datetime="2019-07-05T16:02:06+08:00">2019-07-05</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Java/" itemprop="url" rel="index"><span itemprop="name">Java</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>9 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="从匿名内部类到方法引用：Java-8-Lambda-与四类方法引用五步对照"><a href="#从匿名内部类到方法引用：Java-8-Lambda-与四类方法引用五步对照" class="headerlink" title="从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照"></a>从匿名内部类到方法引用：Java 8 Lambda 与四类方法引用五步对照</h1><p>[toc]</p>
+<p>同一段逻辑，为什么有人写 5 行匿名内部类，有人只写 <code>Person::getName</code>？<code>list.forEach(System.out::println)</code> 你天天在写，但它到底”引用”了什么、编译器又替你生成了什么？</p>
+<p>本文用一条贯穿全文的对照主线——<strong>先写 Lambda 原式，再写等价的方法引用简式</strong>——把 Lambda 语法、函数式接口、四类方法引用、构造器引用和数组引用一次讲清。先给结论：<strong>方法引用就是 Lambda 体的简写，签名必须与目标函数式接口匹配；而 Lambda 能捕获的外层局部变量，必须是 <code>final</code> 或事实上不可变（effectively final）的。</strong></p>
+<span id="more"></span>
+
+<h2 id="一、Lambda-语法"><a href="#一、Lambda-语法" class="headerlink" title="一、Lambda 语法"></a>一、Lambda 语法</h2><p>Java 8 引入了一个新的操作符 <code>-&gt;</code>，称为箭头操作符或 Lambda 操作符，它把 Lambda 表达式拆成两部分：</p>
+<ul>
+<li>左侧：Lambda 表达式的参数列表；</li>
+<li>右侧：Lambda 体，即要执行的功能。</li>
+</ul>
+<p>它主要替代了 Java 7 之前实现函数式接口必须写匿名内部类的繁琐写法。语法格式有两种：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">LambdaCase</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/**</span></span><br><span class="line"><span class="comment">     * 语法格式</span></span><br><span class="line"><span class="comment">     */</span></span><br><span class="line">    <span class="meta">@Test</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">grammar</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="comment">// 1、(parameters, ...) -&gt; expression</span></span><br><span class="line">        <span class="comment">// expression 只能是一条语句；若是返回值语句，无需写 return，直接写表达式</span></span><br><span class="line">        <span class="type">IDemo</span> <span class="variable">demo</span> <span class="operator">=</span> (param) -&gt; param + <span class="string">&quot;123&quot;</span>;</span><br><span class="line">        System.out.println(demo.output(<span class="string">&quot;张三&quot;</span>));</span><br><span class="line"></span><br><span class="line">        <span class="comment">// 2、(parameters, ...) -&gt; &#123; expressions; &#125;</span></span><br><span class="line">        <span class="comment">// expressions 可以是一条或多条语句；若是返回值语句，必须写 return</span></span><br><span class="line">        <span class="type">IDemo</span> <span class="variable">demo1</span> <span class="operator">=</span> (param) -&gt; &#123;</span><br><span class="line">            param = param + <span class="string">&quot;123&quot;</span>;</span><br><span class="line">            <span class="keyword">return</span> param;</span><br><span class="line">        &#125;;</span><br><span class="line">        System.out.println(demo1.output(<span class="string">&quot;李四&quot;</span>));</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/**</span></span><br><span class="line"><span class="comment">     * 变量作用域</span></span><br><span class="line"><span class="comment">     */</span></span><br><span class="line">    <span class="meta">@Test</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">variableScope</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">final</span> <span class="type">String</span> <span class="variable">VARIABLE</span> <span class="operator">=</span> <span class="string">&quot;Hello! &quot;</span>;</span><br><span class="line">        <span class="type">String</span> <span class="variable">variable</span> <span class="operator">=</span> <span class="string">&quot;Hi! &quot;</span>; <span class="comment">// 定义后未重新赋值，即 effectively final</span></span><br><span class="line">        <span class="type">IDemo</span> <span class="variable">demo</span> <span class="operator">=</span> param -&gt; &#123;</span><br><span class="line">            <span class="comment">// VARIABLE = VARIABLE + param; // 编译错误：final 变量不能重新赋值</span></span><br><span class="line">            <span class="comment">// variable = variable + param; // 编译错误：effectively final 变量不能在 Lambda 中修改</span></span><br><span class="line">            <span class="keyword">return</span> variable + param;</span><br><span class="line">        &#125;;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">// 经典编译错误示范：</span></span><br><span class="line">    <span class="comment">// String s = &quot;a&quot;;</span></span><br><span class="line">    <span class="comment">// IDemo bad = p -&gt; &#123; s = s + p; return s; &#125;;</span></span><br><span class="line">    <span class="comment">// 报错：local variables referenced from a lambda expression must be final or effectively final</span></span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">interface</span> <span class="title class_">IDemo</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="type">String</span> <span class="title function_">output</span><span class="params">(String param)</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="变量捕获：effectively-final-到底怎么算"><a href="#变量捕获：effectively-final-到底怎么算" class="headerlink" title="变量捕获：effectively final 到底怎么算"></a>变量捕获：effectively final 到底怎么算</h3><p>Lambda 可以捕获的外层局部变量，必须满足 <code>final</code> 或<strong>事实上不可变（effectively final）</strong>——也就是定义之后没有被重新赋值。这一规则来自 JLS §15.27.2：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;外层局部变量&quot;] --&gt; B&#123;&quot;定义后是否&lt;br/&gt;被重新赋值?&quot;&#125;
+    B -- 否 --&gt; C[&quot;effectively final&lt;br/&gt;可捕获，编译通过&quot;]
+    B -- 是 --&gt; D[&quot;非 effectively final&lt;br/&gt;编译错误&quot;]
+    C --&gt; E[&quot;Lambda 体内只能读取&lt;br/&gt;不能修改&quot;]
+    F[&quot;静态字段 / 实例字段&quot;] --&gt; G[&quot;不受 effectively final 限制&lt;br/&gt;可读写&quot;]</code></pre>
+
+<p>要点：</p>
+<ul>
+<li>不必显式写 <code>final</code>。只要定义后没有重新赋值，Java 8 起就隐式具备 final 语义，可以直接捕获——这正是”effectively final”的含义。</li>
+<li>一旦在 Lambda 内外任一处重新赋值，就失去 effectively final 资格，编译失败。上面 <code>variableScope()</code> 里被注释掉的两行就是典型反例。</li>
+<li><strong>静态字段和实例字段不受此限制</strong>：它们存放在堆上，Lambda 捕获的是对象引用而非栈上的局部副本，因此可以在 Lambda 体内修改（本例注释里提到的”全局变量不受影响”指的就是这一点）。</li>
+</ul>
+<blockquote>
+<p>顺带解释一个常见疑问：为什么局部变量要这个限制？因为局部变量存于栈帧，Lambda 可能在方法返回之后才执行，直接捕获栈变量会悬空；Java 的做法是捕获其<strong>值的副本</strong>，为避免副本与原变量不一致，索性要求它不可变。</p>
+</blockquote>
+<h2 id="二、函数式接口"><a href="#二、函数式接口" class="headerlink" title="二、函数式接口"></a>二、函数式接口</h2><ul>
+<li><p><strong>函数式接口（Functional Interface）</strong>：<strong>有且仅有一个抽象方法</strong>的接口；可以有多个默认方法（<code>default</code>）和静态方法（<code>static</code>），也可以有来自 <code>Object</code> 的公共方法。Lambda 表达式本身没有方法名，只有唯一一个抽象方法时，编译器才能确定它实现的是哪个方法。</p>
+</li>
+<li><p>用 <strong><code>@FunctionalInterface</code> 注解</strong>可以标明该接口为函数式接口，编译时若不符合条件（例如出现第二个抽象方法）就会报错。该注解可选，但建议加上。</p>
+</li>
+<li><p>通常不需要自己写函数式接口，<code>java.util.function</code> 包已提供内置的<strong>四大核心函数式接口</strong>。</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210313210454997.png" alt="image-20210313210454997"></p>
+</li>
+<li><p>四大内置接口还有许多子接口，例如 <code>BiFunction</code>、<code>UnaryOperator</code>、<code>BinaryOperator</code> 等：</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210313210542064.png" alt="image-20210313210542064"></p>
+</li>
+</ul>
+<p>图容易失效，文字签名才是可检索、可核对的硬依据。四大核心接口关系如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    SAM[&quot;函数式接口 SAM&lt;br/&gt;有且仅有一个抽象方法&quot;] --&gt; FN[&quot;Function&amp;lt;T,R&amp;gt;&lt;br/&gt;R apply(T)&quot;]
+    SAM --&gt; SU[&quot;Supplier&amp;lt;T&amp;gt;&lt;br/&gt;T get()&quot;]
+    SAM --&gt; CO[&quot;Consumer&amp;lt;T&amp;gt;&lt;br/&gt;void accept(T)&quot;]
+    SAM --&gt; PR[&quot;Predicate&amp;lt;T&amp;gt;&lt;br/&gt;boolean test(T)&quot;]
+    FN --&gt; FN1[&quot;andThen / compose&lt;br/&gt;组合函数&quot;]
+    PR --&gt; PR1[&quot;and / or / negate&lt;br/&gt;组合断言&quot;]
+    classDef center fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
+    class SAM center</code></pre>
+
+<p>四大内置接口签名对照表：</p>
+<table>
+<thead>
+<tr>
+<th>接口</th>
+<th>签名</th>
+<th>参数</th>
+<th>返回</th>
+<th>典型用法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>Function&lt;T,R&gt;</code></td>
+<td><code>R apply(T t)</code></td>
+<td>1 个 T</td>
+<td>R</td>
+<td>转换：<code>Person::getName</code></td>
+</tr>
+<tr>
+<td><code>Supplier&lt;T&gt;</code></td>
+<td><code>T get()</code></td>
+<td>0</td>
+<td>T</td>
+<td>供给：<code>() -&gt; new Person()</code></td>
+</tr>
+<tr>
+<td><code>Consumer&lt;T&gt;</code></td>
+<td><code>void accept(T t)</code></td>
+<td>1 个 T</td>
+<td>void</td>
+<td>消费：<code>System.out::println</code></td>
+</tr>
+<tr>
+<td><code>Predicate&lt;T&gt;</code></td>
+<td><code>boolean test(T t)</code></td>
+<td>1 个 T</td>
+<td>boolean</td>
+<td>判断：<code>p -&gt; p.getAge() &gt; 18</code></td>
+</tr>
+</tbody></table>
+<p>补充两点（均为 Java 8 <code>java.util.function</code> 既有能力，并非后续版本新增）：</p>
+<ul>
+<li>双参数场景用 <code>BiFunction&lt;T,U,R&gt;</code>，签名 <code>R apply(T t, U u)</code>，例如后文的 <code>Man::new</code>。</li>
+<li><code>Function</code> 提供 <code>andThen</code> &#x2F; <code>compose</code> 做函数组合，<code>Predicate</code> 提供 <code>and</code> &#x2F; <code>or</code> &#x2F; <code>negate</code> 做断言组合，可以把多个简单函数拼成复杂逻辑。</li>
+</ul>
+<blockquote>
+<p>注：表中的 <code>Function</code> &#x2F; <code>Supplier</code> &#x2F; <code>Consumer</code> &#x2F; <code>Predicate</code> 均为 Java 8 引入，签名在 JDK 17 &#x2F; 21 &#x2F; 25 上保持稳定（截至 2026-11）。</p>
+</blockquote>
+<h2 id="三、方法引用"><a href="#三、方法引用" class="headerlink" title="三、方法引用"></a>三、方法引用</h2><p>当要传递给 Lambda 体的操作，已经有现成的方法实现了，就可以使用方法引用。核心规则有两条：</p>
+<ol>
+<li>方法引用所引用方法的参数列表与返回值类型，必须与函数式接口中抽象方法的参数列表和返回值类型一致；</li>
+<li>若 Lambda 参数列表的第一个参数是实例方法的调用者，第二个参数（或无参）是实例方法的参数，则可写成 <code>类名::实例方法名</code>。</li>
+</ol>
+<p>Lambda 要落到具体类型上才成立，这个类型就是函数式接口；而当 Lambda 体只是调用一个已存在的方法时，就可以进一步简写成方法引用。判断路径如下：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    L[&quot;Lambda 表达式&quot;] --&gt; Q&#123;&quot;函数体是否只调用&lt;br/&gt;一个已存在的方法?&quot;&#125;
+    Q -- 否 --&gt; KEEP[&quot;保留 Lambda 表达式&quot;]
+    Q -- 是 --&gt; S&#123;&quot;该方法的接收者是谁?&quot;&#125;
+    S -- 类 + 静态方法 --&gt; R1[&quot;类名::静态方法&quot;]
+    S -- 已有对象 + 实例方法 --&gt; R2[&quot;对象::实例方法&quot;]
+    S -- Lambda 首参作为接收者 --&gt; R3[&quot;类名::实例方法&quot;]</code></pre>
+
+<p>三种形式各自的对应关系：</p>
+<ul>
+<li><strong>类::静态方法</strong>：Lambda 的参数就是静态方法的参数，表达式是执行该静态方法；</li>
+<li><strong>对象::实例方法</strong>：接收者是一个已有的对象，Lambda 的参数是实例方法的参数（可无参），表达式是”对象调用实例方法”；</li>
+<li><strong>类::实例方法</strong>：Lambda 的第一个参数作为接收者，其余参数作为实例方法的参数，表达式是”参数对象调用实例方法”。</li>
+</ul>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br><span class="line">61</span><br><span class="line">62</span><br><span class="line">63</span><br><span class="line">64</span><br><span class="line">65</span><br><span class="line">66</span><br><span class="line">67</span><br><span class="line">68</span><br><span class="line">69</span><br><span class="line">70</span><br><span class="line">71</span><br><span class="line">72</span><br><span class="line">73</span><br><span class="line">74</span><br><span class="line">75</span><br><span class="line">76</span><br><span class="line">77</span><br><span class="line">78</span><br><span class="line">79</span><br><span class="line">80</span><br><span class="line">81</span><br><span class="line">82</span><br><span class="line">83</span><br><span class="line">84</span><br><span class="line">85</span><br><span class="line">86</span><br><span class="line">87</span><br><span class="line">88</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">/**</span></span><br><span class="line"><span class="comment"> * 方法引用示例</span></span><br><span class="line"><span class="comment"> * 核心：方法签名必须与目标函数式接口的抽象方法一致</span></span><br><span class="line"><span class="comment"> */</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">MethodRefCase</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/**</span></span><br><span class="line"><span class="comment">     * 类::实例方法</span></span><br><span class="line"><span class="comment">     * Lambda 的第一个参数是实例方法的调用者，第二个参数（或无参）是该方法的参数</span></span><br><span class="line"><span class="comment">     */</span></span><br><span class="line">    <span class="meta">@Test</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">classInstanceMethod</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="type">Person</span> <span class="variable">person</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Person</span>(<span class="string">&quot;张三&quot;</span>, <span class="number">123</span>);</span><br><span class="line">        <span class="type">Function</span>&lt;Person, String&gt; <span class="variable">function</span> <span class="operator">=</span> e -&gt; e.getName();</span><br><span class="line">        System.out.println(function.apply(person));</span><br><span class="line">        System.out.println(<span class="string">&quot;============================&quot;</span>);</span><br><span class="line">        <span class="type">Function</span>&lt;Person, String&gt; <span class="variable">function1</span> <span class="operator">=</span> Person::getName;</span><br><span class="line">        System.out.println(function1.apply(person));</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/**</span></span><br><span class="line"><span class="comment">     * 类::静态方法</span></span><br><span class="line"><span class="comment">     * Lambda 的参数就是静态方法的参数</span></span><br><span class="line"><span class="comment">     */</span></span><br><span class="line">    <span class="meta">@Test</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">classStaticMethod</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="type">Function</span>&lt;String, Integer&gt; <span class="variable">function</span> <span class="operator">=</span> (str) -&gt; Integer.valueOf(str);</span><br><span class="line">        System.out.println(function.apply(<span class="string">&quot;1&quot;</span>));</span><br><span class="line">        System.out.println(<span class="string">&quot;==================================&quot;</span>);</span><br><span class="line">        <span class="type">Function</span>&lt;String, Integer&gt; <span class="variable">function1</span> <span class="operator">=</span> Integer::valueOf;</span><br><span class="line">        System.out.println(function1.apply(<span class="string">&quot;2&quot;</span>));</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/**</span></span><br><span class="line"><span class="comment">     * 对象::实例方法</span></span><br><span class="line"><span class="comment">     * 接收者是已有对象，Lambda 的参数是该实例方法的参数（可无参）</span></span><br><span class="line"><span class="comment">     */</span></span><br><span class="line">    <span class="meta">@Test</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">instanceMethod</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="type">Person</span> <span class="variable">person</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Person</span>(<span class="string">&quot;张三&quot;</span>, <span class="number">123</span>);</span><br><span class="line">        <span class="type">Function</span>&lt;String, Person&gt; <span class="variable">function</span> <span class="operator">=</span> (x) -&gt; person.setName(x);</span><br><span class="line">        System.out.println(function.apply(<span class="string">&quot;李四&quot;</span>).toString());</span><br><span class="line">        System.out.println(<span class="string">&quot;====================&quot;</span>);</span><br><span class="line">        <span class="type">Function</span>&lt;String, Person&gt; <span class="variable">function1</span> <span class="operator">=</span> person::setName;</span><br><span class="line">        System.out.println(function1.apply(<span class="string">&quot;王五&quot;</span>));</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">Person</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> String name;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> Integer age;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">Person</span><span class="params">()</span> &#123;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">Person</span><span class="params">(String name, Integer age)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.name = name;</span><br><span class="line">        <span class="built_in">this</span>.age = age;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">String</span> <span class="title function_">getName</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> <span class="built_in">this</span>.name;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">Person</span> <span class="title function_">setName</span><span class="params">(String name)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.name = name;</span><br><span class="line">        <span class="keyword">return</span> <span class="built_in">this</span>;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">Person</span> <span class="title function_">setAge</span><span class="params">(Integer age)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.age = age;</span><br><span class="line">        <span class="keyword">return</span> <span class="built_in">this</span>;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">Integer</span> <span class="title function_">getAge</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> <span class="built_in">this</span>.age;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">String</span> <span class="title function_">toString</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;Person&#123;&quot;</span> +</span><br><span class="line">                <span class="string">&quot;name=&#x27;&quot;</span> + name + <span class="string">&#x27;\&#x27;&#x27;</span> +</span><br><span class="line">                <span class="string">&quot;, age=&quot;</span> + age +</span><br><span class="line">                <span class="string">&#x27;&#125;&#x27;</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>踩坑提示：当方法存在多个重载时，方法引用可能因目标类型不足而编译歧义，例如 <code>Integer::parseInt</code> 有 <code>parseInt(String)</code> 和 <code>parseInt(String, int)</code> 两个重载。此时需要显式指定目标函数式接口类型（如 <code>Function&lt;String, Integer&gt; f = Integer::parseInt;</code>）来帮助编译器消歧。</p>
+</blockquote>
+<h2 id="四、构造器引用"><a href="#四、构造器引用" class="headerlink" title="四、构造器引用"></a>四、构造器引用</h2><p>除了调用现有方法，”创建对象”同样可以引用。语法是 <code>类名::new</code>，规则是构造器的参数列表要与函数式接口中抽象方法的参数列表一致：Lambda 的参数列表即构造方法参数，Lambda 体即调用构造方法。</p>
+<pre><code class="highlight mermaid">flowchart LR
+    A[&quot;类名::new&quot;] --&gt; B[&quot;BiFunction&amp;lt;String,Integer,Man&amp;gt;&lt;br/&gt;Man apply(String, Integer)&quot;]
+    C[&quot;类型[]::new&quot;] --&gt; D[&quot;Function&amp;lt;Integer,String[]&amp;gt;&lt;br/&gt;String[] apply(Integer)&quot;]</code></pre>
+
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">ConstructorRef</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/**</span></span><br><span class="line"><span class="comment">     * 类名::new</span></span><br><span class="line"><span class="comment">     * 构造器参数列表要与函数式接口中抽象方法的参数列表一致</span></span><br><span class="line"><span class="comment">     */</span></span><br><span class="line">    <span class="meta">@Test</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">classNew</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="type">BiFunction</span>&lt;String, Integer, Man&gt; <span class="variable">function</span> <span class="operator">=</span> (name, age) -&gt; <span class="keyword">new</span> <span class="title class_">Man</span>(name, age);</span><br><span class="line">        System.out.println(function.apply(<span class="string">&quot;张三&quot;</span>, <span class="number">23</span>).toString());</span><br><span class="line">        System.out.println(<span class="string">&quot;=================================&quot;</span>);</span><br><span class="line">        <span class="type">BiFunction</span>&lt;String, Integer, Man&gt; <span class="variable">function1</span> <span class="operator">=</span> Man::<span class="keyword">new</span>;</span><br><span class="line">        System.out.println(function1.apply(<span class="string">&quot;张三&quot;</span>, <span class="number">23</span>).toString());</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">Man</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> String name;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">private</span> Integer age;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">Man</span><span class="params">()</span> &#123;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">Man</span><span class="params">(String name, Integer age)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.name = name;</span><br><span class="line">        <span class="built_in">this</span>.age = age;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">String</span> <span class="title function_">toString</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;Man&#123;&quot;</span> +</span><br><span class="line">                <span class="string">&quot;name=&#x27;&quot;</span> + name + <span class="string">&#x27;\&#x27;&#x27;</span> +</span><br><span class="line">                <span class="string">&quot;, age=&quot;</span> + age +</span><br><span class="line">                <span class="string">&#x27;&#125;&#x27;</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h2 id="五、数组引用"><a href="#五、数组引用" class="headerlink" title="五、数组引用"></a>五、数组引用</h2><p>数组引用写作 <code>类型[]::new</code>，参数就是数组长度，等价于 Lambda 里的 <code>new 类型[长度]</code>：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">ArrayRef</span> &#123;</span><br><span class="line"></span><br><span class="line">    <span class="comment">/**</span></span><br><span class="line"><span class="comment">     * 数组引用</span></span><br><span class="line"><span class="comment">     * 类型[]::new</span></span><br><span class="line"><span class="comment">     */</span></span><br><span class="line">    <span class="meta">@Test</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">arrayRef</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="type">Function</span>&lt;Integer, String[]&gt; <span class="variable">function</span> <span class="operator">=</span> (args) -&gt; <span class="keyword">new</span> <span class="title class_">String</span>[args];</span><br><span class="line">        <span class="type">String</span>[] <span class="variable">strs</span> <span class="operator">=</span> function.apply(<span class="number">10</span>);</span><br><span class="line">        System.out.println(strs.length);</span><br><span class="line">        System.out.println(<span class="string">&quot;=============================&quot;</span>);</span><br><span class="line">        <span class="type">Function</span>&lt;Integer, String[]&gt; <span class="variable">function1</span> <span class="operator">=</span> String[]::<span class="keyword">new</span>;</span><br><span class="line">        System.out.println(function1.apply(<span class="number">20</span>).length);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>五种形式的对照可归纳为一张表：</p>
+<table>
+<thead>
+<tr>
+<th>特性</th>
+<th>Lambda 原式</th>
+<th>方法引用式</th>
+<th>适用条件</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>类::实例方法</td>
+<td><code>e -&gt; e.getName()</code></td>
+<td><code>Person::getName</code></td>
+<td>首参是接收者</td>
+</tr>
+<tr>
+<td>类::静态方法</td>
+<td><code>str -&gt; Integer.valueOf(str)</code></td>
+<td><code>Integer::valueOf</code></td>
+<td>参数是静态方法参数</td>
+</tr>
+<tr>
+<td>对象::实例方法</td>
+<td><code>x -&gt; person.setName(x)</code></td>
+<td><code>person::setName</code></td>
+<td>接收者是已有对象</td>
+</tr>
+<tr>
+<td>构造器引用</td>
+<td><code>(n, a) -&gt; new Man(n, a)</code></td>
+<td><code>Man::new</code></td>
+<td>参数匹配构造器</td>
+</tr>
+<tr>
+<td>数组引用</td>
+<td><code>n -&gt; new String[n]</code></td>
+<td><code>String[]::new</code></td>
+<td>参数是数组长度</td>
+</tr>
+</tbody></table>
+<h2 id="六、原理与版本适用说明"><a href="#六、原理与版本适用说明" class="headerlink" title="六、原理与版本适用说明"></a>六、原理与版本适用说明</h2><h3 id="6-1-Lambda-不是匿名内部类的语法糖"><a href="#6-1-Lambda-不是匿名内部类的语法糖" class="headerlink" title="6.1 Lambda 不是匿名内部类的语法糖"></a>6.1 Lambda 不是匿名内部类的语法糖</h3><p>一个反常识的事实：<strong>Lambda 在字节码层面并不生成匿名内部类的 <code>.class</code> 文件</strong>。javac 会生成一条 <code>invokedynamic</code> 指令，首次执行时由引导方法调用 <code>LambdaMetafactory</code> 动态生成并链接调用点（CallSite），之后复用。方法引用走的是同一套机制，只是直接指向已有方法，更利于 JIT 优化。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant Javac as javac
+    participant Site as 调用点
+    participant Meta as LambdaMetafactory
+    participant Target as 目标方法
+    Javac-&gt;&gt;Site: 生成 invokedynamic 指令
+    Note over Site: 不生成匿名内部类 .class 文件&lt;br/&gt;首次执行时才做动态调用点绑定
+    Site-&gt;&gt;Meta: 首次执行，触发引导方法
+    Note over Meta: 生成并链接 CallSite&lt;br/&gt;之后复用，利于JIT优化
+    Meta-&gt;&gt;Target: 转发到目标方法 / 方法引用实现
+    Target--&gt;&gt;Site: 返回结果</code></pre>
+
+<p>匿名内部类与 Lambda 的差异：</p>
+<table>
+<thead>
+<tr>
+<th>维度</th>
+<th>匿名内部类</th>
+<th>Lambda</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>编译产物</td>
+<td>生成独立 <code>.class</code> 文件</td>
+<td><code>invokedynamic</code> + <code>LambdaMetafactory</code>，通常无独立类</td>
+</tr>
+<tr>
+<td><code>this</code> 指向</td>
+<td>指向匿名内部类自身</td>
+<td>指向外围类实例</td>
+</tr>
+<tr>
+<td>性能</td>
+<td>每次加载类、创建对象</td>
+<td>首次引导后复用 CallSite，更利于 JIT</td>
+</tr>
+<tr>
+<td>适用</td>
+<td>需要状态或多个方法</td>
+<td>单一抽象方法的函数式接口</td>
+</tr>
+</tbody></table>
+<h3 id="6-2-适用版本（截至-2026-11）"><a href="#6-2-适用版本（截至-2026-11）" class="headerlink" title="6.2 适用版本（截至 2026-11）"></a>6.2 适用版本（截至 2026-11）</h3><ul>
+<li>本文所有 <code>-&gt;</code>、<code>::</code>、<code>java.util.function</code> 接口均为 <strong>Java 8</strong> 起提供的能力，在 JDK 17 &#x2F; 21 &#x2F; 25 上语法与核心行为保持稳定。</li>
+<li>Java 16 起可用 <code>Stream.toList()</code> 替代 Java 8 的 <code>collect(Collectors.toList())</code>——后者返回可变 <code>ArrayList</code>，前者返回不可变列表，迁移时注意语义差异。</li>
+<li>Java 21 引入虚拟线程（JEP 444）后，<code>Executors.newVirtualThreadPerTaskExecutor()</code> 常以 Lambda 形式提交任务；虚拟线程与 Lambda 捕获 &#x2F; 方法引用的具体交互行为是否有变更「待核实」，本文不作定论。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“Lambda 必须把局部变量显式声明为 <code>final</code>“<strong>：不必。<code>final</code> 或</strong>事实上不可变（effectively final）</strong>即可，只要定义后未重新赋值。</li>
+<li>**”Lambda 是匿名内部类的语法糖”**：不是。字节码层面走 <code>invokedynamic</code> + <code>LambdaMetafactory</code>，通常不生成独立的 <code>.class</code> 文件，<code>this</code> 也仍指向外围类。</li>
+<li><strong>“函数式接口只要有一个参数或一个无参方法就行”<strong>：错误。准确定义是</strong>有且仅有一个抽象方法</strong>，参数个数不是判断依据；<code>default</code> &#x2F; <code>static</code> 方法和来自 <code>Object</code> 的公共方法都不算。</li>
+<li>**”方法引用可以随便简写”**：不行。引用方法的参数列表与返回值类型必须与目标函数式接口的抽象方法一致，重载场景还需显式指定目标类型消歧。</li>
+<li>**”四大接口只有图里那四个”**：图只是核心概览；还有 <code>BiFunction</code>、<code>UnaryOperator</code>、<code>BinaryOperator</code> 等大量子接口，文字签名以第二节表格为准。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>Lambda 用 <code>-&gt;</code> 分隔参数与函数体，单表达式语句无需写 <code>return</code>，多语句块必须写。</li>
+<li>变量捕获只接受 <code>final</code> 或 effectively final 的外层局部变量；静态字段与实例字段不受此限制。</li>
+<li>函数式接口有且仅有一个抽象方法；四大核心接口是 <code>Function</code> &#x2F; <code>Supplier</code> &#x2F; <code>Consumer</code> &#x2F; <code>Predicate</code>，签名见正文表格。</li>
+<li>方法引用是 Lambda 体的简写，分”类::静态””对象::实例””类::实例”三类，另有构造器引用 <code>类名::new</code> 与数组引用 <code>类型[]::new</code>，签名必须与目标接口匹配。</li>
+<li>Lambda 底层是 <code>invokedynamic</code> + <code>LambdaMetafactory</code>，并非匿名内部类语法糖；相关能力自 Java 8 起可用，在 JDK 17 &#x2F; 21 &#x2F; 25 上保持稳定。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/Lambda/" rel="tag"># Lambda</a>
+              <a href="/tags/%E5%87%BD%E6%95%B0%E5%BC%8F%E6%8E%A5%E5%8F%A3/" rel="tag"># 函数式接口</a>
+              <a href="/tags/Stream/" rel="tag"># Stream</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2019/06/28/%E6%B7%B1%E5%85%A5%E4%BA%86%E8%A7%A3JVM-%E5%86%85%E5%AD%98%E6%A8%A1%E5%9E%8B/" rel="prev" title="5 块内存 + 2 类线程归属：一张图讲透 JVM 运行时数据区">
+                  <i class="fa fa-angle-left"></i> 5 块内存 + 2 类线程归属：一张图讲透 JVM 运行时数据区
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2019/07/13/MySQL%E7%B4%A2%E5%BC%95%E6%B7%B1%E5%85%A5%E7%90%86%E8%A7%A3/" rel="next" title="从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑">
+                  从一块磁盘到一棵 B+树：MySQL 索引的底层逻辑 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

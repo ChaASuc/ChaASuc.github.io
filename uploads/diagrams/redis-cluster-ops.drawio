@@ -1,0 +1,38 @@
+<mxGraphModel dx="980" dy="300" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="1080" pageHeight="380" math="0" shadow="0">
+  <root>
+    <mxCell id="0"/>
+    <mxCell id="1" parent="0"/>
+    <mxCell id="title" value="Cluster 扩缩容六步闭环：加节点 → 分槽 → 挂从 → 删从 → 迁槽 → 删主" style="text;html=1;align=center;verticalAlign=middle;fontSize=19;fontStyle=1;fontColor=#0F172A;" vertex="1" parent="1">
+      <mxGeometry x="100" y="10" width="780" height="30" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="s1" value="① add-node&#10;加主节点 8007&#10;此时无槽位" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#2563EB;strokeWidth=1.5;fontColor=#475569;align=center;verticalAlign=middle;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="25" y="70" width="140" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="s2" value="② reshard&#10;分配槽位&#10;分槽后可读写入" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEF3C7;strokeColor=#D97706;strokeWidth=1.5;fontColor=#475569;align=center;verticalAlign=middle;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="185" y="70" width="140" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="s3" value="③ replicate&#10;8008 挂为从节点&#10;指定主节点 ID" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DCFCE7;strokeColor=#16A34A;strokeWidth=1.5;fontColor=#475569;align=center;verticalAlign=middle;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="345" y="70" width="140" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="s4" value="④ del-node&#10;删从节点 8008&#10;简单，无槽位" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E2E8F0;strokeColor=#64748B;strokeWidth=1.5;fontColor=#475569;align=center;verticalAlign=middle;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="505" y="70" width="140" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="s5" value="⑤ reshard&#10;先迁走 8007 槽位&#10;否则丢数据！" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FEE2E2;strokeColor=#DC2626;strokeWidth=1.5;fontColor=#475569;align=center;verticalAlign=middle;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="665" y="70" width="140" height="70" as="geometry"/>
+    </mxCell>
+    <mxCell id="s6" value="⑥ del-node&#10;删主节点 8007&#10;还原初始状态" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E2E8F0;strokeColor=#64748B;strokeWidth=1.5;fontColor=#475569;align=center;verticalAlign=middle;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="825" y="70" width="140" height="70" as="geometry"/>
+    </mxCell>
+
+    <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563EB;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="s1" target="s2"><mxGeometry relative="1" as="geometry"/></mxCell>
+    <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563EB;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="s2" target="s3"><mxGeometry relative="1" as="geometry"/></mxCell>
+    <mxCell id="e3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563EB;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="s3" target="s4"><mxGeometry relative="1" as="geometry"/></mxCell>
+    <mxCell id="e4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563EB;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="s4" target="s5"><mxGeometry relative="1" as="geometry"/></mxCell>
+    <mxCell id="e5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563EB;strokeWidth=2;endArrow=block;" edge="1" parent="1" source="s5" target="s6"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+    <mxCell id="notes" value="关键规则（照做不踩坑）&#10;· 节点加入集群只是拿到“入场券”——没有槽位就不能存数据，必须 reshard 分槽&#10;· 删从节点很简单（不持槽位）；删主节点必须先迁走槽位，否则连同数据一起丢失&#10;· reshard 交互一次只能指定一个接收节点；要均分到多个节点需多次执行" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#DBEAFE;strokeColor=#93C5FD;fontColor=#1E3A8A;align=left;verticalAlign=top;spacing=10;spacingTop=6;fontSize=12;" vertex="1" parent="1">
+      <mxGeometry x="25" y="175" width="940" height="100" as="geometry"/>
+    </mxCell>
+  </root>
+</mxGraphModel>

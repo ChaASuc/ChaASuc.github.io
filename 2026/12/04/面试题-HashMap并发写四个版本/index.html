@@ -1,0 +1,588 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="HashMap 并发写实测：JDK 7 成环、JDK 8&#x2F;17&#x2F;21 卡在红黑树，四个版本都在丢数据“HashMap 线程不安全”是背得最熟的结论，但追问一句”怎么个不安全法”多数人只会答 JDK 7 头插成环——这在 JDK 8 之后已经不是主要死法了。实测里 8 个线程各灌 2 万个 key，JDK 7 卡在 transfer（头插扩容成环），而 JDK 8&#x2F;17">
+<meta property="og:type" content="article">
+<meta property="og:title" content="HashMap 并发写实测：JDK 7 成环、JDK 8&#x2F;17&#x2F;21 卡在红黑树，四个版本都在丢数据">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-HashMap%E5%B9%B6%E5%8F%91%E5%86%99%E5%9B%9B%E4%B8%AA%E7%89%88%E6%9C%AC/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="HashMap 并发写实测：JDK 7 成环、JDK 8&#x2F;17&#x2F;21 卡在红黑树，四个版本都在丢数据“HashMap 线程不安全”是背得最熟的结论，但追问一句”怎么个不安全法”多数人只会答 JDK 7 头插成环——这在 JDK 8 之后已经不是主要死法了。实测里 8 个线程各灌 2 万个 key，JDK 7 卡在 transfer（头插扩容成环），而 JDK 8&#x2F;17">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-03T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-03T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="并发">
+<meta property="article:tag" content="面试">
+<meta property="article:tag" content="HashMap">
+<meta property="article:tag" content="ConcurrentHashMap">
+<meta property="article:tag" content="JDK版本">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-HashMap%E5%B9%B6%E5%8F%91%E5%86%99%E5%9B%9B%E4%B8%AA%E7%89%88%E6%9C%AC/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-HashMap%E5%B9%B6%E5%8F%91%E5%86%99%E5%9B%9B%E4%B8%AA%E7%89%88%E6%9C%AC/","path":"2026/12/04/面试题-HashMap并发写四个版本/","title":"HashMap 并发写实测：JDK 7 成环、JDK 8/17/21 卡在红黑树，四个版本都在丢数据"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>HashMap 并发写实测：JDK 7 成环、JDK 8/17/21 卡在红黑树，四个版本都在丢数据 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#HashMap-%E5%B9%B6%E5%8F%91%E5%86%99%E5%AE%9E%E6%B5%8B%EF%BC%9AJDK-7-%E6%88%90%E7%8E%AF%E3%80%81JDK-8-17-21-%E5%8D%A1%E5%9C%A8%E7%BA%A2%E9%BB%91%E6%A0%91%EF%BC%8C%E5%9B%9B%E4%B8%AA%E7%89%88%E6%9C%AC%E9%83%BD%E5%9C%A8%E4%B8%A2%E6%95%B0%E6%8D%AE"><span class="nav-number">1.</span> <span class="nav-text">HashMap 并发写实测：JDK 7 成环、JDK 8&#x2F;17&#x2F;21 卡在红黑树，四个版本都在丢数据</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%AE%9E%E6%B5%8B%E8%AE%BE%E8%AE%A1%EF%BC%9A8-%E7%BA%BF%E7%A8%8B-%C3%97-2-%E4%B8%87-key-%C3%97-30-%E8%BD%AE"><span class="nav-number">1.1.</span> <span class="nav-text">一、实测设计：8 线程 × 2 万 key × 30 轮</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%88%86%E7%89%88%E6%9C%AC%E7%9C%8B%E6%AD%BB%E6%B3%95%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E2%80%9D%E5%A4%B4%E6%8F%92%E6%88%90%E7%8E%AF%E2%80%9D%E7%9A%84%E7%AD%94%E6%A1%88%E8%BF%87%E6%97%B6%E4%BA%86"><span class="nav-number">1.2.</span> <span class="nav-text">二、分版本看死法：为什么”头插成环”的答案过时了</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#JDK-7%EF%BC%9A%E7%BB%8F%E5%85%B8%E7%9A%84%E5%A4%B4%E6%8F%92%E6%89%A9%E5%AE%B9%E6%88%90%E7%8E%AF"><span class="nav-number">1.2.1.</span> <span class="nav-text">JDK 7：经典的头插扩容成环</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#JDK-8-17-21%EF%BC%9A%E6%94%B9%E5%B0%BE%E6%8F%92%E5%90%8E%EF%BC%8C%E6%AD%BB%E6%B3%95%E6%8D%A2%E6%88%90%E4%BA%86%E7%BA%A2%E9%BB%91%E6%A0%91"><span class="nav-number">1.2.2.</span> <span class="nav-text">JDK 8&#x2F;17&#x2F;21：改尾插后，死法换成了红黑树</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%AF%94-size-%E6%9B%B4%E9%9A%90%E8%94%BD%E7%9A%84%E5%9D%8F%E6%B3%95"><span class="nav-number">1.2.3.</span> <span class="nav-text">比 size 更隐蔽的坏法</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E9%80%90%E6%9D%A1%E4%BF%AE%E6%B3%95%EF%BC%9A%E4%BB%8E%E2%80%9D%E5%88%AB%E7%94%A8-HashMap%E2%80%9D%E5%88%B0%E2%80%9D%E6%80%8E%E4%B9%88%E8%AF%81%E6%98%8E%E5%AE%89%E5%85%A8%E2%80%9D"><span class="nav-number">1.3.</span> <span class="nav-text">三、逐条修法：从”别用 HashMap”到”怎么证明安全”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%90%BD%E5%9C%B0%EF%BC%9A%E4%BB%80%E4%B9%88%E6%97%B6%E5%80%99%E8%AF%A5%E8%AD%A6%E6%83%95"><span class="nav-number">1.4.</span> <span class="nav-text">四、落地：什么时候该警惕</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">五、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">六、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-HashMap%E5%B9%B6%E5%8F%91%E5%86%99%E5%9B%9B%E4%B8%AA%E7%89%88%E6%9C%AC/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="HashMap 并发写实测：JDK 7 成环、JDK 8&#x2F;17&#x2F;21 卡在红黑树，四个版本都在丢数据 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          HashMap 并发写实测：JDK 7 成环、JDK 8/17/21 卡在红黑树，四个版本都在丢数据
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-04 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-04T00:00:00+08:00">2026-12-04</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E9%9D%A2%E8%AF%95/" itemprop="url" rel="index"><span itemprop="name">面试</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>3 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="HashMap-并发写实测：JDK-7-成环、JDK-8-17-21-卡在红黑树，四个版本都在丢数据"><a href="#HashMap-并发写实测：JDK-7-成环、JDK-8-17-21-卡在红黑树，四个版本都在丢数据" class="headerlink" title="HashMap 并发写实测：JDK 7 成环、JDK 8&#x2F;17&#x2F;21 卡在红黑树，四个版本都在丢数据"></a>HashMap 并发写实测：JDK 7 成环、JDK 8&#x2F;17&#x2F;21 卡在红黑树，四个版本都在丢数据</h1><p>“HashMap 线程不安全”是背得最熟的结论，但追问一句”怎么个不安全法”多数人只会答 JDK 7 头插成环——这在 JDK 8 之后已经不是主要死法了。实测里 8 个线程各灌 2 万个 key，JDK 7 卡在 <code>transfer</code>（头插扩容成环），而 JDK 8&#x2F;17&#x2F;21 卡在<strong>红黑树代码</strong>（<code>putTreeVal</code>&#x2F;<code>root</code>&#x2F;<code>split</code>），四个版本都丢数据、都会卡死。更隐蔽的是”size 对但 key 查不到”——只盯 size 的测试会漏掉。这篇按 JDK 版本给实测证据，把”为什么不安全”讲透，再给逐条修法和落地检查清单。</p>
+<span id="more"></span>
+
+<h2 id="一、实测设计：8-线程-×-2-万-key-×-30-轮"><a href="#一、实测设计：8-线程-×-2-万-key-×-30-轮" class="headerlink" title="一、实测设计：8 线程 × 2 万 key × 30 轮"></a>一、实测设计：8 线程 × 2 万 key × 30 轮</h2><p>【实测】8 个线程同时往同一个 <code>HashMap</code> 放 2 万个不同的 key（共 16 万），重复 30 轮；对照组 <code>ConcurrentHashMap</code>。每轮 20 秒内没结束算”卡死”，并抓卡住线程的栈顶。环境：JDK 7u75（OpenJDK 参考实现）、8u261、17.0.11、21.0.9。</p>
+<table>
+<thead>
+<tr>
+<th>JDK</th>
+<th>size 不对的轮数（共 30）</th>
+<th>单轮最多丢</th>
+<th>卡死的轮数</th>
+<th><code>ConcurrentHashMap</code></th>
+</tr>
+</thead>
+<tbody><tr>
+<td>7u75（共 10 轮）</td>
+<td>3</td>
+<td>40,633</td>
+<td><strong>5</strong></td>
+<td>未测</td>
+</tr>
+<tr>
+<td>8u261</td>
+<td>19</td>
+<td>63,221</td>
+<td>2</td>
+<td>0 &#x2F; 30 错</td>
+</tr>
+<tr>
+<td>17.0.11</td>
+<td>21–25（两次运行）</td>
+<td>25,000–156,532</td>
+<td>3</td>
+<td>0 &#x2F; 30 错</td>
+</tr>
+<tr>
+<td>21.0.9</td>
+<td>19–21（两次运行）</td>
+<td>40,872–133,279</td>
+<td>4</td>
+<td>0 &#x2F; 30 错</td>
+</tr>
+</tbody></table>
+<p>四个版本<strong>没有一个安全</strong>：丢数据的轮数占 60%–83%，卡死约十分之一，而 <code>ConcurrentHashMap</code> 30 轮 0 错。</p>
+<h2 id="二、分版本看死法：为什么”头插成环”的答案过时了"><a href="#二、分版本看死法：为什么”头插成环”的答案过时了" class="headerlink" title="二、分版本看死法：为什么”头插成环”的答案过时了"></a>二、分版本看死法：为什么”头插成环”的答案过时了</h2><h3 id="JDK-7：经典的头插扩容成环"><a href="#JDK-7：经典的头插扩容成环" class="headerlink" title="JDK 7：经典的头插扩容成环"></a>JDK 7：经典的头插扩容成环</h3><p>卡住线程的栈顶是 <code>java.util.HashMap.transfer(HashMap.java:601)</code>，由 <code>resize</code> → <code>addEntry</code> → <code>put</code> 调用——JDK 7 扩容时头插法迁移链表，并发下两个线程互相改指针会形成环形链表，之后 <code>get</code> 沿环遍历，CPU 空转、永不退出。这是教科书答案，在 7u75 上 10 轮里复现了 5 轮卡死。</p>
+<p>注意实验边界：我只证明了”卡在 <code>transfer</code> 里不退出”，<strong>没有进一步检查链表是否真的成环</strong>——-stack 到 <code>transfer</code> 是强证据，但严格说”成环”这一步是推论。</p>
+<h3 id="JDK-8-17-21：改尾插后，死法换成了红黑树"><a href="#JDK-8-17-21：改尾插后，死法换成了红黑树" class="headerlink" title="JDK 8&#x2F;17&#x2F;21：改尾插后，死法换成了红黑树"></a>JDK 8&#x2F;17&#x2F;21：改尾插后，死法换成了红黑树</h3><p>JDK 8 把链表迁移改成尾插，理论上不会成环了。但实测中三个版本<strong>依然卡死</strong>，栈顶在红黑树代码：</p>
+<table>
+<thead>
+<tr>
+<th>JDK</th>
+<th>卡死栈顶</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>8u261</td>
+<td><code>HashMap$TreeNode.putTreeVal(HashMap.java:2017)</code></td>
+</tr>
+<tr>
+<td>17.0.11</td>
+<td><code>HashMap$TreeNode.root(HashMap.java:1975)</code>，由 <code>putTreeVal</code> 调用</td>
+</tr>
+<tr>
+<td>21.0.9</td>
+<td><code>HashMap$TreeNode.split(HashMap.java:2303)</code>，由 <code>resize</code> 调用</td>
+</tr>
+</tbody></table>
+<p>所以”JDK 8 尾插就不会死循环”是个不完整的结论：<strong>链表不成环了，但树化之后的并发操作照样能卡住</strong>。面试官若追问 JDK 8 之后的风险，答”红黑树的并发 put&#x2F;resize 仍可能死循环，实测可复现”能明显拉开差距。</p>
+<p>实验边界同样要说清：卡死率约十分之一是<strong>人为放大冲突</strong>的结果（8 线程同时灌满、桶容易树化），生产概率低得多但不是零；每个 JDK 只抓了一个线程栈样本，没测卡死线程的 CPU 占用；”为什么桶容易树化”没有验证。</p>
+<h3 id="比-size-更隐蔽的坏法"><a href="#比-size-更隐蔽的坏法" class="headerlink" title="比 size 更隐蔽的坏法"></a>比 size 更隐蔽的坏法</h3><p>JDK 21 里出现 1 轮”<strong>size 对但 key 查不到</strong>“——映射已经被破坏，但计数器看起来正常。这意味着”跑完看 size 对不对”的测试不足以证明安全：<code>ConcurrentHashMap</code> 对照轮次是”0&#x2F;30 错”（含内容校验），而 <code>HashMap</code> 的破坏可能是隐性的。</p>
+<h2 id="三、逐条修法：从”别用-HashMap”到”怎么证明安全”"><a href="#三、逐条修法：从”别用-HashMap”到”怎么证明安全”" class="headerlink" title="三、逐条修法：从”别用 HashMap”到”怎么证明安全”"></a>三、逐条修法：从”别用 HashMap”到”怎么证明安全”</h2><table>
+<thead>
+<tr>
+<th>暴露的问题</th>
+<th>修法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>并发 put 丢数据、size 不准</td>
+<td>换 <code>ConcurrentHashMap</code>（实测 30 轮 0 错），不要试图给 <code>HashMap</code> 外面套 <code>synchronized</code> 就完事——锁的粒度要覆盖全部访问路径</td>
+</tr>
+<tr>
+<td>JDK 8+ 红黑树并发卡死</td>
+<td>同上；<code>ConcurrentHashMap</code> 的分段&#x2F;CAS + 树化逻辑是专门为并发设计的</td>
+</tr>
+<tr>
+<td>“size 对但 key 查不到”的隐性损坏</td>
+<td>校验要<strong>同时比对 size 和逐 key 可查</strong>，只盯 size 的测试会漏</td>
+</tr>
+<tr>
+<td>“我的代码没出过问题”</td>
+<td>没出过事 ≠ 安全：本实验 30 轮里有 7–11 轮 size 正确，但这些轮次不代表没有竞态——低概率问题要靠设计规避，不靠测试放量</td>
+</tr>
+<tr>
+<td>需要复合操作（先查再放）</td>
+<td><code>putIfAbsent</code> &#x2F; <code>compute</code> 等原子方法，不要 <code>get</code> 后 <code>put</code> 两步走</td>
+</tr>
+</tbody></table>
+<h2 id="四、落地：什么时候该警惕"><a href="#四、落地：什么时候该警惕" class="headerlink" title="四、落地：什么时候该警惕"></a>四、落地：什么时候该警惕</h2><ol>
+<li><strong>本地缓存是重灾区</strong>：用 <code>HashMap</code> 做进程内缓存、计数器、去重集合，只要有多线程写入就必须换并发容器——这类代码往往”跑了好久没事”，因为并发窗口窄。</li>
+<li><strong><code>Collections.synchronizedMap</code> 的边界</strong>：它给每个方法加 <code>synchronized</code>，但<strong>复合操作（迭代、先查再改）仍需外部同步</strong>，且高竞争下串行瓶颈明显；多数场景直接用 <code>ConcurrentHashMap</code>。</li>
+<li><strong>读多写少且要复杂原子更新</strong>：<code>ConcurrentHashMap</code> 的 <code>compute</code>&#x2F;<code>computeIfAbsent</code> 够用，但要遵守”映射函数简短、不阻塞、不修改同一个 map”的约束（递归调用会踩坑，见后续《computeIfAbsent 递归陷阱》篇）。</li>
+<li><strong>配置类的静态 Map 若只在启动时写单线程读</strong>：可以用 <code>HashMap</code> 但要用 <code>final</code> 字段 + 安全发布（构造完成后再发布引用），避免”构造中逃逸”让人看到半初始化状态——这是”为什么单线程构建的 Map 可以不加锁”的边界。</li>
+</ol>
+<h2 id="五、常见误区澄清"><a href="#五、常见误区澄清" class="headerlink" title="五、常见误区澄清"></a>五、常见误区澄清</h2><ol>
+<li>**”JDK 8 改尾插就不会死循环了”**：链表不成环，但实测红黑树代码在 JDK 8&#x2F;17&#x2F;21 都会卡死。死法变了，风险没消失。</li>
+<li>**”我加个 <code>synchronized</code> 包住 put 就行”**：只包 put 不包 get&#x2F;迭代，其他线程仍可能读到中间状态；而且复合操作要整套同步，不是单点加锁。</li>
+<li>**”测试跑了几万次都 size 正确，说明安全”**：本实验里有”size 对但 key 查不到”的轮次，低概率竞态靠测试证伪不了。</li>
+<li><strong><code>ConcurrentHashMap</code> 的 key&#x2F;value 不能为 null</strong>：它的 <code>get</code> 返回 null 表示”不存在”，所以不允许 null value 以免歧义；<code>HashMap</code> 允许一个 null key 和多个 null value——迁移时要注意空值语义。</li>
+</ol>
+<h2 id="六、小结"><a href="#六、小结" class="headerlink" title="六、小结"></a>六、小结</h2><ol>
+<li><strong>四个版本都危险</strong>：8 线程 2 万 key 实测，JDK 7&#x2F;8&#x2F;17&#x2F;21 丢数据轮数 60%–83%、卡死约十分之一；<code>ConcurrentHashMap</code> 30 轮 0 错。</li>
+<li><strong>死法分版本</strong>：JDK 7 卡在 <code>transfer</code> 头插成环（强证据但未验环）；JDK 8&#x2F;17&#x2F;21 卡在红黑树 <code>putTreeVal</code>&#x2F;<code>root</code>&#x2F;<code>split</code>——“尾插不成环”不等于安全。</li>
+<li><strong>隐性损坏</strong>：出现”size 对但 key 查不到”，校验必须同时比对内容和计数。</li>
+<li><strong>修法</strong>：换 <code>ConcurrentHashMap</code>；复合操作用原子方法；<code>synchronizedMap</code> 的迭代与复合操作要外部同步。</li>
+<li><strong>落地</strong>：本地缓存、计数器、去重集合是重灾区；”没出过问题”不能作为安全依据。</li>
+</ol>
+<blockquote>
+<p><strong>素材与验证说明</strong>：实测来自 Windows 本机单文件 Java 程序（8 线程各 2 万 key，30 轮；JDK 7 参考实现只跑 10 轮因每轮卡死需等 20 秒），数字为单次&#x2F;多次运行范围，只用于比较相对关系，卡死率在人为放大冲突下产生，不可外推生产概率。红黑树卡死的栈证据每个 JDK 只有一个样本；”成环”与”易树化原因”未做进一步验证。</p>
+</blockquote>
+<p><strong>相关阅读</strong>：《面试题-线程池队列满才扩容》《Java故障排查-同步日志阻塞》《并发性能优化-慢请求隔离舱壁》</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E5%B9%B6%E5%8F%91/" rel="tag"># 并发</a>
+              <a href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag"># 面试</a>
+              <a href="/tags/HashMap/" rel="tag"># HashMap</a>
+              <a href="/tags/ConcurrentHashMap/" rel="tag"># ConcurrentHashMap</a>
+              <a href="/tags/JDK%E7%89%88%E6%9C%AC/" rel="tag"># JDK版本</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-volatile%E4%B8%A284%E7%99%BE%E5%88%86%E6%AF%94/" rel="prev" title="volatile 保证不了 count++：8 线程丢 84% 的并发错觉与四种修法">
+                  <i class="fa fa-angle-left"></i> volatile 保证不了 count++：8 线程丢 84% 的并发错觉与四种修法
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%97%A7%E6%91%98%E8%A6%81%E8%A6%86%E7%9B%96%E6%96%B0%E6%91%98%E8%A6%81/" rel="next" title="摘要已经写到第 12 条，为什么又退回第 10 条？一次 MySQL 并发写实验">
+                  摘要已经写到第 12 条，为什么又退回第 10 条？一次 MySQL 并发写实验 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复“模型供应商整体挂了 2 小时”和”接口偶发 500”是两类故障：前者没有重试能救的窗口，备用通道还可能被瞬间打满。应对它要提前设计一条由好到差的降级阶梯，以及一个不让请求空等超时的熔断器。本文先给出四级降级与写操作的处理原则，再用一个 Python 状态机仿真拆解”故障 60 秒只有约 13 个请求穿透、第 113 秒恢复关闭”是怎么算出来">
+<meta property="og:type" content="article">
+<meta property="og:title" content="供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E4%BE%9B%E5%BA%94%E5%95%86%E6%95%85%E9%9A%9C%E9%99%8D%E7%BA%A7/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复“模型供应商整体挂了 2 小时”和”接口偶发 500”是两类故障：前者没有重试能救的窗口，备用通道还可能被瞬间打满。应对它要提前设计一条由好到差的降级阶梯，以及一个不让请求空等超时的熔断器。本文先给出四级降级与写操作的处理原则，再用一个 Python 状态机仿真拆解”故障 60 秒只有约 13 个请求穿透、第 113 秒恢复关闭”是怎么算出来">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="稳定性">
+<meta property="article:tag" content="熔断降级">
+<meta property="article:tag" content="Resilience4j">
+<meta property="article:tag" content="大模型网关">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E4%BE%9B%E5%BA%94%E5%95%86%E6%95%85%E9%9A%9C%E9%99%8D%E7%BA%A7/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E4%BE%9B%E5%BA%94%E5%95%86%E6%95%85%E9%9A%9C%E9%99%8D%E7%BA%A7/","path":"2026/11/24/AI工程-供应商故障降级/","title":"供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E4%BE%9B%E5%BA%94%E5%95%86%E6%95%B4%E4%BD%93%E6%95%85%E9%9A%9C-2-%E5%B0%8F%E6%97%B6%EF%BC%9AAI-%E5%BA%94%E7%94%A8%E7%9A%84%E9%99%8D%E7%BA%A7%E9%98%B6%E6%A2%AF%E4%B8%8E%E7%86%94%E6%96%AD%E6%81%A2%E5%A4%8D"><span class="nav-number">1.</span> <span class="nav-text">供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E2%80%9D%E8%87%AA%E5%8A%A8%E5%88%87%E5%A4%87%E7%94%A8%E2%80%9D%E4%BC%9A%E5%BC%95%E5%8F%91%E4%BA%8C%E6%AC%A1%E6%95%85%E9%9A%9C"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：为什么”自动切备用”会引发二次故障</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%9B%9B%E7%BA%A7%E9%99%8D%E7%BA%A7%E9%98%B6%E6%A2%AF%EF%BC%9A%E5%90%84%E7%BA%A7%E9%83%BD%E5%B8%A6%E9%99%8D%E7%BA%A7%E6%A0%87%E8%AE%B0"><span class="nav-number">1.2.</span> <span class="nav-text">二、四级降级阶梯：各级都带降级标记</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%80%82%E9%85%8D%E5%B1%82%E6%98%AF%E9%99%8D%E7%BA%A7%E8%83%BD%E8%90%BD%E5%9C%B0%E7%9A%84%E5%89%8D%E6%8F%90"><span class="nav-number">1.2.1.</span> <span class="nav-text">适配层是降级能落地的前提</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%86%94%E6%96%AD%E4%BB%BF%E7%9C%9F%EF%BC%9A13-%E4%B8%AA%E7%A9%BF%E9%80%8F%E8%AF%B7%E6%B1%82%E6%98%AF%E6%80%8E%E4%B9%88%E6%9D%A5%E7%9A%84"><span class="nav-number">1.3.</span> <span class="nav-text">三、熔断仿真：13 个穿透请求是怎么来的</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%96%B9%E6%A1%88%E4%B8%8E%E5%8F%82%E6%95%B0%EF%BC%9A%E9%85%8D%E7%BD%AE%E5%86%99%E5%9C%A8%E5%93%AA%E3%80%81%E5%93%AA%E4%BA%9B%E5%9D%91%E8%A6%81%E7%BB%95"><span class="nav-number">1.4.</span> <span class="nav-text">四、方案与参数：配置写在哪、哪些坑要绕</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94"><span class="nav-number">1.5.</span> <span class="nav-text">五、前后对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E9%98%B2%E5%A4%8D%E5%8F%91%E4%B8%8E%E8%BE%B9%E7%95%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、防复发与边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E4%BE%9B%E5%BA%94%E5%95%86%E6%95%85%E9%9A%9C%E9%99%8D%E7%BA%A7/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="供应商整体故障-2-小时：AI-应用的降级阶梯与熔断恢复"><a href="#供应商整体故障-2-小时：AI-应用的降级阶梯与熔断恢复" class="headerlink" title="供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复"></a>供应商整体故障 2 小时：AI 应用的降级阶梯与熔断恢复</h1><p>“模型供应商整体挂了 2 小时”和”接口偶发 500”是两类故障：前者没有重试能救的窗口，备用通道还可能被瞬间打满。应对它要提前设计一条<strong>由好到差的降级阶梯</strong>，以及一个<strong>不让请求空等超时的熔断器</strong>。本文先给出四级降级与写操作的处理原则，再用一个 Python 状态机仿真拆解”故障 60 秒只有约 13 个请求穿透、第 113 秒恢复关闭”是怎么算出来的，并说清哪些数字是模拟、哪些机制已按官方文档核对。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字性质声明</strong>：题干”故障 2 小时”是【假设】场景；”第 49 秒打开 &#x2F; 第 81 秒重开 &#x2F; 第 113 秒关闭 &#x2F; 故障 60 秒约 13 个请求穿透”全部是<strong>【模拟】</strong>结果——素材明确说明这是<strong>按 Resilience4j 半开语义用 Python 状态机自己仿真的，不是真实库跑出来的</strong>，也不是任何线上系统的实测，不能外推成生产 SLA。Resilience4j 的配置项语义、半开判定规则、TimeLimiter 的适用类型，以及 LiteLLM 的 <code>fallbacks</code> 能力，已联网核查官方文档（截至 2026-11）；具体参数默认值会随版本变化，以你所用版本文档为准。</p>
+</blockquote>
+<h2 id="一、问题现象：为什么”自动切备用”会引发二次故障"><a href="#一、问题现象：为什么”自动切备用”会引发二次故障" class="headerlink" title="一、问题现象：为什么”自动切备用”会引发二次故障"></a>一、问题现象：为什么”自动切备用”会引发二次故障</h2><p>供应商整体故障的典型时间线是：主模型超时率飙升 → 调用方重试 → 上游更慢 → 备用模型刚接通就被全部流量冲垮 → 用户等到的是超时而非降级答案。这里有两个独立的坑：</p>
+<ol>
+<li><strong>没有阶梯</strong>：只会”重试”或”切备用”，备用背后没有缓存、规则、排队。</li>
+<li><strong>没有熔断</strong>：每个请求都要等到读超时才失败，线程被占满，恢复时又被积压请求打回去。</li>
+</ol>
+<p>先明确一个边界：LLM 网关的降级与数据库主库切换不同。主库切换追求 RPO&#x2F;RTO，模型供应商切换追求的是<strong>质量与可用性的折中</strong>——因此降级阶梯的每一级都要显式标记，让用户知道”当前是简化模式”。</p>
+<h2 id="二、四级降级阶梯：各级都带降级标记"><a href="#二、四级降级阶梯：各级都带降级标记" class="headerlink" title="二、四级降级阶梯：各级都带降级标记"></a>二、四级降级阶梯：各级都带降级标记</h2><pre><code class="highlight mermaid">flowchart LR
+    A[用户请求] --&gt; B[业务适配层]
+    B --&gt; C&#123;主供应商&lt;br/&gt;熔断是否打开&#125;
+    C --&gt;|否| D[主模型]
+    C --&gt;|是| E[备用供应商/备用模型]
+    D -.-&gt;|&quot;超时/5xx&quot;| E
+    E -.-&gt;|&quot;备用也失败或超额度&quot;| F[缓存高频问答]
+    F -.-&gt;|&quot;未命中&quot;| G[FAQ/规则兜底]
+    G -.-&gt;|&quot;仍无答案&quot;| H[排队或明确告知暂不可用]
+    E --&gt; I[X-Degraded 响应头]
+    F --&gt; I
+    G --&gt; I
+    B --&gt; J&#123;是否写操作&#125;
+    J --&gt;|是| K[降级为只读或转人工]</code></pre>
+
+<p>四层的含义和选型：</p>
+<table>
+<thead>
+<tr>
+<th>层级</th>
+<th>做法</th>
+<th>关键约束</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>切到备用供应商 &#x2F; 备用模型</td>
+<td>提示词、工具调用格式、输出格式可能有差异；<strong>必须提前开通额度、完成合规、用同一份评测集验证过</strong></td>
+</tr>
+<tr>
+<td>2</td>
+<td>命中缓存的高频问答</td>
+<td>Redis 精确缓存 + 语义缓存；缓存内容要有 TTL 和版本标记</td>
+</tr>
+<tr>
+<td>3</td>
+<td>FAQ &#x2F; 规则兜底</td>
+<td>关键词 + 检索，返回固定答案与链接；<strong>降级本身不能再依赖另一个会失败的调用</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td>排队或明确告知暂不可用</td>
+<td>返回”服务繁忙，请稍后再试”，不假装正常</td>
+</tr>
+</tbody></table>
+<p><strong>写操作单独分级</strong>：只读问答可以顺着阶梯降；写操作类 Agent 一律降级为<strong>只读或转人工</strong>，不在不稳定环境里执行有副作用的动作。这条规则来自 13 号与 19 号两份素材的共同结论，也是两处”降级”变体的交集。</p>
+<p>层级切换要在响应上留痕，例如返回头 <code>X-Degraded: backup-model</code>，前端据此提示”当前为简化模式”。事后才能按”每个请求用了哪家、哪个版本”做质量对比。</p>
+<h3 id="适配层是降级能落地的前提"><a href="#适配层是降级能落地的前提" class="headerlink" title="适配层是降级能落地的前提"></a>适配层是降级能落地的前提</h3><p>上面那张图里所有差异都收敛在适配层，业务代码只依赖统一接口：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">interface</span> <span class="title class_">LlmProvider</span> &#123;</span><br><span class="line">    <span class="type">String</span> <span class="title function_">name</span><span class="params">()</span>;</span><br><span class="line">    <span class="type">ChatResponse</span> <span class="title function_">chat</span><span class="params">(ChatRequest req)</span>;      <span class="comment">// 统一请求/响应；各实现转换自家的消息、工具调用、流式格式</span></span><br><span class="line">    <span class="type">Flux</span>&lt;ChatChunk&gt; <span class="title function_">stream</span><span class="params">(ChatRequest req)</span>;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>工具调用格式、结构化输出和流式事件各家不同，<strong>差异全部塞进各个 <code>LlmProvider</code> 实现</strong>；路由层按优先级遍历，遇到熔断打开的供应商直接跳过，全部失败才落到规则兜底。网关层也可用 LiteLLM 的 <code>fallbacks</code> 做同类切换：它按 model group 配置后备组，主组失败后进入 <code>fallbacks</code> 列表（已核查 LiteLLM Router 文档，截至 2026-11）。注意这属于网关层方案，应用层熔断仍需自己管。</p>
+<h2 id="三、熔断仿真：13-个穿透请求是怎么来的"><a href="#三、熔断仿真：13-个穿透请求是怎么来的" class="headerlink" title="三、熔断仿真：13 个穿透请求是怎么来的"></a>三、熔断仿真：13 个穿透请求是怎么来的</h2><p>这一节是第二个变体的核心。仿真条件（素材给出）：<strong>每秒 1 个请求，主供应商在第 40–99 秒故障（共 60 秒）</strong>，Resilience4j 参数与下一节的配置一致。</p>
+<pre><code class="highlight mermaid">stateDiagram-v2
+    [*] --&gt; CLOSED
+    CLOSED --&gt; OPEN: 失败率&gt;=50% 且样本&gt;=10（t=49）
+    OPEN --&gt; HALF_OPEN: 等待 30s 后自动进入（t=79）
+    HALF_OPEN --&gt; OPEN: 3 次探测全失败率超阈值（t=81）
+    HALF_OPEN --&gt; CLOSED: 3 次探测全成功（t=113）</code></pre>
+
+<p>把它按时间轴展开：</p>
+<table>
+<thead>
+<tr>
+<th>时刻</th>
+<th>事件</th>
+<th>穿透到故障供应商的请求</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>t&#x3D;40</td>
+<td>故障开始</td>
+<td>1</td>
+</tr>
+<tr>
+<td>t&#x3D;40…49</td>
+<td>连续失败累积；窗口 20 次里已有 10 次失败，达到 50% 阈值且满足最小样本 10</td>
+<td>累计 <strong>10</strong></td>
+</tr>
+<tr>
+<td>t&#x3D;49</td>
+<td>熔断打开，之后请求直接走备用</td>
+<td>—</td>
+</tr>
+<tr>
+<td>t&#x3D;79</td>
+<td>打开满 30 秒，进入半开</td>
+<td>探测 1</td>
+</tr>
+<tr>
+<td>t&#x3D;80</td>
+<td>探测 2</td>
+<td>探测 2</td>
+</tr>
+<tr>
+<td>t&#x3D;81</td>
+<td>探测 3 完成，失败率超阈值 → 重新打开</td>
+<td>探测 3</td>
+</tr>
+<tr>
+<td>t&#x3D;99</td>
+<td>故障结束</td>
+<td>—</td>
+</tr>
+<tr>
+<td>t&#x3D;111</td>
+<td>再等 30 秒，半开；此时供应商已恢复</td>
+<td>探测 1</td>
+</tr>
+<tr>
+<td>t&#x3D;112</td>
+<td>探测 2</td>
+<td>探测 2</td>
+</tr>
+<tr>
+<td>t&#x3D;113</td>
+<td>探测 3 成功 → 回到 CLOSED</td>
+<td>探测 3</td>
+</tr>
+</tbody></table>
+<p><strong>关键点一</strong>：60 秒故障期间真正打到故障供应商的请求约 <strong>13 个</strong>（10 次触发打开 + 第一轮半开的 3 次探测），其余被熔断挡住，避免了大量请求空等超时。<strong>恢复关闭发生在第 113 秒</strong>。</p>
+<p><strong>关键点二</strong>：素材记录了一次自我纠错——最初的仿真让半开状态在<strong>第一次探测失败时就立刻重开</strong>，得到”111 秒、11 个请求”；审查指出这不是 Resilience4j 的行为。按官方文档核对：半开会放行 <code>permittedNumberOfCallsInHalfOpenState</code> 指定的调用数，<strong>在这些调用全部完成之前，多余调用被 <code>CallNotPermittedException</code> 拒绝；默认 <code>maxWaitDurationInHalfOpenState = 0</code> 表示一直等到全部完成</strong>，之后才按失败率决定回 OPEN 还是 CLOSED。所以正确结果是”113 秒、13 个”。这正是”模拟也算错、必须按框架语义复核”的教训。</p>
+<h2 id="四、方案与参数：配置写在哪、哪些坑要绕"><a href="#四、方案与参数：配置写在哪、哪些坑要绕" class="headerlink" title="四、方案与参数：配置写在哪、哪些坑要绕"></a>四、方案与参数：配置写在哪、哪些坑要绕</h2><figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">resilience4j:</span></span><br><span class="line">  <span class="attr">circuitbreaker:</span></span><br><span class="line">    <span class="attr">instances:</span></span><br><span class="line">      <span class="attr">llmA:</span></span><br><span class="line">        <span class="attr">slidingWindowType:</span> <span class="string">COUNT_BASED</span></span><br><span class="line">        <span class="attr">slidingWindowSize:</span> <span class="number">20</span>                      <span class="comment"># 统计最近 20 次调用</span></span><br><span class="line">        <span class="attr">minimumNumberOfCalls:</span> <span class="number">10</span>                   <span class="comment"># 至少 10 次才计算失败率（防低流量误触发）</span></span><br><span class="line">        <span class="attr">failureRateThreshold:</span> <span class="number">50</span>                   <span class="comment"># 失败率 &gt;= 50% 打开</span></span><br><span class="line">        <span class="attr">slowCallDurationThreshold:</span> <span class="string">20s</span>             <span class="comment"># 超过 20 秒算慢调用</span></span><br><span class="line">        <span class="attr">slowCallRateThreshold:</span> <span class="number">80</span></span><br><span class="line">        <span class="attr">waitDurationInOpenState:</span> <span class="string">30s</span>               <span class="comment"># 打开 30 秒后进入半开</span></span><br><span class="line">        <span class="attr">permittedNumberOfCallsInHalfOpenState:</span> <span class="number">3</span>   <span class="comment"># 半开时放 3 次探测</span></span><br><span class="line">        <span class="attr">automaticTransitionFromOpenToHalfOpenEnabled:</span> <span class="literal">true</span></span><br><span class="line">        <span class="attr">ignoreExceptions:</span>                          <span class="comment"># 4xx（参数错误、内容审核拒绝）不计入失败率</span></span><br><span class="line">          <span class="bullet">-</span> <span class="string">com.xxx.ClientRequestException</span></span><br></pre></td></tr></table></figure>
+
+<p>几个容易写错的地方：</p>
+<ul>
+<li><strong>默认值要记清</strong>（已核查 Resilience4j 文档）：<code>slidingWindowSize</code> 默认 100、<code>minimumNumberOfCalls</code> 默认 100、<code>failureRateThreshold</code> 默认 50、<code>waitDurationInOpenState</code> 默认 60000ms、<code>permittedNumberOfCallsInHalfOpenState</code> 默认 10、<code>automaticTransitionFromOpenToHalfOpenEnabled</code> 默认 <strong>false</strong>。不显式配置 <code>automaticTransitionFromOpenToHalfOpenEnabled</code>，”30 秒后自动半开”就不会发生——必须有一次调用来触发。</li>
+<li><strong>超时设在 HTTP 客户端，别指望 TimeLimiter</strong>：例如 OkHttp <code>readTimeout(25, SECONDS)</code>。Resilience4j 的 <code>TimeLimiter</code> 是装饰 <code>CompletionStage</code> &#x2F; <code>Future</code> 这类异步结果的，同步方法上写它不起作用（已核查官方 TimeLimiter 文档）。</li>
+<li><strong><code>ignoreExceptions</code> 必须列</strong>：参数错误、内容审核拒绝这类 4xx 不是供应商故障，让它们计入失败率会把熔断器误打开。</li>
+<li><strong>备用通道也要限流</strong>：它同样有额度和并发上限，超出的流量走缓存 &#x2F; FAQ &#x2F; 排队，而不是全部压过去。</li>
+<li><strong>健康探测用主动小请求</strong>：定时发一个极小的请求探测主供应商，成功连续 N 次再放量，不要依赖真实用户流量来探测。恢复后按比例逐步放量，避免被积压请求冲垮。</li>
+</ul>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant C as 客户端
+    participant R as ProviderRouter
+    participant A as 主供应商
+    participant B as 备用供应商
+    participant K as 缓存/FAQ
+    C-&gt;&gt;R: chat(req)
+    R-&gt;&gt;A: 主供应商调用
+    Note over R,A: 熔断打开时直接跳过主供应商
+    A--&gt;&gt;R: 超时/5xx 失败
+    R-&gt;&gt;B: 备用通道（按其额度限流）
+    B--&gt;&gt;R: 结果
+    R--&gt;&gt;C: X-Degraded: backup-model
+    C-&gt;&gt;R: 备用也失败
+    R-&gt;&gt;K: 缓存命中或规则兜底
+    K--&gt;&gt;C: 固定答案/暂不可用提示</code></pre>
+
+<h2 id="五、前后对比"><a href="#五、前后对比" class="headerlink" title="五、前后对比"></a>五、前后对比</h2><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>只有重试、没有熔断</th>
+<th>熔断 + 四级降级</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>故障期穿透到故障供应商的请求</td>
+<td>每个请求都超时，请求数 &#x3D; 全部流量</td>
+<td><strong>约 13 个</strong>（模拟值），其余被短路</td>
+</tr>
+<tr>
+<td>用户等待</td>
+<td>等到读超时（如 25 秒）后报错</td>
+<td>立即走备用 &#x2F; 缓存，或明确提示降级</td>
+</tr>
+<tr>
+<td>备用通道</td>
+<td>被全部流量冲垮风险高</td>
+<td>按额度限流，超出走更低层级</td>
+</tr>
+<tr>
+<td>写操作</td>
+<td>在不稳定环境继续执行副作用</td>
+<td>降级为只读或转人工</td>
+</tr>
+<tr>
+<td>恢复</td>
+<td>积压请求一次性冲回，容易再次雪崩</td>
+<td>半开只放 3 次探测，成功率达标再放量</td>
+</tr>
+<tr>
+<td>事后追溯</td>
+<td>不知道哪个请求用了哪家</td>
+<td>记录供应商与版本，按标记对比质量</td>
+</tr>
+</tbody></table>
+<p>注意：上表”穿透 13 个”是仿真数字，只用来说明熔断的量级效果；<strong>不要把它当成任何生产环境的承诺值</strong>。</p>
+<h2 id="六、防复发与边界"><a href="#六、防复发与边界" class="headerlink" title="六、防复发与边界"></a>六、防复发与边界</h2><ol>
+<li><strong>提前准备</strong>：备用供应商开通账号与额度、完成合规审批、用同一份评测集测过效果；定期做切换演练。</li>
+<li><strong>监控</strong>：分别统计熔断打开次数、降级次数、各层级命中率；三类事件分开看，才知道是模型慢、卡住还是生成过长。</li>
+<li><strong>对用户的诚实</strong>：质量下降时通过响应头与前端文案明示，不假装正常；这也是评测与投诉归因的依据。</li>
+<li><strong>边界</strong>：降级只适用于可接受的场景。资金、合约、有法律后果的写操作不在”可降级”清单里——这类场景宁可排队或转人工。</li>
+</ol>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li>**”多配几家供应商就高可用了”**：备用也可能同时受影响（同一区域、同一云），且额度有限。没有适配层、限流与演练，备用只是”另一个会失败的调用”。</li>
+<li>**”熔断打开后恢复就万事大吉”**：半开阶段必须放少量探测、成功后按比例放量；恢复瞬间被积压请求冲垮是常见二次故障。</li>
+<li>**”TimeLimiter 能管住同步 LLM 调用”**：它装饰的是异步结果；同步 HTTP 调用的超时写在客户端上，别搞混。</li>
+<li>**”4xx 也算失败，故障才看得准”**：参数错误、审核拒绝属于请求方问题，计入失败率会误触发熔断。</li>
+<li>**”把仿真数字写进 SLA”**：13 个 &#x2F; 113 秒是 Python 状态机按参数算出来的模拟值，不是真实库、更不是线上实测。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>降级要写成<strong>由好到差的阶梯</strong>：备用模型 → 缓存 → 规则兜底 → 排队或明确告知；每一级都带降级标记。</li>
+<li><strong>写操作单独分级</strong>：不稳定环境里降级为只读或转人工，不执行有副作用的动作。</li>
+<li>熔断按”统计窗口 + 最小样本 + 失败率阈值”判定；半开放少量探测，<strong>等全部探测完成再决定</strong>，这是 13 个 &#x2F; 113 秒的由来。</li>
+<li>差异收敛在<strong>适配层</strong>；网关的 <code>fallbacks</code> 可以承担第一级切换，但应用层熔断、限流、记录仍不可少。</li>
+<li>所有仿真数字标明【模拟】，机制结论以官方文档为准；事前演练、事后按供应商&#x2F;版本追溯，构成一套可复用的演练与追溯机制。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/%E7%A8%B3%E5%AE%9A%E6%80%A7/" rel="tag"># 稳定性</a>
+              <a href="/tags/%E7%86%94%E6%96%AD%E9%99%8D%E7%BA%A7/" rel="tag"># 熔断降级</a>
+              <a href="/tags/Resilience4j/" rel="tag"># Resilience4j</a>
+              <a href="/tags/%E5%A4%A7%E6%A8%A1%E5%9E%8B%E7%BD%91%E5%85%B3/" rel="tag"># 大模型网关</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E5%90%91%E9%87%8F%E6%A3%80%E7%B4%A2%E8%BF%87%E6%BB%A4%E8%B6%8A%E6%9D%83/" rel="prev" title="顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法">
+                  <i class="fa fa-angle-left"></i> 顶层 query 的 filter 约束不到 kNN：一个会越权泄露数据的写法
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-SSE%E6%B5%81%E5%BC%8F%E9%97%AE%E7%AD%94%E8%AE%BE%E8%AE%A1/" rel="next" title="SSE 流式问答的断线、取消与续传：一个 POST 接口的设计细节">
+                  SSE 流式问答的断线、取消与续传：一个 POST 接口的设计细节 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

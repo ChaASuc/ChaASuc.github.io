@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="批量给 40 个用户发券，在循环末尾故意抛异常。查本地数据库，既不是预想的 0 行，也不是 40 行，而是 36 行；再查模拟券服务，调用计数是 40。要解释这四行之差，先别改事务传播级别，先看这四个用户是在哪条线程上处理的。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="40 人批量发券，事务回滚后为什么还剩 36 行？从 parallelStream 改起">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-parallelStream%E6%89%B9%E9%87%8F%E5%8F%91%E5%88%B8/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="批量给 40 个用户发券，在循环末尾故意抛异常。查本地数据库，既不是预想的 0 行，也不是 40 行，而是 36 行；再查模拟券服务，调用计数是 40。要解释这四行之差，先别改事务传播级别，先看这四个用户是在哪条线程上处理的。">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-04T08:45:00.000Z">
+<meta property="article:modified_time" content="2026-12-03T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="并发">
+<meta property="article:tag" content="幂等">
+<meta property="article:tag" content="面试">
+<meta property="article:tag" content="Spring">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-parallelStream%E6%89%B9%E9%87%8F%E5%8F%91%E5%88%B8/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-parallelStream%E6%89%B9%E9%87%8F%E5%8F%91%E5%88%B8/","path":"2026/12/04/面试题-parallelStream批量发券/","title":"40 人批量发券，事务回滚后为什么还剩 36 行？从 parallelStream 改起"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>40 人批量发券，事务回滚后为什么还剩 36 行？从 parallelStream 改起 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%82%A3%E5%9B%9B%E8%A1%8C%E5%8E%BB%E5%93%AA%E5%84%BF%E4%BA%86%EF%BC%9F"><span class="nav-number">1.</span> <span class="nav-text">那四行去哪儿了？</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E8%BF%99%E6%AE%B5%E4%BB%A3%E7%A0%81%E8%A6%81%E6%94%B9%E4%BB%80%E4%B9%88%EF%BC%9F%E5%9B%9B%E4%B8%AA%E5%AE%9E%E9%AA%8C%E5%88%86%E5%BC%80%E7%9C%8B"><span class="nav-number">2.</span> <span class="nav-text">这段代码要改什么？四个实验分开看</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%88%91%E4%BC%9A%E8%AE%A9%E6%8E%A5%E5%8F%A3%E5%85%88%E8%BF%94%E5%9B%9E%E6%89%B9%E6%AC%A1%E5%8F%B7%EF%BC%8C%E8%80%8C%E4%B8%8D%E6%98%AF%E3%80%8C%E5%8F%91%E5%88%B8%E6%88%90%E5%8A%9F%E3%80%8D"><span class="nav-number">3.</span> <span class="nav-text">我会让接口先返回批次号，而不是「发券成功」</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%AA%8C%E6%94%B6%E6%97%B6%EF%BC%8C%E6%8C%91%E6%9C%80%E5%AE%B9%E6%98%93%E5%A4%9A%E5%8F%91%E4%B8%80%E5%BC%A0%E5%88%B8%E7%9A%84%E5%9C%B0%E6%96%B9%E6%96%AD%E4%B8%80%E6%AC%A1"><span class="nav-number">4.</span> <span class="nav-text">验收时，挑最容易多发一张券的地方断一次</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">5.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">6.</span> <span class="nav-text">小结</span></a></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-parallelStream%E6%89%B9%E9%87%8F%E5%8F%91%E5%88%B8/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="40 人批量发券，事务回滚后为什么还剩 36 行？从 parallelStream 改起 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          40 人批量发券，事务回滚后为什么还剩 36 行？从 parallelStream 改起
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+      
+
+      <time title="创建时间：2026-12-04 16:45:00 / 修改时间：00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-04T16:45:00+08:00">2026-12-04</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E9%9D%A2%E8%AF%95/" itemprop="url" rel="index"><span itemprop="name">面试</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>3 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><p>批量给 40 个用户发券，在循环末尾故意抛异常。查本地数据库，既不是预想的 0 行，也不是 40 行，而是 36 行；再查模拟券服务，调用计数是 40。要解释这四行之差，先别改事务传播级别，先看这四个用户是在哪条线程上处理的。</p>
+<span id="more"></span>
+
+<h2 id="那四行去哪儿了？"><a href="#那四行去哪儿了？" class="headerlink" title="那四行去哪儿了？"></a>那四行去哪儿了？</h2><p>原方法有 <code>@Transactional</code>，对用户列表调用 <code>parallelStream().forEach(...)</code>。每个元素先调券服务，再向 MySQL 插一行。实验使用 Spring Framework 6.0.9 的命令式 JDBC 事务，调用端从 <code>main</code> 线程进入代理，公共池并行度为 15。循环结束后抛运行时异常，再用独立连接数行。</p>
+<table>
+<thead>
+<tr>
+<th>哪条线程执行元素</th>
+<th align="right">处理人数</th>
+<th>写入是否属于入口事务</th>
+<th align="right">入口回滚后留下</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>调用线程 <code>main</code></td>
+<td align="right">4</td>
+<td>是</td>
+<td align="right">0 行</td>
+</tr>
+<tr>
+<td>公共 ForkJoin 池工作线程</td>
+<td align="right">36</td>
+<td>否；本例没有另开事务，连接自动提交</td>
+<td align="right">36 行</td>
+</tr>
+</tbody></table>
+<p>36 是用户数，不是线程数；4∶36 也不是并行流的固定分工。<a target="_blank" rel="noopener" href="https://github.com/spring-projects/spring-framework/commit/2ee231dee24a90b36041f898fb544af07f66ee48">Spring 对事务线程边界的说明</a>说的是，命令式事务资源绑定在当前执行线程上。并行流会等所有元素处理完再返回，但「等它做完」不会把它的 JDBC 写入并进调用方事务。至于那 40 次远程调用，本来就不在 MySQL 的回滚范围内。即使全部改成串行，回滚也撤不回已经发出去的券。</p>
+<h2 id="这段代码要改什么？四个实验分开看"><a href="#这段代码要改什么？四个实验分开看" class="headerlink" title="这段代码要改什么？四个实验分开看"></a>这段代码要改什么？四个实验分开看</h2><table>
+<thead>
+<tr>
+<th>在单机实验中做了什么</th>
+<th>原写法</th>
+<th>对应改法与结果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>给 40 人发券，循环后让入口回滚</td>
+<td>调远端 40 次，本地剩 36 行</td>
+<td>短事务先建发放明细，提交前不准发券。入口回滚场景应验远端调用为 0</td>
+</tr>
+<tr>
+<td>输入 <code>[1,2,2,3,3,3]</code>，再重试同批次</td>
+<td>首次远端调用 6 次，本地 6 行</td>
+<td>本地唯一键、远端幂等键都生效；实验中首次 3 次调用、3 行，整批重试后累计仍是 3 次、实发 3 张</td>
+</tr>
+<tr>
+<td>50 人中让 5 人明确失败</td>
+<td>调用方收到 <code>ok</code>，只能翻日志找人</td>
+<td>逐人存结果和原因；实验返回 <code>SENT=45, FAILED=5</code></td>
+</tr>
+<tr>
+<td>并行处理 200 人，模拟每次远程耗时 100 ms</td>
+<td>无关并行任务（100 项，每项 10 ms）从 117 ms 变成 1110 ms</td>
+<td>发券换独立 8 线程池后，无关任务测得 108 ms</td>
+</tr>
+</tbody></table>
+<p>最后一行测的是<strong>另一个任务</strong>，不是发券吞吐。9.5 倍是这次共享池竞争带来的延迟差；108 ms 小于基线不代表发券能给别的任务加速。<a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/17/docs/api/java.base/java/util/concurrent/ForkJoinPool.html">JDK 17 的 ForkJoinPool 文档</a>也不保证能为普通阻塞 I&#x2F;O 补足线程。</p>
+<h2 id="我会让接口先返回批次号，而不是「发券成功」"><a href="#我会让接口先返回批次号，而不是「发券成功」" class="headerlink" title="我会让接口先返回批次号，而不是「发券成功」"></a>我会让接口先返回批次号，而不是「发券成功」</h2><pre><code class="highlight mermaid">sequenceDiagram
+    participant API as 批次接口
+    participant DB as 发放明细
+    participant W as 专用工作线程
+    participant C as 券服务
+    API-&gt;&gt;DB: 短事务写入批次和待发明细，提交
+    API--&gt;&gt;API: 返回批次号，表示已受理
+    W-&gt;&gt;DB: 领取一条到期任务，提交领取事务
+    W-&gt;&gt;C: 带稳定的发放键请求发券
+    C--&gt;&gt;W: 返回券号或明确拒绝
+    W-&gt;&gt;DB: 按领取凭证登记本次结果</code></pre>
+
+<p><strong>第一步，先定一张券的身份。</strong> 若规则是「同批次每人一张」，业务唯一键取 <code>(batch_id, user_id)</code>；若是「整个活动限领一次」，就用 <code>(campaign_id, user_id)</code>，否则换批次还能再领。请求重试必须复用原批次标识，并核对活动、券种、名单等请求内容；同键不同请求应报冲突。入口还要验证操作人权限、限制名单大小。批次和去重后的明细同事务落库，提交后才对外返回受理结果；事务失败，不留半个待发批次。</p>
+<p><strong>第二步，数据库留任务，线程池只负责执行。</strong> 工作者按可用并发领取已提交的 <code>PENDING</code> 明细，在短事务内把它改成 <code>SENDING</code>，写入唯一领取凭证和到期时间，提交后才访问远端。领取过程必须是条件更新或锁定读，受影响行数不是 1 就不能发。下面这段 MySQL 8.0 示例可以在同一测试连接依次执行，直接看到为什么过期工作者不能登记新结果。</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE</span> TEMPORARY <span class="keyword">TABLE</span> demo_issue (</span><br><span class="line">    batch_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>, user_id <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">    state <span class="type">VARCHAR</span>(<span class="number">12</span>) <span class="keyword">NOT NULL</span>, attempt <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">    <span class="keyword">PRIMARY KEY</span> (batch_id, user_id)</span><br><span class="line">) ENGINE<span class="operator">=</span>InnoDB;</span><br><span class="line"><span class="keyword">INSERT INTO</span> demo_issue <span class="keyword">VALUES</span> (<span class="number">7</span>, <span class="number">42</span>, <span class="string">&#x27;PENDING&#x27;</span>, <span class="number">0</span>);</span><br><span class="line"><span class="keyword">UPDATE</span> demo_issue <span class="keyword">SET</span> state<span class="operator">=</span><span class="string">&#x27;SENDING&#x27;</span>, attempt<span class="operator">=</span>attempt<span class="operator">+</span><span class="number">1</span></span><br><span class="line"><span class="keyword">WHERE</span> batch_id<span class="operator">=</span><span class="number">7</span> <span class="keyword">AND</span> user_id<span class="operator">=</span><span class="number">42</span> <span class="keyword">AND</span> state<span class="operator">=</span><span class="string">&#x27;PENDING&#x27;</span>;</span><br><span class="line"><span class="comment">-- 模拟调度器已确认租约过期，允许第二次领取；此处不演示时钟。</span></span><br><span class="line"><span class="keyword">UPDATE</span> demo_issue <span class="keyword">SET</span> attempt<span class="operator">=</span>attempt<span class="operator">+</span><span class="number">1</span></span><br><span class="line"><span class="keyword">WHERE</span> batch_id<span class="operator">=</span><span class="number">7</span> <span class="keyword">AND</span> user_id<span class="operator">=</span><span class="number">42</span> <span class="keyword">AND</span> state<span class="operator">=</span><span class="string">&#x27;SENDING&#x27;</span> <span class="keyword">AND</span> attempt<span class="operator">=</span><span class="number">1</span>;</span><br><span class="line"><span class="comment">-- 第一次领取的超时回调姗姗来迟，不应改动第二次领取的结果。</span></span><br><span class="line"><span class="keyword">UPDATE</span> demo_issue <span class="keyword">SET</span> state<span class="operator">=</span><span class="string">&#x27;UNKNOWN&#x27;</span></span><br><span class="line"><span class="keyword">WHERE</span> batch_id<span class="operator">=</span><span class="number">7</span> <span class="keyword">AND</span> user_id<span class="operator">=</span><span class="number">42</span> <span class="keyword">AND</span> state<span class="operator">=</span><span class="string">&#x27;SENDING&#x27;</span> <span class="keyword">AND</span> attempt<span class="operator">=</span><span class="number">1</span>;</span><br><span class="line"><span class="keyword">SELECT</span> ROW_COUNT() <span class="keyword">AS</span> stale_callback; <span class="comment">-- 0</span></span><br><span class="line"><span class="keyword">UPDATE</span> demo_issue <span class="keyword">SET</span> state<span class="operator">=</span><span class="string">&#x27;SENT&#x27;</span></span><br><span class="line"><span class="keyword">WHERE</span> batch_id<span class="operator">=</span><span class="number">7</span> <span class="keyword">AND</span> user_id<span class="operator">=</span><span class="number">42</span> <span class="keyword">AND</span> state<span class="operator">=</span><span class="string">&#x27;SENDING&#x27;</span> <span class="keyword">AND</span> attempt<span class="operator">=</span><span class="number">2</span>;</span><br><span class="line"><span class="keyword">SELECT</span> state,attempt <span class="keyword">FROM</span> demo_issue; <span class="comment">-- SENT, 2</span></span><br></pre></td></tr></table></figure>
+
+<p>实际接管还必须检查数据库时间已超过租约，并在同一次领取中续租；示例里的第二次 <code>UPDATE</code> 不能直接拿去当定时任务。线程池用有界队列，根据券服务的并发配额和压测结果设上限；满了就暂缓领取。已领取却没能提交到池的任务要释放或等待租约恢复，不能静默丢弃。8 是实验参数，不是生产配置建议。</p>
+<p><strong>第三步，把超时当作结果未知。</strong> 假设券服务已经发券，但响应丢了。此时本地改成 <code>FAILED</code> 再用一个新流水号补发，用户就能拿两张。正确做法是每次都带同一个业务发放键；远端应把该键与发券结果原子持久化，重复请求返回原券号。<code>attempt</code> 是本地领取次数，绝不能拼进远端幂等键。明确的业务拒绝记 <code>FAILED</code> 并保存原因；超时记 <code>UNKNOWN</code>，按键查单，必要时按原键退避重试。远端既不能去重也不能查单时，自动补发没有可靠依据，应进入人工对账。</p>
+<p><strong>第四步，让运营能查出哪五个人没领到。</strong> 接口按批次返回各状态计数和可分页查询的失败明细；日志带批次、用户、领取次数和异常原因。只有拿到远端确认或查单确认才记 <code>SENT</code>。请求返回时还有待发项，就显示「已受理」，不要把它翻译成「全部成功」。</p>
+<h2 id="验收时，挑最容易多发一张券的地方断一次"><a href="#验收时，挑最容易多发一张券的地方断一次" class="headerlink" title="验收时，挑最容易多发一张券的地方断一次"></a>验收时，挑最容易多发一张券的地方断一次</h2><p>用真实 Spring 代理和测试数据库，在模拟券服务上分别记录「请求次数」和「实际发券张数」。把工作者停在<strong>远端成功、本地还没记 <code>SENT</code></strong> 的位置，再启动恢复流程。同一业务键的请求次数可以超过 1，实发必须是 1，明细最终指向原券号。再让第一次领取的失败回调晚于第二次的成功回执，确认它改不了 <code>SENT</code>。这两条是生产改造的验收用例，不是上表实验已经测过的数字。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ul>
+<li><strong>「每个线程开 <code>REQUIRES_NEW</code> 就好了。」</strong> 它能让单个工作线程的本地写入有事务，却不会把多个事务合成一个，也撤不回远端发券。</li>
+<li><strong>「有本地唯一索引就能防重。」</strong> 如果先发券后插表，第二次插入报重复时，两次远程调用早就完成了。唯一约束挡的是重复记录，挡不住表外副作用。</li>
+<li><strong>「<code>afterCommit</code> 里直接提交到线程池就够了。」</strong> 提交成功和进程完成入队之间仍能宕机。回调可以叫醒工作者，但可恢复的待发明细才是任务来源。</li>
+</ul>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>解释 36 行之前，先找出每条 SQL 的执行线程和事务归属；解释 40 次调用，还得另看远端。</li>
+<li>先持久化发放意图，后调用券服务；用稳定业务键限制实发张数，用每次领取的新凭证防止旧回调覆盖结果。</li>
+<li>上线前至少测重复名单、整批重试、超时丢回执和工作者宕机。最终要对的是用户手里有几张券，而不只是数据库有没有重复行。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E5%B9%B6%E5%8F%91/" rel="tag"># 并发</a>
+              <a href="/tags/%E5%B9%82%E7%AD%89/" rel="tag"># 幂等</a>
+              <a href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag"># 面试</a>
+              <a href="/tags/Spring/" rel="tag"># Spring</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%97%A7%E6%91%98%E8%A6%81%E8%A6%86%E7%9B%96%E6%96%B0%E6%91%98%E8%A6%81/" rel="prev" title="摘要已经写到第 12 条，为什么又退回第 10 条？一次 MySQL 并发写实验">
+                  <i class="fa fa-angle-left"></i> 摘要已经写到第 12 条，为什么又退回第 10 条？一次 MySQL 并发写实验
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E9%99%90%E6%B5%81%E4%B8%89%E4%BB%B6%E5%A5%97/" rel="next" title="while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑">
+                  while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319一次压测里我看着进程线程数从 77 涨到 199 再到 319，间隔只有 2 秒。抓下来的线程 dump（thread dump，线程转储）里，以 pool- 开头的线程有 430 个，数出不同线程池（thread pool）的编号正好也是 430 个——每个池里只挂着 1 个线程。并发没开多大，线程数却一路涨，根子在请">
+<meta property="og:type" content="article">
+<meta property="og:title" content="430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%BA%BF%E7%A8%8B%E6%B3%84%E6%BC%8F%E7%BA%BF%E7%A8%8B%E6%B1%A0%E4%B8%8D%E5%85%B3%E9%97%AD/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319一次压测里我看着进程线程数从 77 涨到 199 再到 319，间隔只有 2 秒。抓下来的线程 dump（thread dump，线程转储）里，以 pool- 开头的线程有 430 个，数出不同线程池（thread pool）的编号正好也是 430 个——每个池里只挂着 1 个线程。并发没开多大，线程数却一路涨，根子在请">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="线程池">
+<meta property="article:tag" content="JVM">
+<meta property="article:tag" content="JDK 21">
+<meta property="article:tag" content="线程泄漏">
+<meta property="article:tag" content="故障排查">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%BA%BF%E7%A8%8B%E6%B3%84%E6%BC%8F%E7%BA%BF%E7%A8%8B%E6%B1%A0%E4%B8%8D%E5%85%B3%E9%97%AD/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%BA%BF%E7%A8%8B%E6%B3%84%E6%BC%8F%E7%BA%BF%E7%A8%8B%E6%B1%A0%E4%B8%8D%E5%85%B3%E9%97%AD/","path":"2026/12/14/JVM故障排查-线程泄漏线程池不关闭/","title":"430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#430-%E4%B8%AA%E7%BA%BF%E7%A8%8B%E6%B1%A0%E3%80%81%E6%AF%8F%E6%B1%A0%E5%8F%AA%E6%9C%89-1-%E4%B8%AA%E7%BA%BF%E7%A8%8B%EF%BC%9A%E4%B8%80%E6%AC%A1%E8%AF%B7%E6%B1%82%E5%BB%BA%E4%B8%80%E4%B8%AA%E6%B1%A0%EF%BC%8C%E6%8A%8A%E7%BA%BF%E7%A8%8B%E6%95%B0%E9%A1%B6%E5%88%B0-319"><span class="nav-number">1.</span> <span class="nav-text">430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%8E%B0%E8%B1%A1%EF%BC%9A%E7%BA%BF%E7%A8%8B%E6%95%B0%E4%B8%80%E8%B7%AF%E6%B6%A8%EF%BC%8C%E5%86%85%E5%AD%98%E5%92%8C%E8%B0%83%E5%BA%A6%E5%BC%80%E9%94%80%E8%B7%9F%E7%9D%80%E6%B6%A8"><span class="nav-number">1.1.</span> <span class="nav-text">现象：线程数一路涨，内存和调度开销跟着涨</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%AD%A2%E6%8D%9F%EF%BC%9A%E5%85%88%E6%8A%93-dump%EF%BC%8C%E5%86%8D%E5%9C%A8%E6%92%9E%E4%B8%8A%E9%99%90%E5%89%8D%E9%87%8D%E5%90%AF"><span class="nav-number">1.2.</span> <span class="nav-text">止损：先抓 dump，再在撞上限前重启</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%8E%92%E6%9F%A5%EF%BC%9A%E4%BB%8E-dump-%E9%87%8C%E6%95%B0%E5%87%BA%E3%80%8C430-%E4%B8%AA%E6%B1%A0%E3%80%8D"><span class="nav-number">1.3.</span> <span class="nav-text">排查：从 dump 里数出「430 个池」</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%80%90%E6%9D%A1%E4%BF%AE%E6%B3%95%EF%BC%9A%E6%8A%8A%E7%BA%BF%E7%A8%8B%E6%B1%A0%E6%94%B9%E6%88%90%E5%85%B1%E4%BA%AB%E7%9A%84"><span class="nav-number">1.4.</span> <span class="nav-text">逐条修法：把线程池改成共享的</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%89%8D%E5%90%8E%E9%AA%8C%E8%AF%81%EF%BC%9A106-202-299-%E2%86%92-%E5%A7%8B%E7%BB%88-11"><span class="nav-number">1.5.</span> <span class="nav-text">前后验证：106 &#x2F; 202 &#x2F; 299 → 始终 11</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%9C%AC%E6%AC%A1%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%88%E8%BE%B9%E7%95%8C%E8%A6%81%E7%95%99%E5%9C%A8%E7%BA%B8%E4%B8%8A%EF%BC%89"><span class="nav-number">1.7.</span> <span class="nav-text">本次没测到的（边界要留在纸上）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E7%BA%BF%E7%A8%8B%E6%B3%84%E6%BC%8F%E7%BA%BF%E7%A8%8B%E6%B1%A0%E4%B8%8D%E5%85%B3%E9%97%AD/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-14 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-14T00:00:00+08:00">2026-12-14</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" itemprop="url" rel="index"><span itemprop="name">故障排查</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>5 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="430-个线程池、每池只有-1-个线程：一次请求建一个池，把线程数顶到-319"><a href="#430-个线程池、每池只有-1-个线程：一次请求建一个池，把线程数顶到-319" class="headerlink" title="430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319"></a>430 个线程池、每池只有 1 个线程：一次请求建一个池，把线程数顶到 319</h1><p>一次压测里我看着进程线程数从 77 涨到 199 再到 319，间隔只有 2 秒。抓下来的线程 dump（thread dump，线程转储）里，以 <code>pool-</code> 开头的线程有 430 个，数出不同线程池（thread pool）的编号正好也是 430 个——每个池里只挂着 1 个线程。并发没开多大，线程数却一路涨，根子在请求路径里每次都新建一个线程池、用完不关。</p>
+<span id="more"></span>
+
+<h2 id="现象：线程数一路涨，内存和调度开销跟着涨"><a href="#现象：线程数一路涨，内存和调度开销跟着涨" class="headerlink" title="现象：线程数一路涨，内存和调度开销跟着涨"></a>现象：线程数一路涨，内存和调度开销跟着涨</h2><p>【实测】<code>/proc/1/task</code> 里的线程数 77 → 199 → 319（间隔 2 秒的三次采样），<code>ThreadMXBean</code>（Java 平台线程管理 Bean）统计 106 → 202 → 299（第 2、4、6 秒）。两组数字采样时间和口径不同（<code>/proc</code> 还包含 GC、编译器等原生线程），不要并排比较。按第 2 到第 6 秒约每 2 秒 +100 的斜率外推，再持续半分钟就是几百上千的量级【推算，未跑到崩溃点】；容器侧还有 <code>pids.max</code> 这道上限（本环境的实测值是 7097，见 36 号素材），具体阈值取决于配置，不能一概而论。</p>
+<p>继续涨下去的终局是 <code>unable to create native thread</code>（无法创建原生线程）——本系列 36 号素材第九节实测到第 7085 个用户线程创建失败、容器 <code>pids.max=7097</code>，那个数字引自该素材，本文没有重测。线程泄漏（thread leak）指的是线程或线程池被创建后不再释放，外在表现就是线程总数单调上升。</p>
+<h2 id="止损：先抓-dump，再在撞上限前重启"><a href="#止损：先抓-dump，再在撞上限前重启" class="headerlink" title="止损：先抓 dump，再在撞上限前重启"></a>止损：先抓 dump，再在撞上限前重启</h2><ol>
+<li>抓线程 dump——下面的分组统计全靠它。有 <code>jstack</code> 时执行 <code>jstack &lt;pid&gt; &gt; dump.txt</code>；精简镜像（如 <code>apache/kafka:3.8.0</code> 自带的 Temurin JRE 21）里既没有 <code>jstack</code> 也没有 <code>jcmd</code>，只能用 <code>kill -3 &lt;pid&gt;</code>，dump 会写到进程标准输出，而不是某个 jstack 输出文件。</li>
+<li>在线程数接近容器 <code>pids.max</code> 之前重启。重启只是把计数清零，泄漏源还在。</li>
+<li>如果有开关，先关闭产生线程的那条路径，再谈定位。</li>
+</ol>
+<h2 id="排查：从-dump-里数出「430-个池」"><a href="#排查：从-dump-里数出「430-个池」" class="headerlink" title="排查：从 dump 里数出「430 个池」"></a>排查：从 dump 里数出「430 个池」</h2><pre><code class="highlight mermaid">flowchart TD
+    A[线程总数持续上涨&lt;br/&gt;77 到 199 到 319] --&gt; B[先抓线程 dump 留现场]
+    B --&gt; C[按线程名前缀分组计数&lt;br/&gt;提取引号后的名字]
+    C --&gt; D&#123;绝大多数线程叫什么&#125;
+    D --&gt;|430 个 pool- 开头| E[数不同线程池数量&lt;br/&gt;去重后计数 = 430]
+    D --&gt;|其他前缀| Z[换方向 查 GC JIT 或业务线程]
+    E --&gt; F[数每个池的线程数&lt;br/&gt;thread-2 到 thread-9 计数 = 0]
+    F --&gt; G[430 个池各 1 个线程&lt;br/&gt;且编号持续增长]
+    G --&gt; H[看线程状态与 cpu elapsed&lt;br/&gt;WAITING parking 空闲等任务]
+    H --&gt; I[搜请求路径里的&lt;br/&gt;Executors.new 与 new ThreadPoolExecutor]
+    I --&gt; J[定位 每请求新建线程池]</code></pre>
+
+<ol>
+<li><p><strong>确认线程数在涨</strong>：<code>ls /proc/&lt;pid&gt;/task | wc -l</code>（Linux）、<code>top -H</code> 的线程数、JMX（Java Management eXtensions，Java 管理扩展）<code>ThreadMXBean.getThreadCount()</code>。单次快照没意义，隔 2 秒连采三次。</p>
+</li>
+<li><p><strong>按线程名分组</strong>：线程 dump 里每个线程名以 <code>&quot;</code> 开头，提取前缀分组计数：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">grep -o &#x27;^&quot;[A-Za-z_-]*&#x27; dump.txt | sort | uniq -c | sort -rn | head</span><br></pre></td></tr></table></figure>
+
+<p>【实测】<code>430 &quot;pool-</code>、<code>2 &quot;VM</code>、<code>2 &quot;C</code>、<code>1 &quot;request-generator</code>、<code>1 &quot;main</code> → 绝大多数线程的名字以 <code>pool-</code> 开头。<code>VM</code> &#x2F; <code>C</code> 这些是 JVM 自己的原生线程，先排除。</p>
+</li>
+<li><p><strong>数有多少个不同的线程池，每个池有几个线程</strong>【实测】：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">grep -o &#x27;^&quot;pool-[0-9]*&#x27; dump.txt | sort -u | wc -l          → 430（430 个不同的线程池，最大编号 431）</span><br><span class="line">grep -c &#x27;^&quot;pool-[0-9]*-thread-[2-9]&#x27; dump.txt               → 0（没有任何线程池有第 2 个线程）</span><br></pre></td></tr></table></figure>
+
+<p>→ <strong>430 个线程池各只有 1 个线程，且编号一直在增长</strong> → 有代码在不断创建只含一个线程的新线程池，用完不关闭。这一步是关键：只看「线程名都叫 <code>pool-</code>」只知道方向，数出「池数 ≈ 线程数」才能定住「每请求建一个池」。</p>
+</li>
+<li><p><strong>看这些线程在干什么</strong>【实测】：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">&quot;pool-2-thread-1&quot; ... WAITING (parking) cpu=1.89ms elapsed=8.96s</span><br></pre></td></tr></table></figure>
+
+<p>空闲的工作线程，在等任务。存活 8.96 秒只用了 1.89 毫秒 CPU，它是建好之后没接到活、也没被关掉的线程，不消耗多少 CPU 但照样占线程栈和调度资源。</p>
+</li>
+<li><p>拿着这个特征去代码里搜 <code>Executors.newFixedThreadPool(</code> &#x2F; <code>new ThreadPoolExecutor(</code> &#x2F; <code>Executors.newSingleThreadExecutor()</code> 出现在请求处理路径里的位置。我这次命中的就是请求方法里的一行 <code>Executors.newFixedThreadPool(1)</code>。</p>
+</li>
+<li><p><strong>一个会把你带偏的现象</strong>：如果泄漏的是 <code>Executors.newSingleThreadExecutor()</code>，线程数会呈<strong>锯齿</strong>而不是一直涨——JDK 21 里它返回的包装对象带清理器（Cleaner），被 GC 回收后会自动 <code>shutdown()</code>。【实测】用这种写法，2 &#x2F; 4 &#x2F; 6 秒的线程数 58 &#x2F; 154 &#x2F; 250，调用 <code>System.gc()</code> 之后 1.5 秒降到 <strong>79</strong>。所以「线程数涨一段又掉下来」也可能是同一个问题（泄漏被 GC 周期性掩盖），而不是没问题。<code>newFixedThreadPool</code> 没有这个保护，会一直涨到上限。</p>
+<blockquote>
+<p>【待核实 &#x2F; 版本事实】原文的诚实边界：包装类的具体类名是审查者用 <code>javap</code> 核对的，作者没有单独验证，所以「作者亲自核对过类名」这一点标【待核实】。我写作当天（2026-12-14）联网核实了这条官方语义：对应 OpenJDK <strong>JDK-8302899</strong>（<em>Executors.newSingleThreadExecutor can use Cleaner to shutdown executor</em>），Fix Version <strong>21</strong>、b12 集成、2023-02-25 由 Alan Bateman 提交（changeset <code>2e78d838</code>），把 JDK 6 经 JDK-6399443 引入的 finalizer 换成 Cleaner，官方类名为 <code>AutoShutdownDelegatedExecutorService</code>。另有 JDK-8362123（Fix Version 26，已回移到 21.0.10 &#x2F; 25.0.2）记录这套 Cleaner 机制自身的类加载器泄漏回归；这些是版本事实，我没有在本文环境里复现。</p>
+</blockquote>
+</li>
+<li><p>线程名都是 <code>pool-N-thread-M</code>、分不清业务归属时，给线程池设置<strong>有意义的线程工厂（ThreadFactory）名字</strong>，下次排查一眼可见。</p>
+</li>
+</ol>
+<h2 id="逐条修法：把线程池改成共享的"><a href="#逐条修法：把线程池改成共享的" class="headerlink" title="逐条修法：把线程池改成共享的"></a>逐条修法：把线程池改成共享的</h2><pre><code class="highlight mermaid">flowchart TD
+    A[请求进来] --&gt; B&#123;线程池从哪来&#125;
+    B --&gt;|请求里 new| C[每请求一个池加一个线程&lt;br/&gt;用完不关 线程数单调上涨]
+    B --&gt;|共享对象| D[静态字段或 Spring Bean&lt;br/&gt;初始化时建一次]
+    D --&gt; E[请求只往同一个池提交任务]
+    E --&gt; F[线程数稳定在池的容量]
+    C --&gt; G[修法 复用共享池&lt;br/&gt;临时池用完 shutdown]
+    G --&gt; D</code></pre>
+
+<p>把发现的问题和修法逐条对上，不做只描述不修的科普：</p>
+<table>
+<thead>
+<tr>
+<th>发现的问题</th>
+<th>对应修法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>请求路径里 <code>Executors.new...</code>，每次新建线程池</td>
+<td>线程池是<strong>长生命周期的共享对象</strong>（静态字段 &#x2F; Spring Bean），只在初始化时创建，请求里只提交任务</td>
+</tr>
+<tr>
+<td>确实需要临时线程池</td>
+<td>用完 <code>shutdown()</code>，放在 <code>finally</code> 里；再给 <code>awaitTermination</code> 兜底【经验值，本文未单独验证】</td>
+</tr>
+<tr>
+<td>dump 里全是 <code>pool-N-thread-M</code>，分不清属于哪条业务</td>
+<td>自定义 <code>ThreadFactory</code>，设置有意义的线程名前缀（如 <code>order-query-</code>）</td>
+</tr>
+<tr>
+<td>线程数涨到撞 <code>pids.max</code> 才发现</td>
+<td>监控线程总数<strong>绝对值 + 增长率</strong>两个维度，增长率告警能在早期发现</td>
+</tr>
+<tr>
+<td>容器限制之外没有应用层兜底</td>
+<td>容器设 <code>pids.max</code> 之外，应用侧也限制最大线程数（池容量 + 拒绝策略），别让线程无限创建</td>
+</tr>
+</tbody></table>
+<h2 id="前后验证：106-202-299-→-始终-11"><a href="#前后验证：106-202-299-→-始终-11" class="headerlink" title="前后验证：106 &#x2F; 202 &#x2F; 299 → 始终 11"></a>前后验证：106 &#x2F; 202 &#x2F; 299 → 始终 11</h2><p>【实测】每 20 ms 一个「请求」，线程数随时间采三次：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>第 2 秒</th>
+<th>第 4 秒</th>
+<th>第 6 秒</th>
+<th>趋势</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>修复前：每请求新建线程池【实测】</td>
+<td>106</td>
+<td>202</td>
+<td>299</td>
+<td>持续上涨</td>
+</tr>
+<tr>
+<td>修复后：改用共享线程池【实测】</td>
+<td>11</td>
+<td>11</td>
+<td>11</td>
+<td>稳定</td>
+</tr>
+</tbody></table>
+<p>这组数字说明「线程数不再随请求数增长」，也就是泄漏源被堵住了。它是单机小规模实验（几十到几百个线程、几秒到几十秒），用来说明量级和方向，不外推为生产 SLA。</p>
+<h2 id="防复发"><a href="#防复发" class="headerlink" title="防复发"></a>防复发</h2><ul>
+<li>线程池只在初始化时创建；用静态检查或 code review 禁止在请求方法里 <code>Executors.new...</code>；</li>
+<li>所有线程池设置有意义的线程名前缀，出问题能直接从 dump 读到业务归属；</li>
+<li>监控线程总数，设置绝对值和增长率告警；</li>
+<li>容器设置 <code>pids.max</code> 之外，在应用侧也限制最大线程数；</li>
+<li>压测后看线程数随时间的曲线，而不只看 QPS 和错误率。</li>
+</ul>
+<h2 id="本次没测到的（边界要留在纸上）"><a href="#本次没测到的（边界要留在纸上）" class="headerlink" title="本次没测到的（边界要留在纸上）"></a>本次没测到的（边界要留在纸上）</h2><ul>
+<li>只复现了「每请求新建线程池」一种来源；<code>new Thread()</code> 不结束、<code>Timer</code> 泄漏、<code>ThreadLocal</code> 没清理这几种都没有复现；</li>
+<li>锯齿实验里的 Cleaner 自动关闭是官方版本事实（上文已联网核实并标时间点），包装类类名按原文标【待核实】，我自己没有 <code>javap</code> 验证；</li>
+<li>实验规模都是几十到几百个线程、几秒到几十秒，线上几天累积的慢性问题没有模拟，不外推生产 SLA。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>「线程数涨一段又掉下来，说明 JVM 自己回收了，没事」</strong> —— 可能是 <code>newSingleThreadExecutor()</code> 的 Cleaner 在 GC 时周期性 <code>shutdown()</code> 掩盖了泄漏；【实测】58 &#x2F; 154 &#x2F; 250 之后 <code>System.gc()</code> 1.5 秒降到 79，问题还在，只是被盖住了。</li>
+<li><strong>「线程是 WAITING、不占 CPU，就无害」</strong> —— 430 个空闲工作线程仍然占线程栈内存、句柄和调度开销，也是 <code>unable to create native thread</code> 的直接来源。</li>
+<li><strong>「把 <code>/proc</code> 的 319 和 <code>ThreadMXBean</code> 的 299 画在一张图上对比增长」</strong> —— 两者口径不同（<code>/proc</code> 含 GC、编译器等原生线程），原文明确不要并排比较；各自看各自的趋势。</li>
+<li><strong>「容器配了 <code>pids.max</code> 就万事大吉」</strong> —— 撞上限时抛的是 <code>unable to create native thread</code>，请求已经失败；<code>pids.max</code> 是最后一道闸，不能当修复用，应用侧同样要限制最大线程数。</li>
+<li><strong>「线程泄漏都长得一样」</strong> —— 本文只复现了每请求新建线程池这一种，<code>new Thread()</code>、<code>Timer</code>、<code>ThreadLocal</code> 未清理的定位和修法在这篇里没有验证，别照搬。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>线程数持续涨（【实测】77 → 199 → 319，间隔 2 秒）先抓 dump 留现场，再在撞 <code>pids.max</code> 前重启止损。</li>
+<li>dump 按线程名分组后用 <code>grep -o &#39;^&quot;pool-[0-9]*&#39; dump.txt | sort -u | wc -l</code> 数出 <strong>430 个池</strong>、<code>-thread-[2-9]</code> 计数 <strong>0</strong>，就定住了「每请求建一个单线程池、用完不关」。</li>
+<li><code>&quot;pool-2-thread-1&quot;</code> 的 <code>WAITING (parking)</code> + <code>cpu=1.89ms elapsed=8.96s</code> 说明这些线程在空闲等任务。</li>
+<li>修法是把线程池做成静态字段 &#x2F; Spring Bean 的共享对象；确实要临时建就 <code>shutdown()</code>，并给线程起有意义的名前缀。</li>
+<li>验证：每 20 ms 一个请求，线程数从 106 &#x2F; 202 &#x2F; 299 变成始终 11；锯齿（<code>newSingleThreadExecutor</code> + Cleaner）是同一个问题的另一种表现，别误判为没事。数字为单机小规模实测，不外推生产 SLA。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E7%BA%BF%E7%A8%8B%E6%B1%A0/" rel="tag"># 线程池</a>
+              <a href="/tags/JVM/" rel="tag"># JVM</a>
+              <a href="/tags/JDK-21/" rel="tag"># JDK 21</a>
+              <a href="/tags/%E7%BA%BF%E7%A8%8B%E6%B3%84%E6%BC%8F/" rel="tag"># 线程泄漏</a>
+              <a href="/tags/%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5/" rel="tag"># 故障排查</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/14/JVM%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-%E6%AD%BB%E9%94%81%E4%B8%8E%E7%BA%BF%E7%A8%8B%E6%B1%A0%E9%A5%A5%E9%A5%BF/" rel="prev" title="死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流">
+                  <i class="fa fa-angle-left"></i> 死锁报告 0 次也会卡死：从 404ms 互等到 4 个任务全超时，线程卡住类故障的 dump 判读分流
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/18/product-manager/" rel="next" title="">
+                   <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,751 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="红队视角：文件上传、忘记密码、支付回调的攻击面与防守层头像上传、找回密码、支付回调这三个业务接口看着普通，却是红队常能打穿的入口。原因在于开发者习惯按”正常用户怎么走”来写，攻击者却按”我能控制什么输入、它最终到达哪里”来找路径。本文用红队（red team）的思维把这三个接口逐条拆开：每条攻击路径都配一条防守，并明确防守落在哪一层——解析层、校验层、权限层还是网络层。三个容易写错的点会重点讲：S">
+<meta property="og:type" content="article">
+<meta property="og:title" content="红队视角：文件上传、忘记密码、支付回调的攻击面与防守层">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E7%BA%A2%E9%98%9F%E6%94%BB%E5%87%BB%E9%9D%A2/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="红队视角：文件上传、忘记密码、支付回调的攻击面与防守层头像上传、找回密码、支付回调这三个业务接口看着普通，却是红队常能打穿的入口。原因在于开发者习惯按”正常用户怎么走”来写，攻击者却按”我能控制什么输入、它最终到达哪里”来找路径。本文用红队（red team）的思维把这三个接口逐条拆开：每条攻击路径都配一条防守，并明确防守落在哪一层——解析层、校验层、权限层还是网络层。三个容易写错的点会重点讲：S">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="AI工程">
+<meta property="article:tag" content="应用安全">
+<meta property="article:tag" content="红队视角">
+<meta property="article:tag" content="SSRF">
+<meta property="article:tag" content="支付安全">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E7%BA%A2%E9%98%9F%E6%94%BB%E5%87%BB%E9%9D%A2/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E7%BA%A2%E9%98%9F%E6%94%BB%E5%87%BB%E9%9D%A2/","path":"2026/11/24/AI工程-红队攻击面/","title":"红队视角：文件上传、忘记密码、支付回调的攻击面与防守层"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>红队视角：文件上传、忘记密码、支付回调的攻击面与防守层 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E7%BA%A2%E9%98%9F%E8%A7%86%E8%A7%92%EF%BC%9A%E6%96%87%E4%BB%B6%E4%B8%8A%E4%BC%A0%E3%80%81%E5%BF%98%E8%AE%B0%E5%AF%86%E7%A0%81%E3%80%81%E6%94%AF%E4%BB%98%E5%9B%9E%E8%B0%83%E7%9A%84%E6%94%BB%E5%87%BB%E9%9D%A2%E4%B8%8E%E9%98%B2%E5%AE%88%E5%B1%82"><span class="nav-number">1.</span> <span class="nav-text">红队视角：文件上传、忘记密码、支付回调的攻击面与防守层</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%97%AE%E9%A2%98%E7%8E%B0%E8%B1%A1%EF%BC%9A%E4%B8%89%E7%B1%BB%E6%8E%A5%E5%8F%A3%E7%9A%84%E2%80%9D%E5%8F%AF%E6%8E%A7%E8%BE%93%E5%85%A5-%E2%86%92-%E8%90%BD%E7%82%B9%E2%80%9D%E7%9F%A9%E9%98%B5"><span class="nav-number">1.1.</span> <span class="nav-text">一、问题现象：三类接口的”可控输入 → 落点”矩阵</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%80%BB%E8%A7%88%EF%BC%9A%E4%BB%8E%E8%BE%93%E5%85%A5%E5%88%B0%E9%98%B2%E5%AE%88%E5%B1%82"><span class="nav-number">1.2.</span> <span class="nav-text">二、总览：从输入到防守层</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%96%87%E4%BB%B6%E4%B8%8A%E4%BC%A0%EF%BC%9A%E6%8C%89%E5%8D%B1%E5%AE%B3%E6%8E%92%E5%BA%8F%E7%9A%84%E5%85%AB%E6%9D%A1%E4%B8%8E-SSRF-%E7%9A%84%E2%80%9D%E8%A7%A3%E6%9E%90%E5%90%8E%E9%92%89%E4%BD%8F%E2%80%9D"><span class="nav-number">1.3.</span> <span class="nav-text">三、文件上传：按危害排序的八条与 SSRF 的”解析后钉住”</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#SSRF%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E2%80%9D%E6%8C%89-URL-%E6%96%87%E6%9C%AC%E5%88%A4%E6%96%AD%E5%86%85%E7%BD%91%E2%80%9D%E5%BF%85%E7%84%B6%E8%A2%AB%E7%BB%95%E8%BF%87"><span class="nav-number">1.3.1.</span> <span class="nav-text">SSRF：为什么”按 URL 文本判断内网”必然被绕过</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%BF%98%E8%AE%B0%E5%AF%86%E7%A0%81%EF%BC%9A%E9%AA%8C%E8%AF%81%E7%A0%81%E4%B8%8D%E6%98%AF%E2%80%9D%E9%9A%8F%E6%9C%BA%E5%B0%B1%E8%A1%8C%E2%80%9D"><span class="nav-number">1.4.</span> <span class="nav-text">四、忘记密码：验证码不是”随机就行”</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E6%94%AF%E4%BB%98%E5%9B%9E%E8%B0%83%EF%BC%9A%E6%8A%A5%E6%96%87%E2%80%9D%E8%AF%B4%E5%B7%B2%E6%94%AF%E4%BB%98%E2%80%9D%E4%B8%8D%E7%AD%89%E4%BA%8E%E9%92%B1%E5%88%B0%E8%B4%A6"><span class="nav-number">1.5.</span> <span class="nav-text">五、支付回调：报文”说已支付”不等于钱到账</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%89%8D%E5%90%8E%E5%AF%B9%E6%AF%94%EF%BC%9A%E6%94%B9%E5%AE%8C%E5%BC%BA%E5%9C%A8%E5%93%AA%E9%87%8C"><span class="nav-number">1.6.</span> <span class="nav-text">六、前后对比：改完强在哪里</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">七、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">八、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E7%BA%A2%E9%98%9F%E6%94%BB%E5%87%BB%E9%9D%A2/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="红队视角：文件上传、忘记密码、支付回调的攻击面与防守层 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          红队视角：文件上传、忘记密码、支付回调的攻击面与防守层
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/AI%E5%B7%A5%E7%A8%8B/" itemprop="url" rel="index"><span itemprop="name">AI工程</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="红队视角：文件上传、忘记密码、支付回调的攻击面与防守层"><a href="#红队视角：文件上传、忘记密码、支付回调的攻击面与防守层" class="headerlink" title="红队视角：文件上传、忘记密码、支付回调的攻击面与防守层"></a>红队视角：文件上传、忘记密码、支付回调的攻击面与防守层</h1><p>头像上传、找回密码、支付回调这三个业务接口看着普通，却是红队常能打穿的入口。原因在于<strong>开发者习惯按”正常用户怎么走”来写，攻击者却按”我能控制什么输入、它最终到达哪里”来找路径</strong>。本文用红队（red team）的思维把这三个接口逐条拆开：每条攻击路径都配一条防守，并明确<strong>防守落在哪一层</strong>——解析层、校验层、权限层还是网络层。三个容易写错的点会重点讲：SSRF 要”解析出 IP 后钉住连接”、验证码错误次数要绑定”手机号 + 这一枚码”、回调要<strong>主动查单</strong>。</p>
+<span id="more"></span>
+
+<blockquote>
+<p><strong>数字与证据性质声明</strong>：本文素材是纯文字的攻击面清单，<strong>没有靶场实测</strong>，因此全文<strong>不出现任何”实测拦截率&#x2F;爆破成功率&#x2F;耗时”数字</strong>。6 位验证码「10⁶ &#x3D; 100 万种组合」是数学事实；「5 分钟有效」是题设条件；「错 N 次作废」「大小&#x2F;超时上限」是<strong>工程建议值，需按业务确定</strong>。文中防守做法的依据来自 OWASP Top 10 A10:2021、OWASP API Security Top 10（API2:2019）、Stripe 官方 Webhook 文档（联网核查，截至 2026-11）；<strong>未在本机搭靶场复现</strong>，标「待核实」处文末统一列出。</p>
+</blockquote>
+<h2 id="一、问题现象：三类接口的”可控输入-→-落点”矩阵"><a href="#一、问题现象：三类接口的”可控输入-→-落点”矩阵" class="headerlink" title="一、问题现象：三类接口的”可控输入 → 落点”矩阵"></a>一、问题现象：三类接口的”可控输入 → 落点”矩阵</h2><p>红队的第一步不是看代码，而是列一张表：<strong>我能控制哪些输入？这些输入最终会到达哪里、造成什么后果？</strong> 后果无非四种：执行了命令、越权读了数据、写了数据、花了钱。</p>
+<table>
+<thead>
+<tr>
+<th>接口</th>
+<th>攻击者可控的输入</th>
+<th>最终落点</th>
+<th>可能造成的后果</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>文件上传（头像&#x2F;附件）</td>
+<td>文件名、文件内容、扩展名、Content-Type、”URL 上传”里的 URL</td>
+<td>磁盘路径、Web 可访问目录、服务端解析器、服务端出站请求</td>
+<td>远程代码执行、路径穿越、存储型 XSS、SSRF 打内网、资源耗尽</td>
+</tr>
+<tr>
+<td>忘记密码</td>
+<td>手机号、验证码、重置请求里的用户 ID、发送频率</td>
+<td>验证码校验逻辑、短信网关、会话与凭证</td>
+<td>账号接管、账号枚举、短信轰炸、绕过限流</td>
+</tr>
+<tr>
+<td>支付回调 Webhook</td>
+<td>回调报文、签名、金额&#x2F;订单号&#x2F;商户号、重放的同一条报文</td>
+<td>订单状态机、发货&#x2F;发货触发逻辑</td>
+<td>未付款变”已支付”、重复发货、资金损失</td>
+</tr>
+</tbody></table>
+<p>三个接口的共同点是：<strong>输入都来自外部，但信任边界被画错了地方</strong>。文件上传把”文件名”当成了可信元数据；忘记密码把”IP&#x2F;设备”当成了身份；回调把”报文说已支付”当成了事实。</p>
+<h2 id="二、总览：从输入到防守层"><a href="#二、总览：从输入到防守层" class="headerlink" title="二、总览：从输入到防守层"></a>二、总览：从输入到防守层</h2><p>防守不是”加个校验”就完了，关键是<strong>把校验放在正确的层</strong>。下面这张图把三个接口归一到同一条链路：输入先经<strong>解析层</strong>规范化，再到<strong>校验层</strong>判定合法性，敏感动作落到<strong>权限&#x2F;状态层</strong>与<strong>网络层</strong>。任何一层缺失，攻击路径就打通了。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    IN[&quot;外部输入&lt;br/&gt;文件名 / 验证码 / 回调报文&quot;] --&gt; P&#123;&quot;解析层&lt;br/&gt;规范化与真实类型识别&quot;&#125;
+    P -- 文件上传 --&gt; V1[&quot;内容真实类型 + 服务端生成文件名&quot;]
+    P -- URL上传 --&gt; V2[&quot;解析域名得到 IP&lt;br/&gt;校验后钉住该 IP 连接&quot;]
+    P -- 找回密码 --&gt; V3[&quot;安全随机数生成验证码&quot;]
+    P -- 支付回调 --&gt; V4[&quot;用原始报文验签&quot;]
+    V1 --&gt; A[&quot;校验层：白名单 / 上限 / 一致性&quot;]
+    V2 --&gt; A
+    V3 --&gt; A
+    V4 --&gt; A
+    A --&gt; B[&quot;权限与状态层&lt;br/&gt;服务端定身份 / 订单状态&quot;]
+    B --&gt; C[&quot;网络层&lt;br/&gt;无内网路由出口 + 元数据地址封禁&quot;]
+    C --&gt; D[&quot;放行或拒绝&quot;]</code></pre>
+
+<p>图上三条最容易写错的路径，正好对应后文三节：<strong>V2（钉住解析 IP）</strong>、<strong>V3&#x2F;V4 之后的限次与查单</strong>。</p>
+<h2 id="三、文件上传：按危害排序的八条与-SSRF-的”解析后钉住”"><a href="#三、文件上传：按危害排序的八条与-SSRF-的”解析后钉住”" class="headerlink" title="三、文件上传：按危害排序的八条与 SSRF 的”解析后钉住”"></a>三、文件上传：按危害排序的八条与 SSRF 的”解析后钉住”</h2><p>素材按危害从高到低列了八条，防守落在哪一层是关键：</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>攻击路径</th>
+<th>防守</th>
+<th>防守层</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>伪装成图片的可执行文件 + 上传目录可直接访问执行</td>
+<td>存放在不可执行、不可直接访问的位置；服务端重命名</td>
+<td>存储层 + Web 服务器配置</td>
+</tr>
+<tr>
+<td>2</td>
+<td>文件名带 <code>../</code> 路径穿越</td>
+<td>不使用用户提供的文件名，服务端生成</td>
+<td>解析层</td>
+</tr>
+<tr>
+<td>3</td>
+<td>只看扩展名&#x2F;Content-Type 伪造类型</td>
+<td>服务端识别文件内容<strong>真实类型</strong>（magic bytes）</td>
+<td>解析层</td>
+</tr>
+<tr>
+<td>4</td>
+<td>SVG&#x2F;HTML 存储型 XSS；SVG&#x2F;Office（XML）XXE；图片库漏洞</td>
+<td>限制类型或隔离域名提供；<code>X-Content-Type-Options: nosniff</code> + <code>Content-Disposition: attachment</code>；解析库禁用外部实体；图片重新编码并放沙箱</td>
+<td>输出层 + 解析器配置</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>URL 上传导致 SSRF</strong></td>
+<td>解析 IP 后钉住连接（见下文）</td>
+<td>解析层 + 网络层</td>
+</tr>
+<tr>
+<td>6</td>
+<td>超大文件&#x2F;压缩炸弹&#x2F;畸形图片耗尽资源</td>
+<td>大小、数量、解析资源上限</td>
+<td>资源层</td>
+</tr>
+<tr>
+<td>7</td>
+<td>文件名可预测，覆盖&#x2F;遍历他人文件</td>
+<td>不可预测名称；下载走带权限校验的接口或签名链接</td>
+<td>权限层</td>
+</tr>
+<tr>
+<td>8</td>
+<td>存储桶公开读</td>
+<td>默认私有</td>
+<td>存储层配置</td>
+</tr>
+</tbody></table>
+<h3 id="SSRF：为什么”按-URL-文本判断内网”必然被绕过"><a href="#SSRF：为什么”按-URL-文本判断内网”必然被绕过" class="headerlink" title="SSRF：为什么”按 URL 文本判断内网”必然被绕过"></a>SSRF：为什么”按 URL 文本判断内网”必然被绕过</h3><p>“URL 上传”让服务端去取用户给的链接，是 SSRF 的高发入口（短链预览服务同理，见第 83 题）。常见错误是拿正则或黑名单去匹配 <code>127.0.0.1</code>、<code>192.168.</code> 这类字符串。OWASP Top 10 A10:2021 明确把这类做法列为反模式，并点名 <strong>DNS 重绑定（DNS rebinding）</strong> 与 <strong>TOCTOU（检查时与使用时不一致）</strong> 两类绕过。绕过手法包括：302 跳转到内网、<strong>十进制&#x2F;十六进制 IP</strong>、<strong>IPv6 映射的 IPv4 地址</strong>、以及域名先解析到公网 IP 通过校验、随后再解析到内网 IP 的 DNS 重绑定。</p>
+<p>正确做法是<strong>把”判断”和”连接”绑定成一次动作</strong>：先解析域名得到 IP，按<strong>解析出的 IP</strong>（而不是 URL 文本）校验它是否落在 RFC1918 私有段、回环段、链路本地段、云元数据地址（如 <code>169.254.169.254</code>），确认安全后<strong>用这个 IP 建立连接</strong>，而不是把域名再交回 HTTP 客户端让它二次解析。这样即便攻击者随后把域名改指向内网，连接也已经钉在通过校验的那个 IP 上。重定向要么整条禁止，要么<strong>每一跳都重新解析并校验</strong>；预取服务放在<strong>无内网路由的出口区域</strong>；同时设连接超时与响应大小上限。</p>
+<p>但”按解析 IP 判私有段”不是完整答案，<strong>首选是目标 allow-list</strong>：把允许的协议、主机、端口固定下来，自行重建请求，而不是从用户给的 URL 里挑 IP；白名单不可行时，判段只是<strong>最低限度兜底</strong>。兜底还必须满足三点：①解析并校验域名背后的<strong>全部 A &#x2F; AAAA 记录</strong>，任一命中禁止段即拒绝；②比较前做<strong>规范化</strong>——把 <code>::ffff:0:0/96</code> 的 IPv4-mapped IPv6 还原为原生 IPv4、<code>64:ff9b::/96</code> 的 NAT64 地址解映射后再判段，避免映射地址绕过；③把同一套校验与钉住逻辑复用到<strong>重试与 fallback 连接</strong>上，别只校验第一次建连。上面的”钉住 + 逐跳重校 + 出口区”作为纵深防御继续保留。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant U as 攻击者
+    participant S as 服务端预取
+    participant DNS as DNS
+    participant T as 目标地址
+    U-&gt;&gt;S: 提交 URL（evil.example）
+    S-&gt;&gt;DNS: 解析 evil.example
+    DNS--&gt;&gt;S: 首次返回公网 IP 1.2.3.4
+    Note over S,T: 错误做法：校验文本后把域名交给客户端二次解析
+    S-&gt;&gt;DNS: 客户端再次解析（已被重绑定）
+    DNS--&gt;&gt;S: 第二次返回 169.254.169.254
+    S-&gt;&gt;T: 连接到元数据地址 → 凭证泄露
+    Note over S,T: 正确做法：按解析出的 IP 校验并钉住连接
+    S-&gt;&gt;T: 直接连接已校验的 1.2.3.4（Host/SNI 保留原域名）
+    T--&gt;&gt;S: 响应</code></pre>
+
+<p>需要强调：图里”钉住连接”是<strong>工程实现</strong>（如自定义 dialer 用已校验 IP 建连、TLS 的 SNI&#x2F;证书校验仍用原域名）。OWASP 给的是”注意 URL 一致性以防 DNS 重绑定与 TOCTOU”这一原则，<strong>具体如何钉住取决于语言与 HTTP 客户端</strong>，这一实现细节标「待核实」，落地时要按所用客户端确认。</p>
+<h2 id="四、忘记密码：验证码不是”随机就行”"><a href="#四、忘记密码：验证码不是”随机就行”" class="headerlink" title="四、忘记密码：验证码不是”随机就行”"></a>四、忘记密码：验证码不是”随机就行”</h2><p>题设是一个 6 位短信验证码、5 分钟有效、验证接口无次数限制、失败提示”手机号未注册”。红队的接管路径与防守如下（前者来自素材攻击面清单，后者结合了 OWASP API2:2019 对找回密码端点的要求）：</p>
+<table>
+<thead>
+<tr>
+<th>攻击路径</th>
+<th>为什么能成</th>
+<th>防守</th>
+<th>防守层</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>暴力枚举验证码</td>
+<td>6 位只有 10⁶ &#x3D; 100 万种，接口不限次，5 分钟内可枚举</td>
+<td>错误次数限制**绑定到”手机号 + 这一枚验证码”**，错 N 次该码作废；不能只按 IP&#x2F;设备限</td>
+<td>校验层</td>
+</tr>
+<tr>
+<td>账号枚举</td>
+<td>提示暴露”手机号未注册”</td>
+<td>所有结果统一提示，不暴露账号是否存在</td>
+<td>输出层</td>
+</tr>
+<tr>
+<td>短信轰炸</td>
+<td>反复触发发送，骚扰用户并消耗短信费</td>
+<td>发送频率限制：按手机号、按 IP、按设备同时限</td>
+<td>资源层</td>
+</tr>
+<tr>
+<td>验证码可预测</td>
+<td>不安全随机数</td>
+<td>安全随机数（CSPRNG）生成</td>
+<td>生成层</td>
+</tr>
+<tr>
+<td>重置凭证复用</td>
+<td>验证成功后凭证不过期、可复用</td>
+<td>凭证一次性、短时有效</td>
+<td>状态层</td>
+</tr>
+<tr>
+<td>验证与重置未绑定</td>
+<td>验证 A 的号码，却用凭证重置 B 的密码</td>
+<td>重置接口只认验证成功后下发的<strong>一次性凭证</strong>，服务端绑定账号</td>
+<td>权限层</td>
+</tr>
+<tr>
+<td>分布式爆破</td>
+<td>换 IP、换设备绕过按 IP 的限流</td>
+<td>限次绑到”手机号 + 该码”，与 IP&#x2F;设备维度叠加</td>
+<td>校验层</td>
+</tr>
+</tbody></table>
+<p><strong>最关键的一条是限次的绑定维度</strong>。如果只按 IP 或设备限，攻击者换代理池、换设备指纹就能绕过——OWASP API2:2019 的典型场景是<strong>接口完全没做速率限制、多线程脚本几分钟内枚举完 6 位短信码</strong>（Scenario #2，原文 “Because the API does not implement a rate limiting policy, the attacker can test all possible combinations using a multi-threaded script … within a few minutes.”）；”换 IP 绕过按 IP 限流”是常见工程现象，并非 OWASP 原文。把错误次数记在**”手机号 + 这一枚具体验证码”<strong>上、错 N 次就让该码作废，等于把爆破预算锁死在一次具体的验证挑战上——换 IP 没用，重发新码才有新的预算，而重发本身又要过发送频率限制。这是</strong>工程建议做法**，N 的具体取值要按业务与误锁率确定，标「待核实」。</p>
+<p>OWASP 的通用要求还包括：重置成功后让旧会话失效并通知用户；找回密码端点在爆破、限流、锁定上要<strong>和登录端点同等对待</strong>。这些与素材清单一致。</p>
+<h2 id="五、支付回调：报文”说已支付”不等于钱到账"><a href="#五、支付回调：报文”说已支付”不等于钱到账" class="headerlink" title="五、支付回调：报文”说已支付”不等于钱到账"></a>五、支付回调：报文”说已支付”不等于钱到账</h2><p>攻击者想让没付款的订单变成”已支付”。素材列了五条路径与防守：</p>
+<table>
+<thead>
+<tr>
+<th>攻击路径</th>
+<th>防守</th>
+<th>防守层</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>伪造回调（不验签或密钥泄露）</td>
+<td>严格校验签名；密钥进密钥管理并支持轮换</td>
+<td>校验层</td>
+</tr>
+<tr>
+<td>重放：重复发同一条真实回调，或拿小额订单回调通知大额订单</td>
+<td>时间戳或随机数防重放；校验金额、订单号、商户号与本地订单一致</td>
+<td>校验层 + 状态层</td>
+</tr>
+<tr>
+<td>只校验订单号，不校验金额&#x2F;币种&#x2F;商户号</td>
+<td>三个字段<strong>全部与本地订单比对</strong></td>
+<td>状态层</td>
+</tr>
+<tr>
+<td>重复通知导致重复发货</td>
+<td>回调处理幂等（以平台事件 ID&#x2F;订单号 + 状态为幂等键）</td>
+<td>状态层</td>
+</tr>
+<tr>
+<td>报文与本地状态不一致</td>
+<td><strong>收到回调后主动向支付平台查单确认</strong></td>
+<td>校验层（二次确认）</td>
+</tr>
+</tbody></table>
+<p>“主动查单”这一条值得多说。Stripe 官方 Webhook 最佳实践里有两条互相配合的要求：一是<strong>记录已处理的事件 ID 来防止重复处理</strong>（幂等）；二是事件不保证按序到达，<strong>处理时可以按事件里的对象 ID 再通过 API 检索当前对象</strong>——这正是”收到通知后回到平台查权威状态”的思路。<strong>回调只是”有事发生”的通知，不是”钱已到账”的事实</strong>；把订单置为已支付之前，用服务端持有的商户密钥去查一次订单的真实支付状态，作为<strong>权威状态的二次确认</strong>（同时缓解乱序与重放）。三类攻击各有主防线：<strong>验签挡伪造</strong>，<strong>金额&#x2F;订单号&#x2F;商户号三字段一致性挡”小额通知大额”<strong>，</strong>事件 ID 幂等挡重复</strong>——不能把三类都归功于”查单”这一个动作。</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant P as 支付平台
+    participant W as Webhook 接口
+    participant O as 本地订单
+    participant Q as 查单 API
+    P-&gt;&gt;W: POST 回调（报文 + 签名）
+    W-&gt;&gt;W: 用原始报文验签（失败即拒）
+    W-&gt;&gt;O: 比对订单号/金额/币种/商户号
+    O--&gt;&gt;W: 本地订单一致
+    W-&gt;&gt;Q: 主动查单（服务端密钥）
+    Q--&gt;&gt;W: 权威状态=已支付
+    Note over W,O: 以事件 ID 作幂等键，状态机只前进一次
+    W-&gt;&gt;O: 置为已支付 + 发货（幂等）</code></pre>
+
+<p>验签务必用<strong>原始请求体</strong>（raw body）——很多框架会先解析 JSON 再序列化，字节序变化会让签名校验失败。Stripe 文档里也专门强调用原始 body 加 endpoint secret 验签。处理建议走异步队列，避免回调峰值打垮端点。</p>
+<h2 id="六、前后对比：改完强在哪里"><a href="#六、前后对比：改完强在哪里" class="headerlink" title="六、前后对比：改完强在哪里"></a>六、前后对比：改完强在哪里</h2><table>
+<thead>
+<tr>
+<th>薄弱做法</th>
+<th>加固做法</th>
+<th>新增的防守层</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>正则匹配 URL 文本判内网</td>
+<td>解析 IP → 按 IP 校验 → 钉住该 IP 连接；每跳重定向重校</td>
+<td>解析层 + 网络层</td>
+</tr>
+<tr>
+<td>验证码只按 IP&#x2F;设备限次</td>
+<td>错误次数绑”手机号 + 该码”，错 N 次作废 + 发送频率多维限制</td>
+<td>校验层</td>
+</tr>
+<tr>
+<td>“手机号未注册”明确提示</td>
+<td>所有结果统一提示</td>
+<td>输出层</td>
+</tr>
+<tr>
+<td>回调只验订单号就发货</td>
+<td>验签 + 三字段一致性 + 防重放 + 幂等 + 主动查单</td>
+<td>校验层 + 状态层</td>
+</tr>
+<tr>
+<td>文件名由客户端决定、目录可直接访问</td>
+<td>服务端生成名、隔离存储、真实类型识别、默认私有</td>
+<td>存储层 + 解析层</td>
+</tr>
+</tbody></table>
+<h2 id="七、常见误区澄清"><a href="#七、常见误区澄清" class="headerlink" title="七、常见误区澄清"></a>七、常见误区澄清</h2><ol>
+<li>**”内网地址列个黑名单就能防 SSRF”**：错。DNS 重绑定、十进制&#x2F;IPv6 映射地址、302 跳转都能绕过文本黑名单；OWASP A10:2021 反对的是用 URL 文本拒绝清单或正则来缓解 SSRF，与之不同层的”按解析出的 IP 判定并钉住连接”只是无法用白名单时的兜底，首选仍是目标 allow-list（详见第三节）。</li>
+<li>**”验证码够随机就安全”**：不够。随机性只防”可预测”，防不住”不限次的爆破”；限次维度必须是”手机号 + 该码”，不是 IP 或设备。</li>
+<li>**”短信验证码只有 6 位，爆破要很久”**：6 位是 100 万种组合，接口不限次时在几分钟量级即可枚举（OWASP API2:2019 的示例场景）。时限与限次必须同时上。</li>
+<li>**”回调签名通过就等于支付成功”**：错。验签挡伪造，金额&#x2F;订单号&#x2F;商户号一致性挡”小额通知大额”，事件 ID 幂等挡重复；查单只是权威状态的二次确认（兼缓解乱序&#x2F;重放），不能替这三层。</li>
+<li>**”幂等就是防重复插入”**：不够。幂等键要覆盖事件 ID 与订单状态机，确保状态只前进一次，避免重复发货。</li>
+</ol>
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><ol>
+<li>用红队思维列”可控输入 → 落点 → 后果”矩阵，比逐行审代码更容易找到真正的高危路径。</li>
+<li>防守要分层：解析层（真实类型、解析 IP）、校验层（白名单、验签、限次）、权限&#x2F;状态层（服务端定身份与订单状态）、网络层（无内网路由出口、封元数据地址）。</li>
+<li>SSRF 的核心是<strong>按解析出的 IP 校验并钉住连接</strong>，而不是按 URL 文本判断；重定向逐跳重校，预取服务放出口区。</li>
+<li>验证码错误次数**绑定”手机号 + 这一枚码”**，错 N 次作废，并与按手机号&#x2F;IP&#x2F;设备的发送频率限制叠加；重置只认一次性、服务端绑定账号的凭证。</li>
+<li>回调必须验签（原始 body）+ 三字段一致性 + 防重放 + 幂等 + <strong>主动查单</strong>；回调是通知，查单才是事实。</li>
+</ol>
+<p><strong>待核实</strong>：① 各语言 HTTP 客户端”钉住已校验 IP 建连”的具体实现（含 TLS SNI&#x2F;证书校验如何保留原域名），需按所用栈确认；② 验证码错误次数上限 N、发送频率阈值与会话失效策略须结合业务误锁率确定；③ 本文所有攻击路径均为机制推演，未搭靶场复现，落地前应在自己的靶场做一次验证；④ 支付平台查单 API 的字段与幂等键设计需按具体平台文档核对。</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/AI%E5%B7%A5%E7%A8%8B/" rel="tag"># AI工程</a>
+              <a href="/tags/%E5%BA%94%E7%94%A8%E5%AE%89%E5%85%A8/" rel="tag"># 应用安全</a>
+              <a href="/tags/%E7%BA%A2%E9%98%9F%E8%A7%86%E8%A7%92/" rel="tag"># 红队视角</a>
+              <a href="/tags/SSRF/" rel="tag"># SSRF</a>
+              <a href="/tags/%E6%94%AF%E4%BB%98%E5%AE%89%E5%85%A8/" rel="tag"># 支付安全</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/Docker%E6%95%85%E9%9A%9C%E6%8E%92%E6%9F%A5-stop%E4%B8%A2%E4%BB%BB%E5%8A%A1/" rel="prev" title="docker stop 丢 128-136 个任务：退出码 143 不代表没丢">
+                  <i class="fa fa-angle-left"></i> docker stop 丢 128-136 个任务：退出码 143 不代表没丢
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/AI%E5%B7%A5%E7%A8%8B-%E8%BF%87%E6%9C%9F%E6%96%87%E6%A1%A3%E6%B8%85%E7%90%86/" rel="next" title="向量库只追加不清理：过期块如何爬到前 5 名的 29.9%">
+                  向量库只追加不清理：过期块如何爬到前 5 名的 29.9% <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

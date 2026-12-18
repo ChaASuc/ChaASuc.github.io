@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后「出问题就切回去」是变更方案里最常见、也最经不起追问的一句话。真到故障时你才会发现：切回去的代码已经删了，切回去的数据没有来源，开关在上线前就被清理了。回滚要在变更前写进方案。本文把素材里横跨 13 道变更题（向量换模型、2 亿行 DDL、Redis 迁 Cluster、MySQL 5.7→8.0、RabbitMQ 迁 RocketMQ 等">
+<meta property="og:type" content="article">
+<meta property="og:title" content="变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%8F%98%E6%9B%B4%E5%9B%9E%E6%BB%9A%E5%85%AD%E6%AD%A5%E6%A1%86%E6%9E%B6/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后「出问题就切回去」是变更方案里最常见、也最经不起追问的一句话。真到故障时你才会发现：切回去的代码已经删了，切回去的数据没有来源，开关在上线前就被清理了。回滚要在变更前写进方案。本文把素材里横跨 13 道变更题（向量换模型、2 亿行 DDL、Redis 迁 Cluster、MySQL 5.7→8.0、RabbitMQ 迁 RocketMQ 等">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="灰度发布">
+<meta property="article:tag" content="稳定性">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="变更管理">
+<meta property="article:tag" content="回滚">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%8F%98%E6%9B%B4%E5%9B%9E%E6%BB%9A%E5%85%AD%E6%AD%A5%E6%A1%86%E6%9E%B6/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%8F%98%E6%9B%B4%E5%9B%9E%E6%BB%9A%E5%85%AD%E6%AD%A5%E6%A1%86%E6%9E%B6/","path":"2026/11/24/系统设计-变更回滚六步框架/","title":"变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E5%8F%98%E6%9B%B4%E5%9B%9E%E6%BB%9A%E7%9A%84%E5%85%AD%E6%AD%A5%E6%A1%86%E6%9E%B6%EF%BC%9A%E7%BA%A6%E6%9D%9F%E3%80%81%E6%AD%A5%E9%AA%A4%E3%80%81%E5%88%87%E6%8D%A2%E3%80%81%E9%AA%8C%E8%AF%81%E3%80%81%E5%9B%9E%E6%BB%9A%E6%9D%A1%E4%BB%B6%E3%80%81%E5%96%84%E5%90%8E"><span class="nav-number">1.</span> <span class="nav-text">变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E2%80%9D%E5%88%87%E5%9B%9E%E5%8E%BB%E2%80%9D%E5%BE%80%E5%BE%80%E5%88%87%E4%B8%8D%E5%9B%9E%E5%8E%BB"><span class="nav-number">1.1.</span> <span class="nav-text">一、为什么”切回去”往往切不回去</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E7%AC%AC%E4%B8%80%E6%AD%A5%EF%BC%9A%E7%BA%A6%E6%9D%9F"><span class="nav-number">1.2.</span> <span class="nav-text">二、第一步：约束</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%AC%AC%E4%BA%8C%E6%AD%A5%EF%BC%9A%E6%AD%A5%E9%AA%A4"><span class="nav-number">1.3.</span> <span class="nav-text">三、第二步：步骤</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E7%AC%AC%E4%B8%89%E6%AD%A5%EF%BC%9A%E5%88%87%E6%8D%A2"><span class="nav-number">1.4.</span> <span class="nav-text">四、第三步：切换</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E7%AC%AC%E5%9B%9B%E6%AD%A5%EF%BC%9A%E9%AA%8C%E8%AF%81"><span class="nav-number">1.5.</span> <span class="nav-text">五、第四步：验证</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E7%AC%AC%E4%BA%94%E6%AD%A5%EF%BC%9A%E5%9B%9E%E6%BB%9A%E6%9D%A1%E4%BB%B6"><span class="nav-number">1.6.</span> <span class="nav-text">六、第五步：回滚条件</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E7%AC%AC%E5%85%AD%E6%AD%A5%EF%BC%9A%E5%96%84%E5%90%8E"><span class="nav-number">1.7.</span> <span class="nav-text">七、第六步：善后</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">八、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B9%9D%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">九、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%8F%98%E6%9B%B4%E5%9B%9E%E6%BB%9A%E5%85%AD%E6%AD%A5%E6%A1%86%E6%9E%B6/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>4 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后"><a href="#变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后" class="headerlink" title="变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后"></a>变更回滚的六步框架：约束、步骤、切换、验证、回滚条件、善后</h1><p>「出问题就切回去」是变更方案里最常见、也最经不起追问的一句话。真到故障时你才会发现：切回去的代码已经删了，切回去的数据没有来源，开关在上线前就被清理了。回滚要在变更前写进方案。本文把素材里横跨 13 道变更题（向量换模型、2 亿行 DDL、Redis 迁 Cluster、MySQL 5.7→8.0、RabbitMQ 迁 RocketMQ 等）的通用答题框架拆成六步，并说明每一步为什么不能省。</p>
+<span id="more"></span>
+
+<h2 id="一、为什么”切回去”往往切不回去"><a href="#一、为什么”切回去”往往切不回去" class="headerlink" title="一、为什么”切回去”往往切不回去"></a>一、为什么”切回去”往往切不回去</h2><p>线上翻车时，真正卡住人的不是”要不要回滚”，而是”拿什么回”。常见三种翻车现场（来自素材里的真实题型）：</p>
+<ol>
+<li><strong>代码删了</strong>：AI 问答从单体拆成独立服务，开关切回单体实现的前提是旧代码在观察期内没删。一旦清理干净，回滚只剩重新合并代码这一条路。</li>
+<li><strong>数据回不来</strong>：MySQL 5.7 升 8.0，常见的升级路径是搭 8.0 从库复制 5.7 数据再切流量；但<strong>反方向（8.0 复制回 5.7）不受官方支持</strong>（已联网核查 MySQL 官方文档：支持从低版本源到高版本副本，高版本源到低版本副本一般不支持）。切换后如果没有保留数据导出或双写作为退回来源，就没有无损回滚通道。</li>
+<li><strong>阈值没写</strong>：靠”感觉变差了”决定回滚，等监控告警真正响起来，劣化已经持续了很久。</li>
+</ol>
+<p>所以正确的顺序是：<strong>先把退路设计好，再设计怎么前进</strong>。六步框架就是退路的清单：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    S1[&quot;1 约束&lt;br/&gt;停服/数据量/错误率/回滚窗口&quot;] --&gt; S2[&quot;2 步骤&lt;br/&gt;先加后切后删,每步可回退&quot;]
+    S2 --&gt; S3[&quot;3 切换&lt;br/&gt;开关+灰度,不一次性切&quot;]
+    S3 --&gt; S4[&quot;4 验证&lt;br/&gt;对账/影子读/指标对比&quot;]
+    S4 --&gt; S5[&quot;5 回滚条件&lt;br/&gt;事先写死指标阈值&quot;]
+    S5 --&gt; S6[&quot;6 善后&lt;br/&gt;旧资源保留观察期&quot;]
+    S5 -.-&gt;|&quot;指标越线&quot;| RB[&quot;一键切回 + 数据回补&quot;]</code></pre>
+
+<p>这六步贯穿变更始终：<strong>第 5 步写下的阈值，决定第 3 步的开关什么时候被触发；第 6 步的观察期，决定第 2 步的”删”什么时候才允许发生</strong>。</p>
+<h2 id="二、第一步：约束"><a href="#二、第一步：约束" class="headerlink" title="二、第一步：约束"></a>二、第一步：约束</h2><p>约束决定后面所有设计的边界。四个必须回答的问题：</p>
+<table>
+<thead>
+<tr>
+<th>约束维度</th>
+<th>要回答的问题</th>
+<th>决定什么</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>能否停服</td>
+<td>停机窗口是 0、5 分钟还是可夜间维护</td>
+<td>决定用在线变更还是停机切换；停机窗口直接决定回滚窗口的起点</td>
+</tr>
+<tr>
+<td>数据量</td>
+<td>多少行、多少 key、多少 topic</td>
+<td>决定用 INSTANT&#x2F;INPLACE、分批迁移还是外部工具（素材场景：2 亿行订单表、800 万向量、40 个 topic，均为【场景假设·素材】）</td>
+</tr>
+<tr>
+<td>容忍的错误率</td>
+<td>读旧数据、短暂不一致能接受多久</td>
+<td>决定双写期”以谁为准”、对账频率、灰度比例</td>
+</tr>
+<tr>
+<td>回滚窗口多长</td>
+<td>切换后多久之内必须能退回去</td>
+<td>决定旧资源保留多久、双写何时关闭、数据导出保存多久</td>
+</tr>
+</tbody></table>
+<p>**最容易被跳过的是”回滚窗口”**。素材里的 5.7→8.0 题明确提醒：回滚方案必须在切换前想好，窗口过后再下线旧库。回滚窗口的长短由目标系统是否支持反向同步决定，与主观意愿无关。</p>
+<h2 id="三、第二步：步骤"><a href="#三、第二步：步骤" class="headerlink" title="三、第二步：步骤"></a>三、第二步：步骤</h2><p>步骤拆分的原则只有一句：<strong>先加、后切、后删；新旧并存，任何一步都能单独退回去</strong>。</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;加:新增字段/新索引/新服务&quot;] --&gt; B[&quot;并存:双写或双读,以旧为准&quot;]
+    B --&gt; C[&quot;切:灰度放量,开关可控&quot;]
+    C --&gt; D[&quot;删:观察期结束后下线旧资源&quot;]
+    A -.-&gt;|&quot;回退点1:只回退代码&quot;| R1[&quot;保留新增结构,不重复 DDL&quot;]
+    B -.-&gt;|&quot;回退点2:切回旧读写&quot;| R2[&quot;旧数据仍可用,增量可补&quot;]
+    C -.-&gt;|&quot;回退点3:切回旧开关&quot;| R3[&quot;秒级恢复&quot;]
+    D -.-&gt;|&quot;回退点4:重建旧资源&quot;| R4[&quot;成本最高,应尽量避免&quot;]</code></pre>
+
+<p>四个回退点的代价是递增的：<strong>越早回退越便宜</strong>。所以”删”必须是最后一步，而且要等到观察期结束、确认不会再退才做。</p>
+<p>落到具体场景，这一步有几个很实用的拆法（来自素材）：</p>
+<ul>
+<li><strong>2 亿行加字段加索引</strong>：把”新增字段”和”加索引”拆成两次变更，不要放在一个 <code>ALTER TABLE</code> 里。MySQL 8.0 里 <code>ADD COLUMN ... NOT NULL DEFAULT &lt;值&gt;, ALGORITHM=INSTANT</code> 可以秒级完成（INSTANT 自 8.0.12 起既新增支持末尾加列、也是省略 <code>ALGORITHM</code> 时的默认选择；8.0.29 起支持任意位置；8.4 延续该行为，并非新变化，均已联网核查）；而 <code>MODIFY ... NOT NULL</code> 不支持 INSTANT，素材实测报错。更不要”先加可空列→回填→改 NOT NULL”，那会多做一次 2 亿行回填和整表重建。</li>
+<li><strong>AI 问答拆服务</strong>：先在单体内把 3 处直接调用收敛成一个接口（边界清晰化），再物理拆出服务；共用的用户表先不拆，新服务通过接口读。</li>
+<li><strong>定时任务迁平台</strong>：把非幂等任务先改造成幂等，再分批迁移；新旧并存期最危险——同一任务可能被两边同时触发，必须”先停旧、再启新”或用开关保证同一时刻只有一边有效。</li>
+</ul>
+<h2 id="四、第三步：切换"><a href="#四、第三步：切换" class="headerlink" title="四、第三步：切换"></a>四、第三步：切换</h2><p>切换的目标是把流量切得回来。三种常见方式：</p>
+<table>
+<thead>
+<tr>
+<th>切换方式</th>
+<th>适用</th>
+<th>回退成本</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>配置开关</td>
+<td>读写索引选择、路由供应商、启用新实现</td>
+<td>最低，秒级切回</td>
+</tr>
+<tr>
+<td>流量灰度（按用户&#x2F;比例）</td>
+<td>面向用户的重构、模型升级、接口改版</td>
+<td>低，调比例即可</td>
+</tr>
+<tr>
+<td>影子模式</td>
+<td>Agent 改造、新召回链路</td>
+<td>极低，结果不返回用户，只做对比</td>
+</tr>
+</tbody></table>
+<p>素材里的影子模式值得单独说：Agent 在后台并行运行，结果<strong>不返回给用户</strong>，只用来和旧链路对比，评测集从单轮扩展到多步。这样可以在零用户影响的前提下积累”新链路是否更好”的证据，再决定要不要灰度。</p>
+<p>灰度切换的完整时序如下（注意第 5 步的阈值如何触发回滚）：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant Ops as 运维
+    participant SW as 应用开关
+    participant Old as 旧实现
+    participant New as 新实现
+    Ops-&gt;&gt;SW: 灰度 1% 流量到新实现
+    SW-&gt;&gt;New: 影子读 / 双写
+    New--&gt;&gt;Ops: 指标:错误率 / 延迟 / 对账差异
+    alt 指标在阈值内
+        Ops-&gt;&gt;SW: 逐步放量到 100%
+    else 指标越线
+        Ops-&gt;&gt;SW: 切回旧实现
+        SW-&gt;&gt;Old: 恢复读旧
+        Note over Ops,Old: 回滚后按事先约定处理增量数据
+    end</code></pre>
+
+<p>还有一个隐藏约束：<strong>进程内调用变远程调用</strong>时，不能把同步调用原样搬过去，必须补上超时、重试预算、熔断和降级。否则新服务一旦慢，就会把调用方一起拖死——这不是”灰度比例”能解决的问题。</p>
+<h2 id="五、第四步：验证"><a href="#五、第四步：验证" class="headerlink" title="五、第四步：验证"></a>五、第四步：验证</h2><p>每做一步都要有证据，不能靠上线后看运气。验证手段按变更类型选：</p>
+<table>
+<thead>
+<tr>
+<th>变更类型</th>
+<th>验证手段</th>
+<th>通过标准（【示例·素材】）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>换索引 &#x2F; 换模型</td>
+<td>同一份评测集对比新旧召回与答案质量</td>
+<td>关键类别不低于旧版；上线后看点踩率、转人工率、延迟</td>
+</tr>
+<tr>
+<td>数据迁移</td>
+<td>条数对账 + 抽样 + 影子读</td>
+<td>条数一致，抽样内容一致</td>
+</tr>
+<tr>
+<td>MySQL 升级</td>
+<td>真实流量回放或影子读，对比执行计划与结果</td>
+<td>结果一致，无新增慢 SQL</td>
+</tr>
+<tr>
+<td>消息迁移</td>
+<td>消费端影子消费 + 积压核对</td>
+<td>旧队列消费完再切新队列，避免新旧交错</td>
+</tr>
+<tr>
+<td>接口改版</td>
+<td>网关识别客户端版本做灰度</td>
+<td>老版本调用量降到可接受水平再下线老字段</td>
+</tr>
+</tbody></table>
+<p>两个要点：</p>
+<ol>
+<li><strong>评测集标注要标到”文档 + 章节”，不要标片段 ID</strong>。素材第 38 题特别提醒：切分策略一改（500 字→800 字），标片段 ID 的评测集会全部失效。</li>
+<li><strong>监控要分场景，不要只看总体平均</strong>。换模型时，最容易悄悄变化的是拒答类、工具调用类、格式输出类样本；总体平均会把这些劣化掩盖掉。</li>
+</ol>
+<h2 id="六、第五步：回滚条件"><a href="#六、第五步：回滚条件" class="headerlink" title="六、第五步：回滚条件"></a>六、第五步：回滚条件</h2><p>第 5 步是最容易被临场拍板替代、因此必须在变更前白纸黑字写死的一步。要写清楚三件事：<strong>什么指标、超过什么阈值、回滚后数据怎么办</strong>。</p>
+<table>
+<thead>
+<tr>
+<th>指标类别</th>
+<th>阈值写法（【示例】，需按自己的基线定）</th>
+<th>回滚后动作</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>质量指标</td>
+<td>评测集关键类别得分比旧版下降 &gt; X%</td>
+<td>切回旧索引&#x2F;旧模型，记录请求用的版本号</td>
+</tr>
+<tr>
+<td>线上指标</td>
+<td>错误率 &gt; A% 或 P99 延迟 &gt; B ms 持续 N 分钟</td>
+<td>开关切回旧实现</td>
+</tr>
+<tr>
+<td>数据一致性</td>
+<td>对账差异行数 &gt; C</td>
+<td>停止切换，按失败队列回补旧库</td>
+</tr>
+<tr>
+<td>业务指标</td>
+<td>点踩率&#x2F;转人工率比旧版上升 &gt; D%</td>
+<td>切回旧链路并保留影子对比</td>
+</tr>
+</tbody></table>
+<p>几个必须交代清楚的细节（来自素材）：</p>
+<ul>
+<li><strong>数据处置</strong>：回滚不只是”把开关拨回去”。切换期间产生的新数据留在哪一边、怎么补回旧系统，要提前写好。MySQL 5.7→8.0 就靠”切换后保留一段时间的数据导出或双写”作为退回 5.7 的来源。</li>
+<li><strong>DDL 的回滚</strong>：新增字段可以先不删除，只回退代码；<strong>避免在故障时再次执行 DDL</strong>（故障时执行 DDL 会引入新的元数据锁风险）。</li>
+<li><strong>有序消息</strong>：切换时先让旧队列消费完，再让新队列接管，避免新旧交错破坏顺序。</li>
+<li><strong>密码轮换</strong>：过渡期内新旧密码同时有效（MySQL 8 支持给账号保留旧密码，具体版本以文档为准），验证所有实例都用上新密码后才废弃旧密码。</li>
+</ul>
+<h2 id="七、第六步：善后"><a href="#七、第六步：善后" class="headerlink" title="七、第六步：善后"></a>七、第六步：善后</h2><p>善后的核心是<strong>给”后悔”留一个时间窗</strong>：</p>
+<ul>
+<li><strong>观察期多长</strong>：素材建议一到两周（【经验值】，取决于存储成本），窗口过后再下线旧索引、旧集群、旧代码。</li>
+<li><strong>保留什么</strong>：旧索引、旧集群的写入同步、旧代码、旧密码、双写链路——凡是回滚需要依赖的东西都要留。</li>
+<li><strong>元数据留痕</strong>：新模型的版本号写进索引元数据；每个请求记录用的模型版本；记录”摘要到哪条消息”这类水位信息。没有留痕，出了问题连”该退到哪个版本”都不知道。</li>
+<li><strong>废弃有期限</strong>：接口老字段要设明确废弃期限，监控老版本调用量，降到可接受水平才下线，并同步更新文档、通知调用方。</li>
+</ul>
+<h2 id="八、常见误区澄清"><a href="#八、常见误区澄清" class="headerlink" title="八、常见误区澄清"></a>八、常见误区澄清</h2><p><strong>误区一：回滚方案可以上线前再补。</strong><br>错。像 5.7→8.0 这种反向复制不支持的场景，回滚通道必须在切换前就准备好；事后补方案时你已经没有退路了。</p>
+<p><strong>误区二：灰度等于可回滚。</strong><br>灰度只是控制放量速度。如果旧代码已删、旧数据没留、开关没做，灰度比例再小也切不回去。可回滚 &#x3D; 灰度 + 保留旧资源 + 预写阈值 + 数据回补路径，四者缺一不可。</p>
+<p><strong>误区三：DDL 可以直接 <code>MODIFY ... NOT NULL</code>。</strong><br>在 MySQL 8.0 里该操作不支持 INSTANT，素材实测报错，会退回需要重建表的算法。正确做法是用 <code>ADD COLUMN ... NOT NULL DEFAULT &lt;值&gt;, ALGORITHM=INSTANT</code> 一步完成；且 8.0.29 之前 INSTANT 只能加在末尾，以所用版本文档为准。</p>
+<p><strong>误区四：双写期两边平等。</strong><br>双写期必须<strong>以旧为准</strong>，新系统写入失败只告警计数，靠对账和补写修复；否则一旦新系统是错的，你连权威数据都没有。</p>
+<p><strong>误区五：观察期就是”放着不管”。</strong><br>观察期要持续验证新系统指标、跑对账、确认旧资源仍然可用（比如旧集群仍在同步写入）。否则到期下线时才发现旧资源早就不可用了，等于没有观察期。</p>
+<h2 id="九、小结"><a href="#九、小结" class="headerlink" title="九、小结"></a>九、小结</h2><ol>
+<li><strong>回滚是设计出来的</strong>：先答”能不能退”（约束），再答”怎么退”（步骤、开关、阈值、旧资源），最后才前进。</li>
+<li><strong>步骤拆到每一步都能单独回退</strong>：先加后切后删，新旧并存；回退越早代价越低。</li>
+<li><strong>切换用开关与灰度逐步放量；验证看对账、影子读、评测集和分场景指标</strong>，不靠”感觉”。</li>
+<li><strong>回滚条件必须事先写死</strong>：指标 + 阈值 + 数据处置；尤其注意 MySQL 8.0→5.7 这类官方不支持的反向通道。</li>
+<li><strong>善后决定下一次的退路</strong>：旧资源保留一个观察期（【经验值】一到两周）再下线，版本号和水位信息写进元数据。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E7%81%B0%E5%BA%A6%E5%8F%91%E5%B8%83/" rel="tag"># 灰度发布</a>
+              <a href="/tags/%E7%A8%B3%E5%AE%9A%E6%80%A7/" rel="tag"># 稳定性</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%8F%98%E6%9B%B4%E7%AE%A1%E7%90%86/" rel="tag"># 变更管理</a>
+              <a href="/tags/%E5%9B%9E%E6%BB%9A/" rel="tag"># 回滚</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E5%9B%9B%E9%81%93%E9%A2%98%E5%BC%80%E9%A2%98%E9%A1%BA%E5%BA%8F/" rel="prev" title="短链、秒杀、通知、文档入库：四道系统设计题的开题顺序">
+                  <i class="fa fa-angle-left"></i> 短链、秒杀、通知、文档入库：四道系统设计题的开题顺序
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E4%BF%9D%E8%AF%81%E7%99%BE%E5%88%86%E7%99%BE%E6%88%90%E5%8A%9F%E8%AF%9D%E6%9C%AF/" rel="next" title="「保证 100% 成功」怎么回应：从话术到技术兜底">
+                  「保证 100% 成功」怎么回应：从话术到技术兜底 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

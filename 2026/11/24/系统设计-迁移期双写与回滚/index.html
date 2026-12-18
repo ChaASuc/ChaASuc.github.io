@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ某次切流之后发现旧库已被覆盖、回滚无门，问题往往出在新旧并存的阶段：同一个 key 被两边写、同一条消息被两边消费。这篇把三个高频迁移放到一起——Redis 哨兵迁 Cluster、MySQL 5.7 升 8.0、RabbitMQ 迁 RocketMQ——以本机实测数据为准：CROS">
+<meta property="og:type" content="article">
+<meta property="og:title" content="迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%BF%81%E7%A7%BB%E6%9C%9F%E5%8F%8C%E5%86%99%E4%B8%8E%E5%9B%9E%E6%BB%9A/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ某次切流之后发现旧库已被覆盖、回滚无门，问题往往出在新旧并存的阶段：同一个 key 被两边写、同一条消息被两边消费。这篇把三个高频迁移放到一起——Redis 哨兵迁 Cluster、MySQL 5.7 升 8.0、RabbitMQ 迁 RocketMQ——以本机实测数据为准：CROS">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="RocketMQ">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="回滚">
+<meta property="article:tag" content="迁移">
+<meta property="article:tag" content="双写">
+<meta property="article:tag" content="Redis Cluster">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%BF%81%E7%A7%BB%E6%9C%9F%E5%8F%8C%E5%86%99%E4%B8%8E%E5%9B%9E%E6%BB%9A/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%BF%81%E7%A7%BB%E6%9C%9F%E5%8F%8C%E5%86%99%E4%B8%8E%E5%9B%9E%E6%BB%9A/","path":"2026/11/24/系统设计-迁移期双写与回滚/","title":"迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E8%BF%81%E7%A7%BB%E6%9C%9F%E5%8F%8C%E5%86%99%E4%B8%8E%E5%9B%9E%E6%BB%9A%EF%BC%9ARedis-%E6%8D%A2-Cluster%E3%80%81MySQL-5-7%E2%86%928-0%E3%80%81RabbitMQ-%E6%8D%A2-RocketMQ"><span class="nav-number">1.</span> <span class="nav-text">迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E9%80%9A%E7%94%A8%E6%A1%86%E6%9E%B6%EF%BC%9A%E5%8F%8C%E5%86%99%E7%9A%84%E4%BA%94%E4%B8%AA%E9%98%B6%E6%AE%B5%E4%B8%8E%E5%9B%9E%E6%BB%9A%E7%AA%97%E5%8F%A3"><span class="nav-number">1.1.</span> <span class="nav-text">一、通用框架：双写的五个阶段与回滚窗口</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81Redis-%E5%93%A8%E5%85%B5-%E2%86%92-Cluster%EF%BC%9ACROSSSLOT-%E6%8A%A5%E9%94%99"><span class="nav-number">1.2.</span> <span class="nav-text">二、Redis 哨兵 → Cluster：CROSSSLOT 报错</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#2-1-%E5%93%AA%E4%BA%9B%E4%BB%A3%E7%A0%81%E4%BC%9A%E5%9C%A8-Cluster-%E4%B8%8B%E6%8A%A5%E9%94%99%EF%BC%88%E3%80%90%E5%AE%9E%E6%B5%8B%E3%80%91Redis-6-2-%E4%B8%89%E4%B8%BB%E9%9B%86%E7%BE%A4%EF%BC%89"><span class="nav-number">1.2.1.</span> <span class="nav-text">2.1 哪些代码会在 Cluster 下报错（【实测】Redis 6.2 三主集群）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-2-%E8%BF%81%E7%A7%BB%E4%B8%8E%E5%85%A8%E9%87%8F%E6%8B%B7%E8%B4%9D"><span class="nav-number">1.2.2.</span> <span class="nav-text">2.2 迁移与全量拷贝</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#2-3-%E5%9B%9E%E6%BB%9A"><span class="nav-number">1.2.3.</span> <span class="nav-text">2.3 回滚</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81MySQL-5-7-%E2%86%92-8-0%EF%BC%9A%E5%88%87%E6%8D%A2%E8%80%97%E6%97%B6%E4%B8%8E%E5%9B%9E%E6%BB%9A%E9%80%9A%E9%81%93"><span class="nav-number">1.3.</span> <span class="nav-text">三、MySQL 5.7 → 8.0：切换耗时与回滚通道</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#3-1-%E4%B8%BA%E4%BB%80%E4%B9%88%E4%B8%8D%E8%83%BD%E5%8E%9F%E5%9C%B0%E5%8D%87%E7%BA%A7"><span class="nav-number">1.3.1.</span> <span class="nav-text">3.1 为什么不能原地升级</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-2-%E5%8D%87%E7%BA%A7%E6%A3%80%E6%9F%A5%E4%B8%8E%E4%B8%8D%E5%85%BC%E5%AE%B9%E9%A1%B9%EF%BC%88%E5%B7%B2%E8%81%94%E7%BD%91%E6%A0%B8%E6%9F%A5-%E3%80%90%E5%AE%9E%E6%B5%8B%E3%80%91%EF%BC%89"><span class="nav-number">1.3.2.</span> <span class="nav-text">3.2 升级检查与不兼容项（已联网核查 + 【实测】）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-3-%E5%88%87%E6%8D%A2%E6%BC%94%E7%BB%83%EF%BC%88%E3%80%90%E5%AE%9E%E6%B5%8B%E3%80%91%EF%BC%89"><span class="nav-number">1.3.3.</span> <span class="nav-text">3.3 切换演练（【实测】）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#3-4-%E5%9B%9E%E6%BB%9A%EF%BC%9A%E8%8B%9B%E5%88%BB%E4%B8%94%E5%BF%85%E9%A1%BB%E6%BC%94%E7%BB%83"><span class="nav-number">1.3.4.</span> <span class="nav-text">3.4 回滚：苛刻且必须演练</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81RabbitMQ-%E2%86%92-RocketMQ%EF%BC%9A40-topic%E3%80%81%E6%9C%89%E5%BA%8F%E4%B8%8D%E4%B8%A2%E4%B8%8D%E9%87%8D"><span class="nav-number">1.4.</span> <span class="nav-text">四、RabbitMQ → RocketMQ：40 topic、有序不丢不重</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#4-1-%E6%80%9D%E8%B7%AF%E4%B8%8E%E5%87%86%E5%A4%87"><span class="nav-number">1.4.1.</span> <span class="nav-text">4.1 思路与准备</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-2-%E7%94%9F%E4%BA%A7%E5%8F%8C%E5%8F%91%E4%B8%8E%E6%B6%88%E8%B4%B9%E5%B9%82%E7%AD%89%EF%BC%88%E6%96%B9%E6%A1%88-%E3%80%90%E5%AE%9E%E6%B5%8B%E3%80%91%EF%BC%89"><span class="nav-number">1.4.2.</span> <span class="nav-text">4.2 生产双发与消费幂等（方案 + 【实测】）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-3-%E6%9C%89%E5%BA%8F-topic-%E7%9A%84%E5%88%87%E6%8D%A2%E6%97%B6%E5%BA%8F%EF%BC%88%E6%9C%80%E5%85%B3%E9%94%AE%EF%BC%89"><span class="nav-number">1.4.3.</span> <span class="nav-text">4.3 有序 topic 的切换时序（最关键）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#4-4-%E5%9B%9E%E6%BB%9A%E4%B8%8E%E5%AF%B9%E8%B4%A6"><span class="nav-number">1.4.4.</span> <span class="nav-text">4.4 回滚与对账</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E4%B8%89%E7%B1%BB%E8%BF%81%E7%A7%BB%E6%A8%AA%E5%90%91%E5%AF%B9%E6%AF%94"><span class="nav-number">1.5.</span> <span class="nav-text">五、三类迁移横向对比</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%BF%81%E7%A7%BB%E6%9C%9F%E5%8F%8C%E5%86%99%E4%B8%8E%E5%9B%9E%E6%BB%9A/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>8 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="迁移期双写与回滚：Redis-换-Cluster、MySQL-5-7→8-0、RabbitMQ-换-RocketMQ"><a href="#迁移期双写与回滚：Redis-换-Cluster、MySQL-5-7→8-0、RabbitMQ-换-RocketMQ" class="headerlink" title="迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ"></a>迁移期双写与回滚：Redis 换 Cluster、MySQL 5.7→8.0、RabbitMQ 换 RocketMQ</h1><p>某次切流之后发现旧库已被覆盖、回滚无门，问题往往出在新旧并存的阶段：同一个 key 被两边写、同一条消息被两边消费。这篇把三个高频迁移放到一起——Redis 哨兵迁 Cluster、MySQL 5.7 升 8.0、RabbitMQ 迁 RocketMQ——<strong>以本机实测数据为准</strong>：CROSSSLOT 到底在哪些用法上报错、哈希标签怎么救、Lua 不声明 key 会埋什么雷、202 个键怎么迁过去、5.7→8.0 切换到底要几秒、反向回滚为什么会卡在错误 22、顺序消息一条失败会阻塞多久。三类迁移共用”双写 + 灰度 + 对账 + 保留后路”的框架，但各有各的坑，有些回滚通道官方根本不支持，必须在切换前就演练好。</p>
+<span id="more"></span>
+
+<h2 id="一、通用框架：双写的五个阶段与回滚窗口"><a href="#一、通用框架：双写的五个阶段与回滚窗口" class="headerlink" title="一、通用框架：双写的五个阶段与回滚窗口"></a>一、通用框架：双写的五个阶段与回滚窗口</h2><p>三类迁移的步骤一致，先看这张图，再往里填各自的坑：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    P0[阶段0 改造代码+测试环境验证] --&gt; P1[阶段1 双写&lt;br/&gt;旧库为准,新库失败只告警]
+    P1 --&gt; P2[阶段2 全量拷贝存量&lt;br/&gt;双写覆盖增量]
+    P2 --&gt; P3[阶段3 数据校验+灰度读&lt;br/&gt;按用户比例切读]
+    P3 --&gt; P4[阶段4 写切新库&lt;br/&gt;旧库保留双写做后路]
+    P4 --&gt; P5[阶段5 观察期结束&lt;br/&gt;关双写下线旧库]
+    P3 -.回滚:.-&gt; R1[读开关切回旧库,无损]
+    P4 -.回滚:.-&gt; R2[按失败队列回补旧库&lt;br/&gt;再切写开关]</code></pre>
+
+<p>不变的铁律（来自方案素材，<strong>机制结论已联网核查</strong>）：</p>
+<ol>
+<li><strong>先梳理再动手</strong>：列出所有受影响的使用方式（多 key 操作、Lua、有序消息、非幂等任务），在<strong>目标形态的测试环境</strong>里验证，不能拿单机&#x2F;非集群环境糊弄。</li>
+<li><strong>双写期以旧为准</strong>：新库写入失败只告警计数，靠对账和补写修复；记录失败的键&#x2F;消息，作为回滚时的数据来源。</li>
+<li><strong>灰度读 + 对账</strong>：先切一小部分读流量，对账无误再逐步放大；切写是最后一步，观察期结束后才下线旧系统。</li>
+<li><strong>回滚窗口有边界</strong>：切换前回滚最安全；切换后能不能退，取决于目标系统是否支持反向复制&#x2F;反向同步——这正是三类迁移差异最大的地方。</li>
+</ol>
+<p>下面三节，<strong>标注【实测】的数字来自本机实验（Redis 6.2 三主集群 &#x2F; MySQL 8.0.25 Docker &#x2F; RocketMQ 5.3），不是生产 SLA，不要外推</strong>。</p>
+<h2 id="二、Redis-哨兵-→-Cluster：CROSSSLOT-报错"><a href="#二、Redis-哨兵-→-Cluster：CROSSSLOT-报错" class="headerlink" title="二、Redis 哨兵 → Cluster：CROSSSLOT 报错"></a>二、Redis 哨兵 → Cluster：CROSSSLOT 报错</h2><h3 id="2-1-哪些代码会在-Cluster-下报错（【实测】Redis-6-2-三主集群）"><a href="#2-1-哪些代码会在-Cluster-下报错（【实测】Redis-6-2-三主集群）" class="headerlink" title="2.1 哪些代码会在 Cluster 下报错（【实测】Redis 6.2 三主集群）"></a>2.1 哪些代码会在 Cluster 下报错（【实测】Redis 6.2 三主集群）</h3><table>
+<thead>
+<tr>
+<th>用法</th>
+<th>【实测】结果</th>
+<th>修法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>MSET k1 v1 k2 v2</code> &#x2F; <code>MGET k1 k2</code>（不同槽）</td>
+<td><code>CROSSSLOT Keys in request don&#39;t hash to the same slot</code></td>
+<td>相关键用<strong>哈希标签</strong>：<code>MSET &#123;u1&#125;:a 1 &#123;u1&#125;:b 2</code> 成功，<code>MGET &#123;u1&#125;:a &#123;u1&#125;:b</code> 返回 <code>1 2</code></td>
+</tr>
+<tr>
+<td><code>EVAL … 2 k1 k2</code>（跨槽）</td>
+<td><code>CROSSSLOT</code></td>
+<td>同上，用哈希标签</td>
+</tr>
+<tr>
+<td><code>EVAL … 2 &#123;u1&#125;:a &#123;u1&#125;:b</code>（声明 key 且同槽）</td>
+<td>成功返回 <code>12</code></td>
+<td>脚本访问的 key 必须全部通过 <code>KEYS</code> 参数声明</td>
+</tr>
+<tr>
+<td>Lua 里访问<strong>没声明</strong>的 key（写死或拼出来的字符串）</td>
+<td>key 不在当前节点才报 <code>ERR … non local key</code>；<strong>恰好在当前节点时会正常执行</strong>——隐患潜伏，扩缩容&#x2F;重分片后才在生产爆</td>
+<td>全部改成从 <code>KEYS</code> 传入，拼接逻辑搬到调用方</td>
+</tr>
+<tr>
+<td><code>MULTI … EXEC</code> 里 key 跨槽</td>
+<td>跨槽不同节点：第二条 <code>MOVED</code>，<code>EXEC</code> 返回 <code>EXECABORT</code>；跨槽同节点：都 <code>QUEUED</code>，<code>EXEC</code> 返回 <code>CROSSSLOT</code></td>
+<td>事务里的 key 用同一哈希标签，或拆成单键 + 业务幂等</td>
+</tr>
+<tr>
+<td><code>SELECT 1</code></td>
+<td><code>ERR SELECT is not allowed in cluster mode</code></td>
+<td>Cluster 只有 db0，按库隔离改成键前缀</td>
+</tr>
+<tr>
+<td><code>KEYS *</code> &#x2F; <code>SCAN</code> &#x2F; <code>FLUSHALL</code> &#x2F; <code>DBSIZE</code></td>
+<td>只作用于<strong>当前连接节点</strong>（【实测】<code>KEYS *</code> 只返回该节点的键）</td>
+<td>对每个节点分别执行</td>
+</tr>
+</tbody></table>
+<p>这些结论已联网核查 Redis 官方文档：Cluster 把键空间分成 16384 个槽，<code>MSET/MGET</code> 等多键命令、事务、Lua 脚本要求所有 key 在同一槽，否则 <code>CROSSSLOT</code>；哈希标签取键名中第一个 <code>&#123;</code> 到其后第一个 <code>&#125;</code> 之间的子串计算槽位；Cluster 只有 db0，<code>SELECT</code> 被拒绝。官方文档也确认：经典 pub&#x2F;sub 在 Cluster 会广播到所有节点，Redis 7.0 起才有按槽路由的分片 pub&#x2F;sub（<code>SSUBSCRIBE</code>&#x2F;<code>SPUBLISH</code>）——迁移时若重度依赖 pub&#x2F;sub，这一点要单独评估。</p>
+<p>决策链路总结成一张图：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;代码里的多key/Lua/事务&quot;] --&gt; B&#123;&quot;Cluster下能跑吗?&quot;&#125;
+    B --&gt;|单key| C[&quot;无需改造&quot;]
+    B --&gt;|多key跨槽| D[&quot;CROSSSLOT 报错&quot;]
+    D --&gt; E[&quot;相关key用同一个哈希标签 如 MSET &amp;#123;u1&amp;#125;:a &amp;#123;u1&amp;#125;:b&quot;]
+    E --&gt; F[&quot;Lua要访问的key全部走KEYS声明&quot;]
+    F --&gt; G[&quot;在集群模式测试环境验证 单机非集群测不出CROSSSLOT&quot;]
+    B --&gt;|SELECT切库| H[&quot;Cluster只有db0 改成键前缀&quot;]
+    G --&gt; I[&quot;代码兼容读新旧两种键名 先迁移旧键名再全量拷贝&quot;]</code></pre>
+
+<p>一个 Windows 专属坑【实测】：在 Git Bash 里用命令行参数传 <code>&#123;u1&#125;:a</code> 这类键时，参数被 shell 层改写导致槽位算错；改用标准输入传命令（<code>printf &#39;MSET &#123;u1&#125;:a 1 &#123;u1&#125;:b 2&#39; | redis-cli -c -p 7101</code>）才得到正确结果。<strong>Linux 上直接传参没这个问题</strong>。</p>
+<h3 id="2-2-迁移与全量拷贝"><a href="#2-2-迁移与全量拷贝" class="headerlink" title="2.2 迁移与全量拷贝"></a>2.2 迁移与全量拷贝</h3><p>阶段：改造代码并在测试 Cluster 跑通 → 搭 3 主 3 从 → 应用同时连旧哨兵和新 Cluster、开双写 → 全量拷贝 → 灰度读 → 切写 → 观察后下线。<strong>如果改了键名（如 <code>u1:a → &#123;u1&#125;:a</code>），必须先迁移旧库键名</strong>，让代码兼容读新旧两种名字（读新名未命中再读旧名并回写），否则搬过去的仍是旧键名、新代码读不到。</p>
+<p>【实测】全量拷贝用 redis-cli 自带 import：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">redis-cli --cluster import 127.0.0.1:7101 --cluster-from 127.0.0.1:7100 --cluster-copy --cluster-replace</span><br></pre></td></tr></table></figure>
+<p>结果：源是 Redis 3.2 实例（<strong>202 个键</strong>，含字符串&#x2F;列表&#x2F;哈希），导入后集群三节点共 202+ 个键（分别 61、67、76 + 测试写入的几个），按键名读回内容一致，源数据仍保留（<code>--cluster-copy</code> 的作用）。它基于 <code>MIGRATE</code> 逐键迁移，<strong>大 key 会阻塞，要避开高峰</strong>；也可用 RedisShake 做持续同步。校验时键总数要把各节点相加。</p>
+<p>客户端配置有个 Spring Boot 3 的坑【实测】：自动配置只会创建一个 <code>LettuceConnectionFactory</code>，同时配置 sentinel 和 cluster 时 <strong>sentinel 优先、cluster 配置被忽略</strong>；双写期要手动声明两个 Bean（<code>oldRedis</code> 用 <code>RedisSentinelConfiguration</code>，<code>newCluster</code> 用 <code>RedisClusterConfiguration</code> + 拓扑刷新）。切换完成后只保留 cluster 时，yaml 才直接生效。</p>
+<h3 id="2-3-回滚"><a href="#2-3-回滚" class="headerlink" title="2.3 回滚"></a>2.3 回滚</h3><p>阶段 3 以前：读开关切回旧库、关双写，Cluster 废弃，<strong>无损</strong>。阶段 4 之后（写已切新库）：旧库仍有双写，<strong>旧库写失败必须记录键名（失败队列）</strong>，回滚前按失败队列从 Cluster 回补并抽样校验，再切写开关。回滚条件事先定好，例如 Cluster 错误率或 P99 超阈值持续 5 分钟。追问点：”哨兵故障转移和 Cluster 的区别？”——哨兵只做主从切换、不分片；Cluster 分片 + 内置故障转移，客户端要处理 <code>MOVED</code>&#x2F;<code>ASK</code>。</p>
+<h2 id="三、MySQL-5-7-→-8-0：切换耗时与回滚通道"><a href="#三、MySQL-5-7-→-8-0：切换耗时与回滚通道" class="headerlink" title="三、MySQL 5.7 → 8.0：切换耗时与回滚通道"></a>三、MySQL 5.7 → 8.0：切换耗时与回滚通道</h2><h3 id="3-1-为什么不能原地升级"><a href="#3-1-为什么不能原地升级" class="headerlink" title="3.1 为什么不能原地升级"></a>3.1 为什么不能原地升级</h3><p>5 分钟停机窗口 → 必须”搭 8.0 从库、持续复制、验证后主从切换”。5.7 主 → 8.0 从是官方支持的方向；<strong>反方向（8.0 → 5.7）官方不支持</strong>（已核查），所以回滚通道必须在切换前想清楚。</p>
+<h3 id="3-2-升级检查与不兼容项（已联网核查-【实测】）"><a href="#3-2-升级检查与不兼容项（已联网核查-【实测】）" class="headerlink" title="3.2 升级检查与不兼容项（已联网核查 + 【实测】）"></a>3.2 升级检查与不兼容项（已联网核查 + 【实测】）</h3><p>用 MySQL Shell 升级检查器（**必须带 <code>--config-path</code>**，否则查不出配置文件里已移除的变量）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">mysqlsh root@old-57-host:3306 -- util checkForServerUpgrade --target-version=8.0.36 --output-format=JSON --config-path=/etc/my.cnf &gt; check.json</span><br></pre></td></tr></table></figure>
+<p>核查确认的 8.0 变化（【实测】现象来自 8.0.25）：</p>
+<table>
+<thead>
+<tr>
+<th>变化</th>
+<th>【实测】表现</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>新增保留字 <code>RANK/LEAD/LAG/WINDOW/OVER/GROUPS</code> 等</td>
+<td><code>SELECT rank FROM user_rank</code> 报 <code>ERROR 1064</code>，加反引号正常</td>
+<td>扫描代码加反引号或改名</td>
+</tr>
+<tr>
+<td><code>GROUP BY</code> 不再隐式排序</td>
+<td>5.7 返回有序、8.0 返回无序</td>
+<td>依赖顺序处显式 <code>ORDER BY</code></td>
+</tr>
+<tr>
+<td>默认排序规则 <code>utf8mb4_0900_ai_ci</code></td>
+<td>5.7 导出的建表语句只写 <code>DEFAULT CHARSET</code> 不写 <code>COLLATE</code>，导入 8.0 后变 <code>0900_ai_ci</code>，即使 <code>collation_server</code> 配了 <code>general_ci</code> 也无效；两表 JOIN 报 <code>ERROR 1267 Illegal mix of collations</code></td>
+<td>导入前设 <code>default_collation_for_utf8mb4=utf8mb4_general_ci</code>（该变量 8.0.11 新增、仅供 MySQL 复制内部使用，用它规避 <code>ERROR 1267</code> 属权宜做法）；更稳妥的是建表脚本写全 <code>COLLATE</code>，或改用物理备份</td>
+</tr>
+<tr>
+<td>默认认证插件 <code>caching_sha2_password</code></td>
+<td>老驱动连不上；【实测】5.7.44 自带客户端能连，更老驱动本批没测</td>
+<td>升级驱动，或临时用 <code>mysql_native_password</code>（<strong>8.0.34 起废弃、8.4 默认禁用、9.0 已移除</strong>，已核查）</td>
+</tr>
+<tr>
+<td>移除了查询缓存等</td>
+<td><code>query_cache_*</code> 写在配置里导致 8.0 <strong>启动失败</strong></td>
+<td>升级前删掉配置项</td>
+</tr>
+<tr>
+<td><code>lower_case_table_names</code></td>
+<td>8.0 初始化后不能再改</td>
+<td>初始化时设成与 5.7 一致</td>
+</tr>
+</tbody></table>
+<h3 id="3-3-切换演练（【实测】）"><a href="#3-3-切换演练（【实测】）" class="headerlink" title="3.3 切换演练（【实测】）"></a>3.3 切换演练（【实测】）</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 1) 5.7 主库只读</span></span><br><span class="line"><span class="keyword">SET</span> <span class="keyword">GLOBAL</span> super_read_only<span class="operator">=</span><span class="number">1</span>; <span class="keyword">SET</span> <span class="keyword">GLOBAL</span> read_only<span class="operator">=</span><span class="number">1</span>;</span><br><span class="line"><span class="keyword">SELECT</span> @<span class="variable">@GLOBAL</span>.gtid_executed;</span><br><span class="line"><span class="comment">-- 2) 8.0 上等追平</span></span><br><span class="line"><span class="keyword">SELECT</span> WAIT_FOR_EXECUTED_GTID_SET(<span class="string">&#x27;&lt;上面的GTID集合&gt;&#x27;</span>, <span class="number">30</span>);   <span class="comment">-- 返回0表示追平</span></span><br><span class="line"><span class="comment">-- 3) 提升 8.0</span></span><br><span class="line">STOP SLAVE; RESET SLAVE <span class="keyword">ALL</span>; <span class="keyword">SET</span> <span class="keyword">GLOBAL</span> super_read_only<span class="operator">=</span><span class="number">0</span>; <span class="keyword">SET</span> <span class="keyword">GLOBAL</span> read_only<span class="operator">=</span><span class="number">0</span>;</span><br></pre></td></tr></table></figure>
+<p>【实测】”只读 → 追平 → 提升”共 4 次执行 <strong>1.7–3.3 秒</strong>，但<strong>大部分是 4 次 <code>docker exec</code> 的开销</strong>，且数据量小（20 万行）、无写入压力。真实环境还要加：拒绝写请求、流量切换（VIP&#x2F;代理&#x2F;配置中心）、连接池重建、大事务下的追平——<strong>必须在预发用接近线上的写入量演练计时</strong>，绝不能拿这个秒数当生产承诺。</p>
+<p>建 8.0 从库时还有个坑【实测】：物理备份恢复后 <code>gtid_executed</code> 不一定准，必须先 <code>SET GLOBAL gtid_purged</code> 为 <code>xtrabackup_binlog_info</code> 里的 GTID 集合，否则自动定位从头重放，复制中断（先报 1007 库已存在）。</p>
+<h3 id="3-4-回滚：苛刻且必须演练"><a href="#3-4-回滚：苛刻且必须演练" class="headerlink" title="3.4 回滚：苛刻且必须演练"></a>3.4 回滚：苛刻且必须演练</h3><p>切换前直接放弃 8.0 从库，无损。切换后官方不支持反向复制，若演练 5.7 做 8.0 从库作为回滚通道【实测】：</p>
+<ul>
+<li>8.0 上用 utf8mb4 连接执行 DDL、不做处理 → 5.7 SQL 线程停，**错误 22：<code>Character set &#39;#255&#39; is not a compiled character set</code>**（255 是 <code>utf8mb4_0900_ai_ci</code>，5.7 不认识）；连接前先 <code>SET NAMES utf8mb4 COLLATE utf8mb4_general_ci</code> 则成功。</li>
+<li>8.0 上创建 <code>caching_sha2_password</code> 用户 → 5.7 报<strong>错误 1524</strong>；只创建 <code>mysql_native_password</code> 用户则成功。</li>
+<li>只 <code>SET collation_connection</code> 不改客户端字符集 → 仍错误 22，必须 <code>SET NAMES ... COLLATE ...</code> 一起改。</li>
+<li>出错后恢复：<strong>只注入空事务不够</strong>，中继日志里那条事件仍在，线程重启后解析事件头就失败；必须再 <code>STOP SLAVE; RESET SLAVE; START SLAVE</code> 清掉中继日志。</li>
+</ul>
+<p>结论：反向复制能做回滚通道，但前提是 8.0 侧所有写入连接固定排序规则、不建 <code>caching_sha2</code> 用户、不用 8.0 独有语法、切换前无本地写 binlog 操作。<strong>任何一条漏掉，你会在最需要回滚时先处理复制故障</strong>。验证期长度和灰度流量是这题的关键。</p>
+<h2 id="四、RabbitMQ-→-RocketMQ：40-topic、有序不丢不重"><a href="#四、RabbitMQ-→-RocketMQ：40-topic、有序不丢不重" class="headerlink" title="四、RabbitMQ → RocketMQ：40 topic、有序不丢不重"></a>四、RabbitMQ → RocketMQ：40 topic、有序不丢不重</h2><h3 id="4-1-思路与准备"><a href="#4-1-思路与准备" class="headerlink" title="4.1 思路与准备"></a>4.1 思路与准备</h3><p>两套并存、<strong>按 topic 分批</strong>、先双发后切消费、消费端用<strong>同一张去重表</strong>保证”谁先处理谁生效”。准备阶段盘点 40 个 topic：是否有序、峰值 TPS、消息大小、消费者数、是否有死信&#x2F;延迟&#x2F;优先级（<strong>RocketMQ 无优先级队列，需另行设计</strong>）。分级：无序低风险先迁，有序、资金类最后迁。每条消息带业务唯一 ID，双发时两边用同一个 ID。</p>
+<h3 id="4-2-生产双发与消费幂等（方案-【实测】）"><a href="#4-2-生产双发与消费幂等（方案-【实测】）" class="headerlink" title="4.2 生产双发与消费幂等（方案 + 【实测】）"></a>4.2 生产双发与消费幂等（方案 + 【实测】）</h3><p>生产端双发按 topic 开关控制：RabbitMQ 侧 <code>channel.confirmSelect()</code> + <code>waitForConfirmsOrDie(5000)</code>（Publisher Confirm），不可路由消息要设 <code>mandatory</code> 并注册 ReturnListener（否则 Broker ack 后丢弃）；RocketMQ 侧同步发送并检查 <code>SendStatus.SEND_OK</code>。消费端两套消费者共用去重表：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> consumed_msg (</span><br><span class="line">  consumer_group <span class="type">VARCHAR</span>(<span class="number">64</span>) <span class="keyword">NOT NULL</span>, biz_id <span class="type">VARCHAR</span>(<span class="number">64</span>) <span class="keyword">NOT NULL</span>,</span><br><span class="line">  topic <span class="type">VARCHAR</span>(<span class="number">64</span>), consumed_at DATETIME <span class="keyword">DEFAULT</span> NOW(),</span><br><span class="line">  <span class="keyword">PRIMARY KEY</span> (consumer_group, biz_id)</span><br><span class="line">);  <span class="comment">-- 处理消息前与业务处理放同一事务INSERT，主键冲突即跳过</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="4-3-有序-topic-的切换时序（最关键）"><a href="#4-3-有序-topic-的切换时序（最关键）" class="headerlink" title="4.3 有序 topic 的切换时序（最关键）"></a>4.3 有序 topic 的切换时序（最关键）</h3><p>RabbitMQ 的有序靠单队列单消费者（队列参数 <code>x-single-active-consumer: true</code>，<strong>3.8+<strong>，已核查；有云厂商文档写 3.8.35+，具体以所用版本为准，标待核实）；RocketMQ 靠按 key 选队列 + <code>MessageListenerOrderly</code>。切换要保证</strong>同一个 key 在 RabbitMQ 的消息全部消费完，才能消费它在 RocketMQ 的新消息</strong>：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+    participant P as 生产端
+    participant R as RabbitMQ(有序队列)
+    participant M as RocketMQ(顺序消费)
+    participant C as 消费者
+    Note over P,C: 有序topic切换:同一个key顺序不能乱
+    P-&gt;&gt;M: 消费者先部署但suspend暂停消费
+    P-&gt;&gt;R: 短暂停写,发送目标原子切到RocketMQ
+    P-&gt;&gt;M: 新消息进RocketMQ(按key同队列)
+    R-&gt;&gt;C: 继续消费旧消息直到清空
+    Note over R,C: messages_ready=0且unacknowledged=0
+    M-&gt;&gt;C: consumer.resume()恢复消费
+    Note over M,C: MessageListenerOrderly同key串行</code></pre>
+
+<p>【实测】顺序性的代价（RocketMQ 5.3）：8 队列、20 key × 10 条共 200 条——<code>MessageListenerOrderly</code> 顺序消费 <strong>0 次乱序</strong>，并发监听器 <code>MessageListenerConcurrently</code> 即使同 key 同队列也有 <strong>62 次乱序</strong>。前提是<strong>写队列数不变</strong>：<code>hash % queues.size()</code> 在扩队列或 Broker 下线时会把同一个 key 映射到别的队列，扩队列要在停写&#x2F;排空后做。</p>
+<p>【实测】一条消息一直失败会<strong>阻塞整个队列</strong>：1 队列 5 条消息 <code>m0..m4</code>、<code>m1</code> 永远失败——默认（顺序消费视为无限重试）16 秒内 <code>m1</code> 尝试 <strong>15 次</strong>（首次+14 次，只受观察时长限制），<code>m2</code>–<code>m4</code> <strong>一直没被消费</strong>；<code>setMaxReconsumeTimes(3)</code> 后 <code>m1</code> 尝试 4 次进入死信队列 <code>%DLQ%&lt;消费组&gt;</code>，约 <strong>4.8 秒</strong>时 <code>m2</code>–<code>m4</code> 全部被消费。所以顺序 topic 必须设重试上限 + 监控死信队列 + 设计补偿处理（已联网核查 RocketMQ 官方：顺序消息消费失败会阻塞后续消息，超过最大重试次数投递死信队列）。</p>
+<h3 id="4-4-回滚与对账"><a href="#4-4-回滚与对账" class="headerlink" title="4.4 回滚与对账"></a>4.4 回滚与对账</h3><p>回滚不能只切消费者（RabbitMQ 发送一旦关闭就不是全量数据）：① 打开 RabbitMQ 发送、关 RocketMQ 发送；② RocketMQ 消费者继续跑到 <code>mqadmin consumerProgress</code> 的 Diff Total &#x3D; 0 再停，否则堆积消息丢；③ 有序 topic 反向重复一次”等对端消费完”；④ 去重表保证双发期间重复无害。对账命令：<code>mqadmin consumerProgress / topicStatus</code>、<code>rabbitmqctl list_queues name messages_ready messages_unacknowledged</code>。</p>
+<h2 id="五、三类迁移横向对比"><a href="#五、三类迁移横向对比" class="headerlink" title="五、三类迁移横向对比"></a>五、三类迁移横向对比</h2><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>Redis 哨兵→Cluster</th>
+<th>MySQL 5.7→8.0</th>
+<th>RabbitMQ→RocketMQ</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>主要障碍</td>
+<td>CROSSSLOT &#x2F; Lua 未声明 key</td>
+<td>保留字、排序规则、配置废弃变量</td>
+<td>有序切换瞬间乱序、消费重复</td>
+</tr>
+<tr>
+<td>数据迁移</td>
+<td><code>--cluster import</code> 逐键 MIGRATE（202 键【实测】）</td>
+<td>XtraBackup 物理备份 + GTID 复制</td>
+<td>双发 + 共用去重表</td>
+</tr>
+<tr>
+<td>切写耗时</td>
+<td>开关切换（秒级）</td>
+<td>【实测】1.7–3.3 秒（含 docker exec 开销，非生产承诺）</td>
+<td>按 topic 分批、原子开关</td>
+</tr>
+<tr>
+<td>切换后回滚</td>
+<td>旧库保留双写，失败队列回补</td>
+<td><strong>官方不支持反向复制</strong>，通道苛刻需演练</td>
+<td>反向切发送 + 等 Diff&#x3D;0</td>
+</tr>
+<tr>
+<td>最该提前演练</td>
+<td>多 key 改造在集群模式验证</td>
+<td>反向复制通道</td>
+<td>有序 topic 切换时序</td>
+</tr>
+</tbody></table>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li><strong>“单机 Redis 测过没问题，Cluster 就一定没问题”</strong> —— 错。单机非集群模式不会报 CROSSSLOT，必须在<strong>集群模式测试环境</strong>验证；Lua 里拼出来但没声明的 key 恰好在当前节点时会正常执行，隐患要到扩缩容后才爆。</li>
+<li><strong>“哈希标签给所有键加同一个就行”</strong> —— 错。全部落一个槽形成热点，失去分片意义；只把”必须一起操作”的键用同一个标签。</li>
+<li><strong>“MySQL 升级秒级完成，回滚也秒级”</strong> —— 错。切换秒级，但 8.0→5.7 官方不支持，回滚通道要满足一堆苛刻前提，必须在切换前演练。</li>
+<li><strong>“顺序消息按 key 选队列就够了”</strong> —— 错。还要配顺序消费监听器（并发监听器实测 62 次乱序），且失败消息不设重试上限会阻塞整个队列。</li>
+<li><strong>“双写期间新库失败无所谓”</strong> —— 错。失败键&#x2F;消息必须记录成失败队列，作为回滚回补的数据来源；否则回滚时数据对不上。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><strong>三类迁移共用一套步骤</strong>：双写 → 全量拷贝 → 灰度读对账 → 切写 → 保留后路；步骤相同，但 CROSSSLOT、反向复制、有序切换要分别处理。</li>
+<li><strong>Redis 改造先于迁移</strong>：多 key&#x2F;Lua&#x2F;事务必须在集群模式验证，相关键用哈希标签、Lua 的 key 全部走 <code>KEYS</code> 声明；<code>--cluster import</code> 基于逐键 MIGRATE，大 key 避开高峰。</li>
+<li><strong>MySQL 的回滚通道要提前准备</strong>：实测切换 1.7–3.3 秒但主要是 docker exec 开销、非生产承诺；8.0→5.7 无官方支持，反向复制通道要在预发演练并固定排序规则、禁用 sha2 用户。</li>
+<li><strong>有序迁移靠时序 + 幂等</strong>：RocketMQ 顺序消费 0 乱序、并发消费实测 62 次乱序；失败消息设重试上限进死信，否则实测 16 秒阻塞 15 次、后续消息全卡住。</li>
+<li><strong>数字都标了性质</strong>：本文【实测】数据来自本机实验（Redis 6.2 &#x2F; MySQL 8.0.25 &#x2F; RocketMQ 5.3），不外推生产 SLA；XtraBackup、<code>mysqlsh</code>、<code>mqadmin</code> 等命令按素材给出、未在本机逐条执行，以所用版本官方文档为准。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/RocketMQ/" rel="tag"># RocketMQ</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%9B%9E%E6%BB%9A/" rel="tag"># 回滚</a>
+              <a href="/tags/%E8%BF%81%E7%A7%BB/" rel="tag"># 迁移</a>
+              <a href="/tags/%E5%8F%8C%E5%86%99/" rel="tag"># 双写</a>
+              <a href="/tags/Redis-Cluster/" rel="tag"># Redis Cluster</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E7%9F%AD%E9%93%BE%E6%B7%B7%E6%B7%86%E5%88%AB%E5%90%8Dbug/" rel="prev" title="短链可逆混淆的隐藏 bug：39% 的 6 位码其实是同一个 ID 的别名">
+                  <i class="fa fa-angle-left"></i> 短链可逆混淆的隐藏 bug：39% 的 6 位码其实是同一个 ID 的别名
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%AE%A2%E5%8D%95%E4%BA%8B%E4%BB%B6Kafka%E9%80%89%E5%9E%8B/" rel="next" title="订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账">
+                  订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

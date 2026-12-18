@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等“每天 10 万份文档、2 小时内可检索、可重跑、可回滚”这个场景，平均吞吐约 14 份&#x2F;秒、280 页&#x2F;秒。MQ 只传消息，**”哪个文档在哪个阶段、哪一页失败了、失败几次”必须落库**；多工作进程并发领任务时，一个写错的索引顺序加一个 FIND_IN_SET，就能让两个事务交错执行时互相死锁。整条流水线的关键在任">
+<meta property="og:type" content="article">
+<meta property="og:title" content="每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%87%E6%A1%A3%E5%85%A5%E5%BA%93%E6%B5%81%E6%B0%B4%E7%BA%BF/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等“每天 10 万份文档、2 小时内可检索、可重跑、可回滚”这个场景，平均吞吐约 14 份&#x2F;秒、280 页&#x2F;秒。MQ 只传消息，**”哪个文档在哪个阶段、哪一页失败了、失败几次”必须落库**；多工作进程并发领任务时，一个写错的索引顺序加一个 FIND_IN_SET，就能让两个事务交错执行时互相死锁。整条流水线的关键在任">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="RAG">
+<meta property="article:tag" content="MySQL">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="幂等">
+<meta property="article:tag" content="数据处理">
+<meta property="article:tag" content="SKIP LOCKED">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%87%E6%A1%A3%E5%85%A5%E5%BA%93%E6%B5%81%E6%B0%B4%E7%BA%BF/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%87%E6%A1%A3%E5%85%A5%E5%BA%93%E6%B5%81%E6%B0%B4%E7%BA%BF/","path":"2026/11/24/系统设计-文档入库流水线/","title":"每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E6%AF%8F%E5%A4%A9-10-%E4%B8%87%E4%BB%BD%E6%96%87%E6%A1%A3-2-%E5%B0%8F%E6%97%B6%E5%86%85%E5%8F%AF%E6%A3%80%E7%B4%A2%EF%BC%9A%E5%85%A5%E5%BA%93%E6%B5%81%E6%B0%B4%E7%BA%BF%E7%9A%84%E7%A7%9F%E7%BA%A6%E4%B8%8E%E5%B9%82%E7%AD%89"><span class="nav-number">1.</span> <span class="nav-text">每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9C%BA%E6%99%AF%E4%B8%8E%E7%BA%A6%E6%9D%9F%EF%BC%9A2-%E5%B0%8F%E6%97%B6%E6%8D%A2%E7%AE%97%E6%88%90%E9%A1%B5-%E7%A7%92"><span class="nav-number">1.1.</span> <span class="nav-text">场景与约束：2 小时换算成页&#x2F;秒</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%98%B6%E6%AE%B5%E6%8B%86%E5%88%86%E4%B8%8E%E6%95%B4%E4%BD%93%E6%9E%B6%E6%9E%84"><span class="nav-number">1.2.</span> <span class="nav-text">阶段拆分与整体架构</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BB%BB%E5%8A%A1%E8%A1%A8%EF%BC%9A%E5%94%AF%E4%B8%80%E9%94%AE%E5%81%9A%E5%B9%82%E7%AD%89%EF%BC%8C%E7%B4%A2%E5%BC%95%E9%A1%BA%E5%BA%8F%E5%BD%B1%E5%93%8D%E6%AD%BB%E9%94%81"><span class="nav-number">1.3.</span> <span class="nav-text">任务表：唯一键做幂等，索引顺序影响死锁</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E7%A7%9F%E7%BA%A6%E9%A2%86%E5%8F%96%E5%AE%9E%E6%B5%8B%EF%BC%9A%E4%B8%80%E4%B8%AA%E7%B4%A2%E5%BC%95%E9%A1%BA%E5%BA%8F%E5%BC%95%E5%8F%91%E7%9A%84%E6%AD%BB%E9%94%81"><span class="nav-number">1.4.</span> <span class="nav-text">租约领取实测：一个索引顺序引发的死锁</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%94%99%E8%AF%AF%E7%89%88%E6%9C%AC%EF%BC%88%E7%B4%A0%E6%9D%90%E5%AE%9E%E6%B5%8B%E5%A4%8D%E7%8E%B0%EF%BC%89"><span class="nav-number">1.4.1.</span> <span class="nav-text">错误版本（素材实测复现）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BF%AE%E5%A4%8D%E7%89%88%E6%9C%AC%EF%BC%88%E5%B7%B2%E5%AE%9E%E6%B5%8B%EF%BC%89"><span class="nav-number">1.4.2.</span> <span class="nav-text">修复版本（已实测）</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%88%87%E5%9D%97%E3%80%81%E5%90%91%E9%87%8F%E5%8C%96%E4%B8%8E%E5%90%84%E9%98%B6%E6%AE%B5%E5%B9%82%E7%AD%89"><span class="nav-number">1.5.</span> <span class="nav-text">切块、向量化与各阶段幂等</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E6%B2%A1%E6%B5%8B%E5%88%B0%E7%9A%84%EF%BC%8C%E4%BB%A5%E5%8F%8A%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.6.</span> <span class="nav-text">没测到的，以及防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.7.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.8.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%96%87%E6%A1%A3%E5%85%A5%E5%BA%93%E6%B5%81%E6%B0%B4%E7%BA%BF/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>8 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="每天-10-万份文档-2-小时内可检索：入库流水线的租约与幂等"><a href="#每天-10-万份文档-2-小时内可检索：入库流水线的租约与幂等" class="headerlink" title="每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等"></a>每天 10 万份文档 2 小时内可检索：入库流水线的租约与幂等</h1><p>“每天 10 万份文档、2 小时内可检索、可重跑、可回滚”这个场景，平均吞吐约 14 份&#x2F;秒、280 页&#x2F;秒。MQ 只传消息，**”哪个文档在哪个阶段、哪一页失败了、失败几次”必须落库**；多工作进程并发领任务时，一个写错的索引顺序加一个 <code>FIND_IN_SET</code>，就能让两个事务交错执行时互相死锁。整条流水线的关键在任务表：它同时是状态机、重跑依据和监控来源；<code>FOR UPDATE SKIP LOCKED</code> 用来领任务，租约令牌挡住”过期进程写回结果”。</p>
+<span id="more"></span>
+
+<h2 id="场景与约束：2-小时换算成页-秒"><a href="#场景与约束：2-小时换算成页-秒" class="headerlink" title="场景与约束：2 小时换算成页&#x2F;秒"></a>场景与约束：2 小时换算成页&#x2F;秒</h2><p>先问清四件事，它们会直接改变结论：</p>
+<ul>
+<li>文档类型占比：文本型 PDF、Word、<strong>扫描件</strong>各占多少？平均页数？扫描件占比决定瓶颈（OCR 比纯文本抽取慢得多）。</li>
+<li>“2 小时内可检索”是从<strong>上传开始</strong>算，还是批量导入的整体完成时间？</li>
+<li>实时上传（用户盯着等）与批量导入要不要分开保障？</li>
+<li>重跑和回滚的粒度：整份文档、单个阶段，还是单页？</li>
+</ul>
+<p>量级账【假设】&#x2F;【推算】如下：</p>
+<table>
+<thead>
+<tr>
+<th>量</th>
+<th>数值</th>
+<th>性质与口径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>日入库文档</td>
+<td>10 万份</td>
+<td>【假设】场景给定</td>
+</tr>
+<tr>
+<td>时间窗口</td>
+<td>2 小时 &#x3D; 7200 秒</td>
+<td>【假设】场景给定</td>
+</tr>
+<tr>
+<td>平均吞吐</td>
+<td>10 万 ÷ 7200 ≈ <strong>14 份 &#x2F; 秒</strong></td>
+<td>【推算】</td>
+</tr>
+<tr>
+<td>平均每份页数</td>
+<td>20 页</td>
+<td>【假设】需向业务确认</td>
+</tr>
+<tr>
+<td>页面吞吐</td>
+<td>14 × 20 ≈ <strong>280 页 &#x2F; 秒</strong></td>
+<td>【推算】</td>
+</tr>
+<tr>
+<td>所需并行度</td>
+<td>页 &#x2F; 秒 × 单页处理耗时</td>
+<td>【推算】OCR、Embedding 的单页&#x2F;单批耗时<strong>必须实测</strong>，不能拍脑袋</td>
+</tr>
+</tbody></table>
+<p><strong>这组数字的意义</strong>：知道是 280 页&#x2F;秒，才能反推”每个 worker 每秒能处理几页 → 需要多少个 worker”。如果单页 OCR 实测 200 ms，单 worker 约 5 页&#x2F;秒，那就需要 <strong>56 个并发 worker</strong>（【推算】）；这个数字只能来自实测，不能套用经验值。</p>
+<h2 id="阶段拆分与整体架构"><a href="#阶段拆分与整体架构" class="headerlink" title="阶段拆分与整体架构"></a>阶段拆分与整体架构</h2><p>流水线拆成七个阶段，每阶段独立队列（RocketMQ &#x2F; Kafka，或直接用数据库任务表），可以单独扩容。<strong>OCR 和向量化通常是瓶颈</strong>。</p>
+<pre><code class="highlight mermaid">flowchart LR
+  A[&quot;接收: 文件落对象存储&lt;br/&gt;记录元数据 + 内容哈希&lt;br/&gt;MQ 只传文档 ID&quot;] --&gt; B[&quot;识别与去重&lt;br/&gt;Apache Tika 类型识别&lt;br/&gt;去重键: 租户 + 内容哈希&quot;]
+  B --&gt; C[&quot;解析&lt;br/&gt;文本 PDF: PDFBox / PyMuPDF&lt;br/&gt;Word: POI / python-docx&lt;br/&gt;扫描件: OCR&quot;]
+  C --&gt; D[&quot;清洗&lt;br/&gt;去页眉页脚 / 规范空白&lt;br/&gt;识别标题层级&quot;]
+  D --&gt; E[&quot;切块&lt;br/&gt;按标题分节 + 句内累积&lt;br/&gt;块间重叠 + 标题路径&quot;]
+  E --&gt; F[&quot;向量化&lt;br/&gt;批量调 Embedding&lt;br/&gt;按批请求 + 429 退避&quot;]
+  F --&gt; G[&quot;写入索引&lt;br/&gt;写新版本集合&lt;br/&gt;校验后切别名&quot;]
+  G --&gt; H[&quot;可检索&quot;]
+  C -.-&gt;|&quot;每阶段独立队列&lt;br/&gt;失败只重试该阶段/该页&quot;| Q[&quot;任务表 ingest_task&lt;br/&gt;状态机 + 重跑依据 + 监控来源&quot;]
+  Q -.-&gt; C
+  Q -.-&gt; F
+  classDef main fill:#e3f2fd,stroke:#1565c0,color:#0d47a1;
+  classDef store fill:#fff3e0,stroke:#ef6c00,color:#e65100;
+  class A,C,E,G main;
+  class Q,H store;</code></pre>
+
+<p>任务表和租约省不掉。MQ 能传递消息，但”哪个文档处于哪个阶段、失败几次、哪一页失败了”需要持久化的状态。数据库任务表同时是<strong>状态机</strong>、<strong>重跑依据</strong>和<strong>监控来源</strong>。</p>
+<p>工具选型（均为常见选择，<strong>版本与接口需在目标环境核对</strong>）：解析用 PDFBox &#x2F; PyMuPDF &#x2F; pdfplumber、POI &#x2F; python-docx，OCR 用 PaddleOCR &#x2F; Tesseract 或云厂商 OCR；文本切分可自己实现或用 LangChain 之类；向量化用 bge 系列或云厂商 Embedding；索引写入 Elasticsearch &#x2F; Milvus &#x2F; pgvector。</p>
+<h2 id="任务表：唯一键做幂等，索引顺序影响死锁"><a href="#任务表：唯一键做幂等，索引顺序影响死锁" class="headerlink" title="任务表：唯一键做幂等，索引顺序影响死锁"></a>任务表：唯一键做幂等，索引顺序影响死锁</h2><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> ingest_task (</span><br><span class="line">  id          <span class="type">BIGINT</span> <span class="keyword">PRIMARY KEY</span> AUTO_INCREMENT,</span><br><span class="line">  doc_id      <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  version     <span class="type">INT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">  stage       <span class="type">VARCHAR</span>(<span class="number">16</span>) <span class="keyword">NOT NULL</span>,        <span class="comment">-- PARSE / OCR / CHUNK / EMBED / INDEX</span></span><br><span class="line">  page_no     <span class="type">INT</span> <span class="keyword">NOT NULL</span> <span class="keyword">DEFAULT</span> <span class="number">0</span>,      <span class="comment">-- OCR 按页拆分，其余阶段为 0</span></span><br><span class="line">  status      <span class="type">VARCHAR</span>(<span class="number">16</span>) <span class="keyword">NOT NULL</span>,        <span class="comment">-- PENDING / RUNNING / SUCCESS / FAILED</span></span><br><span class="line">  worker      <span class="type">VARCHAR</span>(<span class="number">32</span>) <span class="keyword">NULL</span>,</span><br><span class="line">  lease_until DATETIME <span class="keyword">NULL</span>,</span><br><span class="line">  retry       <span class="type">INT</span> <span class="keyword">NOT NULL</span> <span class="keyword">DEFAULT</span> <span class="number">0</span>,</span><br><span class="line">  <span class="keyword">UNIQUE</span> KEY uk_task (doc_id, version, stage, page_no),  <span class="comment">-- 同阶段同页只有一条 → 幂等</span></span><br><span class="line">  lease_token <span class="type">VARCHAR</span>(<span class="number">36</span>) <span class="keyword">NULL</span>,            <span class="comment">-- 每次领取生成新令牌，防止旧进程写回</span></span><br><span class="line">  KEY idx_pick  (status, stage, id),       <span class="comment">-- 领取按 id 排序，索引顺序与排序一致，避免 filesort</span></span><br><span class="line">  KEY idx_lease (status, lease_until)      <span class="comment">-- 回收过期租约</span></span><br><span class="line">);</span><br></pre></td></tr></table></figure>
+
+<p><code>uk_task</code> 是幂等的地基：同一 <code>(文档, 版本, 阶段, 页)</code> 无论重试多少次都只有一条任务。<code>idx_pick</code> 的顺序<strong>必须和 <code>ORDER BY id</code> 对齐</strong>——这是下面那个死锁 bug 的根因。</p>
+<h2 id="租约领取实测：一个索引顺序引发的死锁"><a href="#租约领取实测：一个索引顺序引发的死锁" class="headerlink" title="租约领取实测：一个索引顺序引发的死锁"></a>租约领取实测：一个索引顺序引发的死锁</h2><h3 id="错误版本（素材实测复现）"><a href="#错误版本（素材实测复现）" class="headerlink" title="错误版本（素材实测复现）"></a>错误版本（素材实测复现）</h3><p>最初用的是”先 <code>SELECT ... INTO @ids</code>，再 <code>UPDATE ... WHERE FIND_IN_SET(id, @ids)</code>“，索引建在 <code>(status, stage, lease_until)</code>。两个 worker <strong>依次</strong>执行时看起来正常（w1 拿 1–3、w2 拿 4–6）；但让两个事务<strong>交错</strong>执行，问题就暴露了：</p>
+<ol>
+<li>按 <code>id</code> 排序而索引里没有 <code>id</code>，走 <strong>filesort</strong>，会把所有 <code>PENDING</code> 行都加锁；</li>
+<li>w1 锁住一批行还没提交，w2 的 <code>SELECT ... FOR UPDATE</code> 撞上锁；</li>
+<li><code>FIND_IN_SET(id, @ids)</code> 让 <code>UPDATE</code> <strong>走不了索引</strong>，全表扫描并逐行加锁，并发时死锁。</li>
+</ol>
+<p><strong>教训</strong>：只在”依次执行”下测过的并发逻辑，等于没测。并发正确性必须在<strong>交错执行</strong>下验证。</p>
+<h3 id="修复版本（已实测）"><a href="#修复版本（已实测）" class="headerlink" title="修复版本（已实测）"></a>修复版本（已实测）</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">START</span> TRANSACTION;</span><br><span class="line"><span class="keyword">SELECT</span> id <span class="keyword">FROM</span> ingest_task</span><br><span class="line"> <span class="keyword">WHERE</span> status <span class="operator">=</span> <span class="string">&#x27;PENDING&#x27;</span> <span class="keyword">AND</span> stage <span class="operator">=</span> <span class="string">&#x27;OCR&#x27;</span></span><br><span class="line"> <span class="keyword">ORDER</span> <span class="keyword">BY</span> id LIMIT <span class="number">3</span> <span class="keyword">FOR</span> <span class="keyword">UPDATE</span> <span class="keyword">SKIP</span> LOCKED;   <span class="comment">-- 应用拿到 id 列表，如 (1,2,3)</span></span><br><span class="line"><span class="keyword">UPDATE</span> ingest_task</span><br><span class="line">   <span class="keyword">SET</span> status <span class="operator">=</span> <span class="string">&#x27;RUNNING&#x27;</span>, worker <span class="operator">=</span> <span class="string">&#x27;w1&#x27;</span>,</span><br><span class="line">       lease_token <span class="operator">=</span> UUID(), lease_until <span class="operator">=</span> NOW() <span class="operator">+</span> <span class="type">INTERVAL</span> <span class="number">60</span> <span class="keyword">SECOND</span></span><br><span class="line"> <span class="keyword">WHERE</span> id <span class="keyword">IN</span> (<span class="number">1</span>, <span class="number">2</span>, <span class="number">3</span>);                        <span class="comment">-- 主键命中，不用 FIND_IN_SET</span></span><br><span class="line"><span class="keyword">COMMIT</span>;</span><br><span class="line"></span><br><span class="line"><span class="comment">-- 完成时校验令牌：租约过期被别人接管后，旧进程的写入会被挡住</span></span><br><span class="line"><span class="keyword">UPDATE</span> ingest_task <span class="keyword">SET</span> status <span class="operator">=</span> <span class="string">&#x27;SUCCESS&#x27;</span></span><br><span class="line"> <span class="keyword">WHERE</span> id <span class="operator">=</span> ? <span class="keyword">AND</span> lease_token <span class="operator">=</span> ? <span class="keyword">AND</span> status <span class="operator">=</span> <span class="string">&#x27;RUNNING&#x27;</span>;  <span class="comment">-- 影响行数 0 → 租约已丢，放弃结果</span></span><br><span class="line"></span><br><span class="line"><span class="comment">-- 回收：租约过期说明 worker 崩溃或卡住，放回待处理</span></span><br><span class="line"><span class="keyword">UPDATE</span> ingest_task <span class="keyword">SET</span> status <span class="operator">=</span> <span class="string">&#x27;PENDING&#x27;</span>, worker <span class="operator">=</span> <span class="keyword">NULL</span>, retry <span class="operator">=</span> retry <span class="operator">+</span> <span class="number">1</span></span><br><span class="line"> <span class="keyword">WHERE</span> status <span class="operator">=</span> <span class="string">&#x27;RUNNING&#x27;</span> <span class="keyword">AND</span> lease_until <span class="operator">&lt;</span> NOW();</span><br></pre></td></tr></table></figure>
+
+<p><code>FOR UPDATE SKIP LOCKED</code> 的行为是：立即执行，跳过被其他事务锁住的行，不等待；官方明确说明它返回的是<strong>不一致的视图</strong>，不适合一般事务，但正适合”多会话访问队列类表”这个场景【已核查：MySQL 8.0 官方文档】。该语法在 <strong>MySQL 8.0.1</strong> 的开发里程碑中引入、8.0.11 GA 起正式可用【已核查：MySQL 官方博客&#x2F;文档】，素材使用的 MySQL 8.0.25 可用；低于 8.0 的版本没有这个语法，要改用”抢占状态 + 时间戳”的乐观方案。</p>
+<p>实测结果【实测】：</p>
+<ul>
+<li>索引改为 <code>(status, stage, id)</code>、<code>UPDATE ... WHERE id IN (...)</code> 后，在<strong>交错执行</strong>下 w1 得 <code>2001–2003</code>、w2 得 <code>2004–2006</code>，互不冲突；</li>
+<li>回收过期租约：6 个任务模拟 w1 崩溃后，3 个回到 <code>PENDING</code> 且重试次数加 1；</li>
+<li>完成时如果令牌对不上（租约已被接管），<code>UPDATE</code> 影响行数为 0，旧进程必须丢弃结果。</li>
+</ul>
+<p>三个 worker 之间的时序关系如下（紫色虚线是”令牌失效”这个关键分支）：</p>
+<pre><code class="highlight mermaid">sequenceDiagram
+  participant W1 as worker w1
+  participant W2 as worker w2
+  participant DB as ingest_task 表
+  Note over DB: 索引 (status, stage, id)&lt;br/&gt;PENDING 行按 id 排队
+  W1-&gt;&gt;DB: BEGIN，然后 SELECT PENDING OCR ORDER BY id LIMIT 3 FOR UPDATE SKIP LOCKED
+  DB--&gt;&gt;W1: 拿到 id 2001-2003（加锁）
+  W2-&gt;&gt;DB: BEGIN，然后执行同样的 SELECT（交错执行）
+  DB--&gt;&gt;W2: 跳过被锁行，拿到 id 2004-2006
+  W1-&gt;&gt;DB: UPDATE SET RUNNING token=T1 lease=+60s WHERE id IN (2001,2002,2003)，然后 COMMIT
+  W2-&gt;&gt;DB: UPDATE SET RUNNING token=T2 lease=+60s WHERE id IN (2004,2005,2006)，然后 COMMIT
+  Note over W1,DB: w1 卡住超过 60 秒，租约过期
+  W2-&gt;&gt;DB: 回收: UPDATE ... SET PENDING, retry+1 WHERE RUNNING AND lease_until &lt; NOW()
+  DB--&gt;&gt;W2: 2001-2003 回到 PENDING（含新 token）
+  W1-&gt;&gt;DB: 完成: UPDATE SUCCESS WHERE id=2001 AND token=T1 AND status=RUNNING
+  DB--&gt;&gt;W1: 影响行数 0 → 租约已丢，丢弃结果
+  Note over W1,W2: 长任务要心跳续租 lease_until；超重试上限进死信并告警</code></pre>
+
+<p><strong>长任务要定期续租</strong>（心跳更新 <code>lease_until</code>），超过重试上限的进死信状态并告警。租约时长（示例 60 秒）要大于单任务 P99 耗时，否则会出现”任务还在跑、租约已被回收”的抖动。</p>
+<h2 id="切块、向量化与各阶段幂等"><a href="#切块、向量化与各阶段幂等" class="headerlink" title="切块、向量化与各阶段幂等"></a>切块、向量化与各阶段幂等</h2><p>切块函数（素材已实测）：按标题分节，节内按句子累积到目标长度，块间保留重叠，每块带标题路径。输入一份两级标题文档得到 <strong>3 个块、最大长度 490</strong>【实测】，相邻块的重叠部分与前一块末尾一致。</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> re</span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">chunk</span>(<span class="params">md, max_len=<span class="number">500</span>, overlap=<span class="number">50</span></span>):</span><br><span class="line">    <span class="string">&quot;&quot;&quot;按标题分节；节内按句子累积到 max_len；块间保留 overlap 字符；每块带标题路径。</span></span><br><span class="line"><span class="string">    返回 [(标题路径, 文本)]&quot;&quot;&quot;</span></span><br><span class="line">    sections, path, buf = [], [], []</span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">flush</span>():</span><br><span class="line">        <span class="keyword">if</span> buf:</span><br><span class="line">            sections.append((<span class="string">&quot;/&quot;</span>.join(path), <span class="string">&quot;\n&quot;</span>.join(buf)))</span><br><span class="line">            buf.clear()</span><br><span class="line">    <span class="keyword">for</span> line <span class="keyword">in</span> md.splitlines():</span><br><span class="line">        m = re.<span class="keyword">match</span>(<span class="string">r&#x27;^(#&#123;1,3&#125;)\s+(.*)&#x27;</span>, line)</span><br><span class="line">        <span class="keyword">if</span> m:</span><br><span class="line">            flush()</span><br><span class="line">            lvl = <span class="built_in">len</span>(m.group(<span class="number">1</span>))</span><br><span class="line">            path[:] = path[:lvl - <span class="number">1</span>] + [m.group(<span class="number">2</span>)]</span><br><span class="line">        <span class="keyword">else</span>:</span><br><span class="line">            buf.append(line)</span><br><span class="line">    flush()</span><br><span class="line">    out = []</span><br><span class="line">    <span class="keyword">for</span> p, text <span class="keyword">in</span> sections:</span><br><span class="line">        sents = re.split(<span class="string">r&#x27;(?&lt;=[。！？；\n])&#x27;</span>, text)</span><br><span class="line">        cur = <span class="string">&quot;&quot;</span></span><br><span class="line">        <span class="keyword">for</span> s <span class="keyword">in</span> sents:</span><br><span class="line">            <span class="keyword">if</span> <span class="built_in">len</span>(cur) + <span class="built_in">len</span>(s) &gt; max_len <span class="keyword">and</span> cur:</span><br><span class="line">                out.append((p, cur))</span><br><span class="line">                cur = cur[-overlap:] + s</span><br><span class="line">            <span class="keyword">else</span>:</span><br><span class="line">                cur += s</span><br><span class="line">        <span class="keyword">if</span> cur.strip():</span><br><span class="line">            out.append((p, cur))</span><br><span class="line">    <span class="keyword">return</span> out</span><br></pre></td></tr></table></figure>
+
+<p><strong>块的标题路径要同时写进元数据和送去向量化的文本</strong>，检索命中后才知道出处。块长度和重叠比例要用评测集调，不是固定值。</p>
+<p>向量化按批请求，并发受限于限流额度，429 要指数退避加抖动：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> time, random</span><br><span class="line"><span class="keyword">from</span> openai <span class="keyword">import</span> OpenAI, RateLimitError</span><br><span class="line"></span><br><span class="line">client = OpenAI(max_retries=<span class="number">0</span>)   <span class="comment"># SDK 默认自带重试（如 max_retries=2），与下面的重试相乘；关掉，统一由自己控制</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">def</span> <span class="title function_">embed_batch</span>(<span class="params">client, texts, model, batch=<span class="number">64</span></span>):</span><br><span class="line">    out = []</span><br><span class="line">    <span class="keyword">for</span> i <span class="keyword">in</span> <span class="built_in">range</span>(<span class="number">0</span>, <span class="built_in">len</span>(texts), batch):</span><br><span class="line">        <span class="keyword">for</span> attempt <span class="keyword">in</span> <span class="built_in">range</span>(<span class="number">5</span>):</span><br><span class="line">            <span class="keyword">try</span>:</span><br><span class="line">                resp = client.embeddings.create(model=model, <span class="built_in">input</span>=texts[i:i + batch])  <span class="comment"># OpenAI 兼容接口</span></span><br><span class="line">                data = <span class="built_in">sorted</span>(resp.data, key=<span class="keyword">lambda</span> d: d.index)   <span class="comment"># 按 index 排序，保证与输入一一对应</span></span><br><span class="line">                out += [d.embedding <span class="keyword">for</span> d <span class="keyword">in</span> data]</span><br><span class="line">                <span class="keyword">break</span></span><br><span class="line">            <span class="keyword">except</span> RateLimitError:</span><br><span class="line">                time.sleep(<span class="built_in">min</span>(<span class="number">30</span>, <span class="number">2</span> ** attempt) * (<span class="number">0.5</span> + random.random() / <span class="number">2</span>))</span><br><span class="line">        <span class="keyword">else</span>:</span><br><span class="line">            <span class="keyword">raise</span> RuntimeError(<span class="string">f&quot;embedding failed after 5 attempts at batch <span class="subst">&#123;i&#125;</span>&quot;</span>)  <span class="comment"># 重试耗尽必须报错，否则向量整体错位</span></span><br><span class="line">    <span class="keyword">assert</span> <span class="built_in">len</span>(out) == <span class="built_in">len</span>(texts)</span><br><span class="line">    <span class="keyword">return</span> out</span><br></pre></td></tr></table></figure>
+
+<p>批大小 64 只是起点，要调到接近接口单次输入上限；<strong>重试耗尽必须抛错</strong>，否则后面的向量会整体错位。解析示例里 PaddleOCR 2.x 用 <code>ocr.ocr(img, cls=True)</code>，3.x 改为 <code>predict()</code>、结果取 <code>rec_texts</code>【待核实：以锁定版本为准，建议锁 <code>paddleocr&lt;3</code>】；空白页返回 <code>[None]</code>，要判空。</p>
+<p><strong>各阶段幂等</strong>：片段用确定性 ID（<code>doc_id:version:chunk_no</code>）做 upsert，<strong>写完后再删</strong>该版本多出来的旧片段（先删后写会出现检索空窗）；或者写入新集合后切别名，重跑不产生重复。索引更新统一走”写新版本集合 + 校验通过后切 alias”：Elasticsearch 用 index alias、Milvus 用 collection alias、pgvector 用新表&#x2F;分区切换，旧集合保留一段时间以支持回滚。本文按向量库&#x2F;检索引擎路线，不使用 MySQL 专有的 <code>RENAME TABLE</code>（它仅对 InnoDB 是原子 DDL，且原子 DDL ≠ 事务）。</p>
+<h2 id="没测到的，以及防复发"><a href="#没测到的，以及防复发" class="headerlink" title="没测到的，以及防复发"></a>没测到的，以及防复发</h2><ul>
+<li><strong>没有跑真实的 10 万份端到端</strong>：14 份&#x2F;秒、280 页&#x2F;秒、所需 worker 数全是【推算】，OCR&#x2F;Embedding 单页耗时必须实测后重算。</li>
+<li><strong>实测范围有限</strong>：<code>SKIP LOCKED</code> 并发领取、租约回收、切块函数在素材环境（MySQL 8.0.25 &#x2F; 本机临时 Redis 3.2）测过；真实对象存储、真实向量库、真实限流配额没有测。</li>
+<li><strong>解析质量要独立监控</strong>：抽样人工核对，统计空文本比例、字符异常比例；空文本不能记为”成功”，那是扫描件走错通道的信号。</li>
+<li><strong>权限随片段入库</strong>：解析阶段就读取文档权限元数据，随每个片段写入索引；检索时作为过滤条件，不是检索后再过滤。</li>
+<li><strong>背压</strong>：下游慢时上游限速，队列要有上限；批量任务限速，避免吃光实时流量的 Embedding 配额。</li>
+<li><strong>待核实项</strong>：PaddleOCR 2.x&#x2F;3.x 接口差异（建议锁版本）；目标环境 Embedding 接口的批大小上限与 429 行为；alias 原子切换在所用检索引擎&#x2F;向量库版本的具体表现（ES index alias &#x2F; Milvus collection alias &#x2F; pgvector 新表切换，按锁定版本核对）。</li>
+</ul>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li>**”用 MQ 传消息就够了，任务表多余”**——MQ 不存”第几页失败、失败几次、处于哪个阶段”；任务表同时是状态机、重跑依据和监控来源，缺一不可。</li>
+<li>**”领任务用 <code>FIND_IN_SET(id, @ids)</code> 很方便”**——它走不了索引，会全表扫描并逐行加锁，并发时死锁；改用 <code>WHERE id IN (...)</code> 走主键。</li>
+<li>**”索引随便建，反正 <code>ORDER BY</code> 会排序”**——<code>ORDER BY id</code> 而索引里没有 <code>id</code> 会触发 filesort，把一批 <code>PENDING</code> 行全锁住；索引顺序要和领取时的排序一致。</li>
+<li><strong>“只在顺序执行下测过并发逻辑就算测了”<strong>——必须让两个事务</strong>交错执行</strong>；错误版本在顺序执行下看起来完全正常。</li>
+<li>**”租约过期了也没关系，旧 worker 成功就写成功”**——错。完成时必须校验 <code>lease_token</code>，影响行数为 0 说明已被接管，旧结果必须丢弃，否则覆盖新 worker 的进度。</li>
+<li>**”切块先删旧片段再写新片段，干净”**——中间会出现检索空窗；应该 upsert 新片段、写完后删多余的旧片段，或写新集合后切别名。</li>
+<li>**”重试耗尽就跳过这批继续”**——跳过会导致后续向量整体错位；必须抛错、标记阶段失败，按页&#x2F;按阶段重试。</li>
+<li>**”权限检索后再过滤”**——错，权限必须作为检索阶段的过滤条件随片段入库，否则会漏出越权文档；删除只删元数据会留下”幽灵文档”。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>10 万份 &#x2F; 2 小时 ≈ 14 份&#x2F;秒、约 280 页&#x2F;秒【推算】；并行度 &#x3D; 页&#x2F;秒 × 单页耗时，OCR 与 Embedding 的耗时必须实测，不能拍脑袋。</li>
+<li>流水线七阶段（接收→识别去重→解析→清洗→切块→向量化→写索引）各自独立队列；任务表用 <code>uk_task(doc_id, version, stage, page_no)</code> 保证幂等，同时承担状态机、重跑与监控职责。</li>
+<li><code>FOR UPDATE SKIP LOCKED</code> 适合队列类表但返回不一致视图【已核查】；MySQL 8.0.1 引入、8.0.11 GA 可用【已核查】。领取的索引 <code>(status, stage, id)</code> 必须匹配 <code>ORDER BY id</code>，<code>UPDATE</code> 用 <code>WHERE id IN (...)</code> 而不是 <code>FIND_IN_SET</code>，否则交错执行时 filesort + 全表锁会死锁【实测】。</li>
+<li>租约三件套：领取时写 <code>lease_token</code> + <code>lease_until</code>，完成时校验令牌（影响行数 0 就丢弃结果），过期回收放回 <code>PENDING</code> 并增加重试；长任务要心跳续租，超限进死信。</li>
+<li>切块要保留标题路径并写进向量化文本，块长&#x2F;重叠用评测集调；片段用确定性 ID upsert、先写后删或新集合切别名；解析空文本不算成功，权限随片段入库。所有推算未外推为生产 SLA。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/RAG/" rel="tag"># RAG</a>
+              <a href="/tags/MySQL/" rel="tag"># MySQL</a>
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%B9%82%E7%AD%89/" rel="tag"># 幂等</a>
+              <a href="/tags/%E6%95%B0%E6%8D%AE%E5%A4%84%E7%90%86/" rel="tag"># 数据处理</a>
+              <a href="/tags/SKIP-LOCKED/" rel="tag"># SKIP LOCKED</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E5%AE%9A%E6%97%B6%E4%BB%BB%E5%8A%A1%E8%B0%83%E5%BA%A6/" rel="prev" title="5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ">
+                  <i class="fa fa-angle-left"></i> 5000 万个待触发任务怎么存、怎么扫：数据库权威 + 近线加载 + 到点投 MQ
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%8A%A2%E7%BA%A2%E5%8C%85%E9%AB%98QPS/" rel="next" title="1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作">
+                  1 分钟讲清抢红包：10 万 QPS 层层拦到只剩一个原子操作 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

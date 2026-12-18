@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7装完 CentOS 7 却 Ping 不通、Xshell 连不上？90% 的问题出在网络模式、网卡 ONBOOT、sshd 服务这三处。本文按真实操作时序走完全流程：新建虚拟机 → 安装系统 → 选对网络模式 → 远程连接，并把排障清单放在最后，照着做就能得到一台可联网、可 SSH 的底座机器。  这是本系列所有部">
+<meta property="og:type" content="article">
+<meta property="og:title" content="部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7">
+<meta property="og:url" content="https://chaasuc.github.io/2021/01/28/VMware%E2%80%94%E2%80%94CentOS7-X%E9%83%A8%E7%BD%B2/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7装完 CentOS 7 却 Ping 不通、Xshell 连不上？90% 的问题出在网络模式、网卡 ONBOOT、sshd 服务这三处。本文按真实操作时序走完全流程：新建虚拟机 → 安装系统 → 选对网络模式 → 远程连接，并把排障清单放在最后，照着做就能得到一台可联网、可 SSH 的底座机器。  这是本系列所有部">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210129093554506.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210129093623268.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221170614834.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221170652989.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221171956274.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172108411.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172132879.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172350769.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172534237.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172836938.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221163036413.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221163656843.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221163629221.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221163927355.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221164005808.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221164114006.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221164157112.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221164758435.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221165029626.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175212858.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175344603.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175507224.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175924060.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175800476.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221180143248.png">
+<meta property="og:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221180327045.png">
+<meta property="article:published_time" content="2021-01-28T02:26:20.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Linux">
+<meta property="article:tag" content="CentOS">
+<meta property="article:tag" content="VMware">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210129093554506.png">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2021/01/28/VMware%E2%80%94%E2%80%94CentOS7-X%E9%83%A8%E7%BD%B2/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2021/01/28/VMware%E2%80%94%E2%80%94CentOS7-X%E9%83%A8%E7%BD%B2/","path":"2021/01/28/VMware——CentOS7-X部署/","title":"部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E9%83%A8%E7%BD%B2%E7%B3%BB%E5%88%97%EF%BC%88%E4%B8%80%EF%BC%89%EF%BC%9A%E5%9C%A8-VMware-%E4%B8%8A%E8%A3%85%E5%A5%BD%E4%B8%80%E5%8F%B0%E8%83%BD%E8%81%94%E7%BD%91%E3%80%81%E5%8F%AF-SSH-%E7%9A%84-CentOS-7"><span class="nav-number">1.</span> <span class="nav-text">部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E9%9B%B6%E3%80%81%E5%87%86%E5%A4%87%E5%B7%A5%E4%BD%9C"><span class="nav-number">1.1.</span> <span class="nav-text">零、准备工作</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E6%96%B0%E5%BB%BA%E8%99%9A%E6%8B%9F%E6%9C%BA"><span class="nav-number">1.2.</span> <span class="nav-text">一、新建虚拟机</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E5%AE%89%E8%A3%85-CentOS-7-X"><span class="nav-number">1.3.</span> <span class="nav-text">二、安装 CentOS 7.X</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E7%BD%91%E7%BB%9C%E6%A8%A1%E5%BC%8F%E9%80%89%E6%8B%A9%EF%BC%88%E8%BF%9E%E9%80%9A%E6%80%A7%E7%9A%84%E5%89%8D%E7%BD%AE%E5%86%B3%E5%AE%9A%EF%BC%89"><span class="nav-number">1.4.</span> <span class="nav-text">三、网络模式选择（连通性的前置决定）</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E8%BF%9E%E6%8E%A5%E8%99%9A%E6%8B%9F%E6%9C%BA"><span class="nav-number">1.5.</span> <span class="nav-text">四、连接虚拟机</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">五、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">六、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2021/01/28/VMware%E2%80%94%E2%80%94CentOS7-X%E9%83%A8%E7%BD%B2/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2021-01-28 10:26:20" itemprop="dateCreated datePublished" datetime="2021-01-28T10:26:20+08:00">2021-01-28</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar-check"></i>
+      </span>
+      <span class="post-meta-item-text">更新于</span>
+      <time title="修改时间：2026-11-24 00:00:00" itemprop="dateModified" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/Linux/" itemprop="url" rel="index"><span itemprop="name">Linux</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>3 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="部署系列（一）：在-VMware-上装好一台能联网、可-SSH-的-CentOS-7"><a href="#部署系列（一）：在-VMware-上装好一台能联网、可-SSH-的-CentOS-7" class="headerlink" title="部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7"></a>部署系列（一）：在 VMware 上装好一台能联网、可 SSH 的 CentOS 7</h1><p>装完 CentOS 7 却 Ping 不通、Xshell 连不上？90% 的问题出在<strong>网络模式、网卡 <code>ONBOOT</code>、sshd 服务</strong>这三处。本文按真实操作时序走完全流程：新建虚拟机 → 安装系统 → 选对网络模式 → 远程连接，并把排障清单放在最后，照着做就能得到一台可联网、可 SSH 的底座机器。</p>
+<blockquote>
+<p>这是本系列所有部署文章（JDK &#x2F; ELK &#x2F; RabbitMQ …）的<strong>环境准备篇</strong>——后续所有部署都基于这台 CentOS 7 虚拟机。读完你会获得一台能联网、可 SSH 的 CentOS 7，作为后续部署的统一底座。</p>
+</blockquote>
+<blockquote>
+<p><strong>版本提示（截至 2026-11）</strong>：CentOS 7 已于 <strong>2024-06-30 停止维护（EOL）</strong>，官方源已归档。学习&#x2F;实验仍可用；生产环境建议迁移到 CentOS Stream 9、Rocky Linux 9、AlmaLinux 9 或 Anolis OS 8。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="零、准备工作"><a href="#零、准备工作" class="headerlink" title="零、准备工作"></a>零、准备工作</h2><table>
+<thead>
+<tr>
+<th>项</th>
+<th>建议值 &#x2F; 说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>VMware Workstation</td>
+<td>本文用 Workstation Pro；Player 亦可，菜单位置略有差异</td>
+</tr>
+<tr>
+<td>CentOS 7 ISO</td>
+<td>从官方归档或可信镜像站下载（如 <code>CentOS-7-x86_64-DVD-2009.iso</code>），记下存放路径</td>
+</tr>
+<tr>
+<td>硬件配置</td>
+<td>内存 ≥ 2 GB、处理器 2 核、磁盘 ≥ 20 GB（学习用途足够）</td>
+</tr>
+<tr>
+<td>远程工具</td>
+<td>Xshell &#x2F; SecureCRT &#x2F; FinalShell 任一，或用系统自带 SSH 客户端</td>
+</tr>
+</tbody></table>
+<h2 id="一、新建虚拟机"><a href="#一、新建虚拟机" class="headerlink" title="一、新建虚拟机"></a>一、新建虚拟机</h2><p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210129093554506.png" alt="image-20210129093554506"></p>
+<ul>
+<li>先确认 ISO 镜像版本与安装目标一致，避免下载了 32 位却选了 64 位 guest</li>
+</ul>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20210129093623268.png" alt="image-20210129093623268"></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221170614834.png" alt="image-20201221170614834"></p>
+<ul>
+<li>客户机操作系统要选择 <strong>Linux</strong>，版本要跟自己下载的 <strong>centos7.x</strong> 一致</li>
+</ul>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221170652989.png" alt="image-20201221170652989"></p>
+<ul>
+<li><p>虚拟机名称与存放位置建议放在自定义的文件夹，方便管理</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221171956274.png" alt="image-20201221171956274"></p>
+</li>
+<li><p>设置处理器的核数，学习用途一般 <strong>2 核</strong>即可，按宿主机配置调整</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172108411.png" alt="image-20201221172108411"></p>
+</li>
+</ul>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172132879.png" alt="image-20201221172132879"></p>
+<ul>
+<li><p>接下来一直点击<strong>下一步</strong>，直到出现<strong>完成</strong>界面，可点<strong>自定义硬件</strong>复核内存、磁盘与 ISO 挂载</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172350769.png" alt="image-20201221172350769"></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172534237.png" alt="image-20201221172534237"></p>
+</li>
+</ul>
+<h2 id="二、安装-CentOS-7-X"><a href="#二、安装-CentOS-7-X" class="headerlink" title="二、安装 CentOS 7.X"></a>二、安装 CentOS 7.X</h2><blockquote>
+<p>当看不见鼠标时，说明鼠标已被虚拟机捕获，按 <strong>Ctrl+Alt</strong> 即可跳出虚拟机。</p>
+</blockquote>
+<ul>
+<li><p>选择红框选项，按下回车键开始安装</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221172836938.png" alt="image-20201221172836938"></p>
+<img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221163036413.png" alt="image-20201221163036413" style="zoom: 67%;" />
+</li>
+<li><p>设置时间，建议时区选择上海</p>
+<img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221163656843.png" alt="image-20201221163656843" style="zoom:80%;" />
+
+<img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221163629221.png" alt="image-20201221163629221" style="zoom:80%;" />
+</li>
+<li><p>选择安装界面（这里使用最小化&#x2F;原始界面，无图形界面更省资源）</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221163927355.png" alt="image-20201221163927355"></p>
+<p>PS：想要图形界面的话，可以选择方框选项</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221164005808.png" alt="image-20201221164005808"></p>
+</li>
+<li><p>磁盘划分（学习用途选自动分区即可）</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221164114006.png" alt="image-20201221164114006"></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221164157112.png" alt="image-20201221164157112"></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221164758435.png" alt="image-20201221164758435"></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221165029626.png" alt="image-20201221165029626"></p>
+</li>
+</ul>
+<blockquote>
+<p>实战提示：最小化安装默认<strong>没有图形界面</strong>，也没有 <code>ifconfig</code> 命令（属 <code>net-tools</code> 包），查 IP 请用系统自带的 <code>ip addr</code>。系统装好、确认能连通后，建议先打一个<strong>快照</strong>，后面配环境出问题可一键回滚。</p>
+</blockquote>
+<h2 id="三、网络模式选择（连通性的前置决定）"><a href="#三、网络模式选择（连通性的前置决定）" class="headerlink" title="三、网络模式选择（连通性的前置决定）"></a>三、网络模式选择（连通性的前置决定）</h2><p>网络模式决定了虚拟机拿到什么网段的 IP、能否上网、能否被局域网访问——它是”ping 不通”的根源，所以在连接之前先选对。VMware 常见的三种模式对比如下：</p>
+<table>
+<thead>
+<tr>
+<th>模式</th>
+<th>虚拟机 IP 段</th>
+<th>能否上网</th>
+<th>能否被局域网访问</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>桥接模式（Bridged）</td>
+<td>与宿主机同网段</td>
+<td>能</td>
+<td>能（像一台独立主机）</td>
+<td>需要被外部&#x2F;局域网访问，如搭服务器</td>
+</tr>
+<tr>
+<td>NAT 模式</td>
+<td>与宿主机不同网段（VMnet8）</td>
+<td>能</td>
+<td>不能（外部无路由）</td>
+<td>只需虚拟机单向出网，如本文实验</td>
+</tr>
+<tr>
+<td>仅主机模式（Host-only）</td>
+<td>仅宿主机内网（VMnet1）</td>
+<td>不能</td>
+<td>不能</td>
+<td>隔离环境，仅虚拟机与宿主机互通</td>
+</tr>
+</tbody></table>
+<pre><code class="highlight mermaid">flowchart LR
+  VM[&quot;虚拟机&quot;] --&gt; MODE&#123;&quot;网络模式&quot;&#125;
+  MODE --&gt;|&quot;桥接 Bridged&quot;| BR[&quot;宿主机所在物理网络&lt;br/&gt;同网段 IP&quot;]
+  MODE --&gt;|&quot;NAT&quot;| NAT[&quot;宿主机 NAT 地址转换&lt;br/&gt;独立私网 IP&quot;]
+  MODE --&gt;|&quot;仅主机 Host-only&quot;| HO[&quot;仅宿主机内网&lt;br/&gt;VMnet1&quot;]
+  BR --&gt; BRO[&quot;可上网，可被局域网访问&quot;]
+  NAT --&gt; NATO[&quot;可上网，外部无法主动访问虚拟机&quot;]
+  HO --&gt; HOO[&quot;不能上网，仅与宿主机通信&quot;]</code></pre>
+
+<p><strong>为什么 NAT 能 ping 通百度，却不能被外部访问？</strong> NAT 模式下虚拟机借宿主机做地址转换访问外网，对外表现为宿主机的 IP；外部网络没有到虚拟机的路由，因此无法主动连入。若要用 Xshell 从宿主机连接虚拟机，桥接或 NAT 都可以；NAT 模式下需确认虚拟网卡 VMnet8 未被禁用。</p>
+<h2 id="四、连接虚拟机"><a href="#四、连接虚拟机" class="headerlink" title="四、连接虚拟机"></a>四、连接虚拟机</h2><ul>
+<li><p>启动虚拟机，输入 **<code>ip addr</code>**，在 <code>ens33</code>（网卡名以实际为准）上找到虚拟机的 IP</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175212858.png" alt="image-20201221175212858"></p>
+</li>
+<li><p>在本地 <strong>CMD</strong> 中 <strong><code>ping &lt;你上一步 ip addr 查到的实际 IP&gt;</code><strong>，验证宿主机与虚拟机是否连通。<code>192.168.163.132</code> 只是作者当时的截图示例，IP 由你的网络环境决定，</strong>照抄示例 IP 必然 ping 不通</strong>。</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175344603.png" alt="image-20201221175344603"></p>
+</li>
+<li><p>虚拟机内使用 <strong><code>ping www.baidu.com</code></strong> 验证虚拟机能否上网</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175507224.png" alt="image-20201221175507224"></p>
+</li>
+<li><p>因为 VM 操作不便，建议使用 Xshell 或其他 SSH 软件连接虚拟机。<strong>连接前提</strong>：虚拟机上 sshd 服务已运行、有有效账号、端口默认 22。先确认服务状态：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">systemctl status sshd          <span class="comment"># 查看 sshd 状态，active (running) 为正常</span></span><br><span class="line"><span class="built_in">sudo</span> systemctl <span class="built_in">enable</span> --now sshd   <span class="comment"># 若未运行则启用并立即启动（最小化镜像可能默认未启用）</span></span><br></pre></td></tr></table></figure>
+
+<p>用安装时创建的普通用户或 <code>root</code> 登录；若用 root 直连，需确认 <code>/etc/ssh/sshd_config</code> 中 <code>PermitRootLogin</code> 已允许（修改后 <code>systemctl restart sshd</code>）。</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175924060.png" alt="image-20201221175924060"></p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221175800476.png" alt="image-20201221175800476"></p>
+</li>
+</ul>
+<p><strong>PS：如果出现 ping 不通 &#x2F; 无 IP 的情况，按下面顺序排查（先确认第三节的网络模式）：</strong></p>
+<ol>
+<li><p>查看虚拟网卡是否被禁用：宿主机网络连接中红框部分的 VMware 网卡，若禁用则右键启用。</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221180143248.png" alt="image-20201221180143248"></p>
+</li>
+<li><p>服务列表里 VMware 相关服务（如 VMware NAT Service、VMware DHCP Service）是否未启动，未启动则手动启动。</p>
+<p><img src="https://deschen-storage.oss-cn-guangzhou.aliyuncs.com/image-20201221180327045.png" alt="image-20201221180327045"></p>
+</li>
+<li><p>**最高频根因：网卡 <code>ONBOOT=no</code>**。最小化安装后网卡常默认不开机自启，重启后拿不到 IP。编辑网卡配置（网卡名以实际为准）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> vi /etc/sysconfig/network-scripts/ifcfg-ens33</span><br><span class="line"><span class="comment"># 确认 ONBOOT=yes，若为 no 改成 yes，保存后重启网络</span></span><br><span class="line"><span class="built_in">sudo</span> systemctl restart network</span><br><span class="line">ip addr        <span class="comment"># 再查一次，确认已拿到 IP</span></span><br></pre></td></tr></table></figure>
+
+<p>随后再核对防火墙（<code>systemctl status firewalld</code>）与网络模式是否与预期一致。</p>
+</li>
+</ol>
+<h2 id="五、常见误区澄清"><a href="#五、常见误区澄清" class="headerlink" title="五、常见误区澄清"></a>五、常见误区澄清</h2><ul>
+<li><strong>误区 1：能 ping 通百度，Xshell 就一定能连上。</strong> ping 外网只验证”出网”，SSH 连接还需要 sshd 服务运行、账号密码正确、22 端口放行，三者缺一不可。</li>
+<li><strong>误区 2：NAT 模式下虚拟机有 IP，局域网其他机器就能访问它。</strong> NAT 是单向出网，外部无到虚拟机的路由；要让局域网访问，请改用桥接模式。</li>
+<li><strong>误区 3：ping 不通一定是 VMware 坏了。</strong> 最小化安装后 <code>ONBOOT=no</code> 才是最常见根因，先查网卡配置再看虚拟化服务。</li>
+<li><strong>误区 4：找不到 <code>ifconfig</code> 就是系统装错了。</strong> CentOS 7 最小化安装默认不含 <code>net-tools</code>，用系统自带的 <code>ip addr</code> 即可，无需额外安装。</li>
+</ul>
+<h2 id="六、小结"><a href="#六、小结" class="headerlink" title="六、小结"></a>六、小结</h2><ol>
+<li>新建虚拟机时系统版本要与下载的 CentOS 7 镜像一致，学习用途内存 ≥ 2 GB、2 核、磁盘 ≥ 20 GB 即可。</li>
+<li>网络模式是连通性的前置决定：桥接可被局域网访问，NAT 单向出网，Host-only 仅与宿主机互通。</li>
+<li>用 <code>ip addr</code> 查到的<strong>实际 IP</strong> 做 ping 验证，不要照抄示例 IP；<code>ONBOOT=no</code> 是 ping 不通的最高频根因。</li>
+<li>Xshell 连接前确认 sshd 已启动、账号有效、22 端口可达；装好后先打快照。</li>
+<li>本台 CentOS 7 是后续 JDK &#x2F; ELK &#x2F; RabbitMQ 等部署的统一底座；生产环境请迁移到 CentOS Stream 9 &#x2F; Rocky Linux 9 &#x2F; AlmaLinux 9 &#x2F; Anolis OS 8（截至 2026-11）。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Linux/" rel="tag"># Linux</a>
+              <a href="/tags/CentOS/" rel="tag"># CentOS</a>
+              <a href="/tags/VMware/" rel="tag"># VMware</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2020/08/05/IDEA%20Debug%E8%B0%83%E8%AF%95/" rel="prev" title="IDEA 调试 10 招：从 Drop Frame 回退到远程断点，排查效率翻倍">
+                  <i class="fa fa-angle-left"></i> IDEA 调试 10 招：从 Drop Frame 回退到远程断点，排查效率翻倍
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2021/02/03/ELK%E9%83%A8%E7%BD%B2%E2%80%94%E2%80%94CentOS7.X/" rel="next" title="从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录">
+                  从 6.2.3 到 9.x：CentOS 上 ELK 部署、内核调优与版本迁移避坑全记录 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

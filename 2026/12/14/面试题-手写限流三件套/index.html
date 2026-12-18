@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑把有界阻塞队列里的 while 改成 if，20 万个元素只传过去 2365 个，take 拿到 null 8.76 亿次；换成单个 Condition 配合 signal，更糟，只传了 11 个就卡住。这是我从实测素材里挑出的两组错误写法，跑在同一个 4 生产者 × 4 消费者的用例上。令牌桶（">
+<meta property="og:type" content="article">
+<meta property="og:title" content="while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E9%99%90%E6%B5%81%E4%B8%89%E4%BB%B6%E5%A5%97/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑把有界阻塞队列里的 while 改成 if，20 万个元素只传过去 2365 个，take 拿到 null 8.76 亿次；换成单个 Condition 配合 signal，更糟，只传了 11 个就卡住。这是我从实测素材里挑出的两组错误写法，跑在同一个 4 生产者 × 4 消费者的用例上。令牌桶（">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-13T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="并发">
+<meta property="article:tag" content="限流">
+<meta property="article:tag" content="令牌桶">
+<meta property="article:tag" content="手写题">
+<meta property="article:tag" content="有界阻塞队列">
+<meta property="article:tag" content="滑动窗口">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E9%99%90%E6%B5%81%E4%B8%89%E4%BB%B6%E5%A5%97/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E9%99%90%E6%B5%81%E4%B8%89%E4%BB%B6%E5%A5%97/","path":"2026/12/14/面试题-手写限流三件套/","title":"while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#while-%E6%94%B9-if-%E5%8F%AA%E4%BC%A0-2365-%E4%B8%AA%E3%80%81%E5%8F%96%E5%88%B0-null-8-76-%E4%BA%BF%E6%AC%A1%EF%BC%9A%E4%B8%89%E9%81%93%E6%89%8B%E5%86%99%E9%99%90%E6%B5%81%E9%A2%98%E7%9A%84%E4%BB%A3%E7%A0%81%E4%B8%8E%E5%AE%9E%E6%B5%8B%E5%9D%91"><span class="nav-number">1.</span> <span class="nav-text">while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E4%BB%A4%E7%89%8C%E6%A1%B6%EF%BC%9A%E6%87%92%E8%A1%A5%E5%85%85%EF%BC%8C%E4%B8%8D%E5%85%BB%E5%90%8E%E5%8F%B0%E7%BA%BF%E7%A8%8B"><span class="nav-number">1.1.</span> <span class="nav-text">一、令牌桶：懒补充，不养后台线程</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%A2%98%E7%9B%AE"><span class="nav-number">1.1.1.</span> <span class="nav-text">题目</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BB%A3%E7%A0%81"><span class="nav-number">1.1.2.</span> <span class="nav-text">代码</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%85%B3%E9%94%AE%E7%82%B9"><span class="nav-number">1.1.3.</span> <span class="nav-text">关键点</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%B5%8B%E8%AF%95%E8%A6%81%E7%82%B9%E4%B8%8E%E6%B5%AE%E7%82%B9%E8%AF%AF%E5%B7%AE"><span class="nav-number">1.1.4.</span> <span class="nav-text">测试要点与浮点误差</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%89%8B%E5%86%99%E6%97%B6%E6%80%8E%E4%B9%88%E8%AF%B4"><span class="nav-number">1.1.5.</span> <span class="nav-text">手写时怎么说</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E6%9C%89%E7%95%8C%E9%98%BB%E5%A1%9E%E9%98%9F%E5%88%97%EF%BC%9Awhile%E3%80%81%E5%8F%8C-Condition-%E4%B8%8E%E4%B8%80%E6%AC%A1%E9%94%99%E8%AF%AF%E5%86%99%E6%B3%95%E5%AF%B9%E7%85%A7"><span class="nav-number">1.2.</span> <span class="nav-text">二、有界阻塞队列：while、双 Condition 与一次错误写法对照</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%A2%98%E7%9B%AE-1"><span class="nav-number">1.2.1.</span> <span class="nav-text">题目</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BB%A3%E7%A0%81-1"><span class="nav-number">1.2.2.</span> <span class="nav-text">代码</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%85%B3%E9%94%AE%E7%82%B9-1"><span class="nav-number">1.2.3.</span> <span class="nav-text">关键点</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%AE%9E%E6%B5%8B%E9%AA%8C%E8%AF%81"><span class="nav-number">1.2.4.</span> <span class="nav-text">实测验证</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%94%99%E8%AF%AF%E5%86%99%E6%B3%95%E5%AF%B9%E7%85%A7%EF%BC%9A%E6%8A%8A-while-%E6%94%B9%E6%88%90-if%EF%BC%8C%E6%88%96%E5%8F%AA%E7%94%A8%E4%B8%80%E4%B8%AA-Condition"><span class="nav-number">1.2.5.</span> <span class="nav-text">错误写法对照：把 while 改成 if，或只用一个 Condition</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%89%8B%E5%86%99%E6%97%B6%E6%80%8E%E4%B9%88%E8%AF%B4-1"><span class="nav-number">1.2.6.</span> <span class="nav-text">手写时怎么说</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%BB%91%E5%8A%A8%E7%AA%97%E5%8F%A3%EF%BC%9A%E7%B2%BE%E7%A1%AE%E9%98%9F%E5%88%97%E4%B8%8E%E8%BF%91%E4%BC%BC%E5%88%86%E6%A0%BC"><span class="nav-number">1.3.</span> <span class="nav-text">三、滑动窗口：精确队列与近似分格</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%A2%98%E7%9B%AE-2"><span class="nav-number">1.3.1.</span> <span class="nav-text">题目</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BB%A3%E7%A0%81%EF%BC%88%E7%B2%BE%E7%A1%AE%E7%89%88%EF%BC%89"><span class="nav-number">1.3.2.</span> <span class="nav-text">代码（精确版）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%9C%81%E5%86%85%E5%AD%98%E7%9A%84%E8%BF%91%E4%BC%BC%E7%89%88"><span class="nav-number">1.3.3.</span> <span class="nav-text">省内存的近似版</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E5%85%B3%E9%94%AE%E7%82%B9-2"><span class="nav-number">1.3.4.</span> <span class="nav-text">关键点</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%89%8B%E5%86%99%E6%97%B6%E6%80%8E%E4%B9%88%E8%AF%B4-2"><span class="nav-number">1.3.5.</span> <span class="nav-text">手写时怎么说</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E4%B8%89%E8%80%85%E6%A8%AA%E5%90%91%E5%AF%B9%E6%AF%94%EF%BC%9A%E7%AA%81%E5%8F%91%E8%A1%8C%E4%B8%BA%E4%B8%8E%E9%80%82%E7%94%A8%E5%9C%BA%E6%99%AF"><span class="nav-number">1.4.</span> <span class="nav-text">四、三者横向对比：突发行为与适用场景</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.5.</span> <span class="nav-text">常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.6.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E9%99%90%E6%B5%81%E4%B8%89%E4%BB%B6%E5%A5%97/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-14 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-14T00:00:00+08:00">2026-12-14</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E5%90%8E%E7%AB%AF%E9%9D%A2%E8%AF%95/" itemprop="url" rel="index"><span itemprop="name">后端面试</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>10 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="while-改-if-只传-2365-个、取到-null-8-76-亿次：三道手写限流题的代码与实测坑"><a href="#while-改-if-只传-2365-个、取到-null-8-76-亿次：三道手写限流题的代码与实测坑" class="headerlink" title="while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑"></a>while 改 if 只传 2365 个、取到 null 8.76 亿次：三道手写限流题的代码与实测坑</h1><p>把有界阻塞队列里的 <code>while</code> 改成 <code>if</code>，20 万个元素只传过去 2365 个，<code>take</code> 拿到 null <strong>8.76 亿次</strong>；换成单个 <code>Condition</code> 配合 <code>signal</code>，更糟，只传了 11 个就卡住。这是我从实测素材里挑出的两组错误写法，跑在同一个 4 生产者 × 4 消费者的用例上。令牌桶（Token Bucket）、有界阻塞队列（Bounded Blocking Queue）、滑动窗口（Sliding Window）这三道手写题，代码都不长，错全错在细节：时钟怎么注入、唤醒用 <code>while</code> 还是 <code>if</code>、窗口外的数据什么时候清。阈值定多少、令牌上限选多大，我在 <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A4%E7%89%8C/">《系统设计-限流阈值与令牌》</a> 里讲过；这篇只讲三道题怎么写、怎么测、错在哪。</p>
+<span id="more"></span>
+
+<blockquote>
+<p>证据说明：文中数字分四档——【原始实测】是我按素材里的用例跑出来的结果，【经验值】是本机用例、不外推生产，【推断】是没有直接打印或抓栈、由现象推导的结论，【分析】是源码&#x2F;官方语义层面的推论。涉及 <code>Condition</code>、<code>Lock</code> 语义的【文档】结论核查于 2026-12-14，附官方链接。三道题里，有界队列有完整实测，令牌桶与滑动窗口只有素材给的测试要点，没有独立跑数，我会逐处标清。</p>
+</blockquote>
+<h2 id="一、令牌桶：懒补充，不养后台线程"><a href="#一、令牌桶：懒补充，不养后台线程" class="headerlink" title="一、令牌桶：懒补充，不养后台线程"></a>一、令牌桶：懒补充，不养后台线程</h2><h3 id="题目"><a href="#题目" class="headerlink" title="题目"></a>题目</h3><p>实现一个令牌桶限流器（Token Bucket），速率 <code>ratePerSec</code> 个&#x2F;秒、容量 <code>capacity</code>，每次 <code>tryAcquire</code> 扣一个令牌，扣不到就拒绝。面试官常追一句：要不要起一个定时线程往桶里加令牌？</p>
+<h3 id="代码"><a href="#代码" class="headerlink" title="代码"></a>代码</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.util.function.LongSupplier;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">TokenBucket</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">double</span> capacity;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">double</span> refillPerNano;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> LongSupplier clock;   <span class="comment">// 纳秒时钟，测试时注入假时钟</span></span><br><span class="line">    <span class="keyword">private</span> <span class="type">double</span> tokens;             <span class="comment">// 用 double，低速率下也能补出小数令牌</span></span><br><span class="line">    <span class="keyword">private</span> <span class="type">long</span> lastNanos;</span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">TokenBucket</span><span class="params">(<span class="type">long</span> capacity, <span class="type">double</span> ratePerSec, LongSupplier clock)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.capacity = capacity;</span><br><span class="line">        <span class="built_in">this</span>.refillPerNano = ratePerSec / <span class="number">1_000_000_000.0</span>;  <span class="comment">// 每纳秒补多少</span></span><br><span class="line">        <span class="built_in">this</span>.clock = clock;</span><br><span class="line">        <span class="built_in">this</span>.tokens = capacity;        <span class="comment">// 起始满桶</span></span><br><span class="line">        <span class="built_in">this</span>.lastNanos = clock.getAsLong();</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">synchronized</span> <span class="type">boolean</span> <span class="title function_">tryAcquire</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="type">long</span> <span class="variable">now</span> <span class="operator">=</span> clock.getAsLong();</span><br><span class="line">        <span class="comment">// 懒补充：距离上次补了多久，就按时间差补多少，再封顶</span></span><br><span class="line">        tokens = Math.min(capacity, tokens + (now - lastNanos) * refillPerNano);</span><br><span class="line">        lastNanos = now;</span><br><span class="line">        <span class="keyword">if</span> (tokens &gt;= <span class="number">1</span>) &#123;</span><br><span class="line">            tokens -= <span class="number">1</span>;</span><br><span class="line">            <span class="keyword">return</span> <span class="literal">true</span>;</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="关键点"><a href="#关键点" class="headerlink" title="关键点"></a>关键点</h3><ul>
+<li><strong>先补后扣</strong>：每次调用先按 <code>now - lastNanos</code> 补令牌，封顶后再判断够不够一个。</li>
+<li><strong>不开后台线程</strong>：补充是”懒”的，随调用发生。省一个定时线程，也避免定时线程的抖动；代价是两次调用之间的令牌是”欠着的”，调用时才结算。</li>
+<li><strong>补充封顶</strong>：<code>Math.min(capacity, ...)</code> 保证长时间不调用也不会攒出超过容量的令牌，突发上限就是 <code>capacity</code>。</li>
+<li><strong><code>double</code> 存令牌</strong>：速率低于 1 个&#x2F;秒时，一次补充是小数；用 <code>int</code> 会被截断成 0，永远补不出令牌。</li>
+<li><strong><code>synchronized</code> 够用</strong>：临界区只有几次算术，单锁不是瓶颈。真到了高并发要再优化，方向是对”不可变状态（令牌数, 时间）”做 CAS，而不是在这里堆锁。</li>
+<li><strong>时钟注入</strong>：用 <code>LongSupplier</code> 传入纳秒时钟，测试时就能用假时钟精确推进时间；底层用 <code>System.nanoTime()</code>，不用 <code>System.currentTimeMillis()</code>（后者会被系统调时影响）。</li>
+</ul>
+<p>补充流程画出来更清楚：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;调用 tryAcquire&quot;] --&gt; B[&quot;读注入时钟 now&quot;]
+    B --&gt; C[&quot;时间差 now - lastNanos&lt;br/&gt;乘以 refillPerNano&quot;]
+    C --&gt; D[&quot;tokens = min capacity,&lt;br/&gt;tokens + 补充量 封顶&quot;]
+    D --&gt; E&#123;&quot;tokens &gt;= 1 ?&quot;&#125;
+    E --&gt;|&quot;是&quot;| F[&quot;tokens 减 1&lt;br/&gt;返回 true 放行&quot;]
+    E --&gt;|&quot;否&quot;| G[&quot;返回 false 拒绝&quot;]
+    F --&gt; H[&quot;lastNanos = now&quot;]
+    G --&gt; H
+    H --&gt; I[&quot;不启动后台线程&lt;br/&gt;下次调用再结算&quot;]
+    classDef ok fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+    classDef no fill:#ffebee,stroke:#c62828,color:#b71c1c;
+    class F,I ok;
+    class G no;</code></pre>
+
+<h3 id="测试要点与浮点误差"><a href="#测试要点与浮点误差" class="headerlink" title="测试要点与浮点误差"></a>测试要点与浮点误差</h3><p>素材给了四个测试要点【经验值，本机用例，不外推生产】：</p>
+<ol>
+<li>满桶后连续调 <code>capacity</code> 次都成功，第 <code>capacity + 1</code> 次失败；</li>
+<li>假时钟前进约 <code>1 / rate</code> 秒再放行 1 次；</li>
+<li>前进很长时间，令牌数不超过容量（突发上限验证）；</li>
+<li>多线程并发调用 N 次、时钟固定不动，成功总数不超过 <code>capacity</code>。</li>
+</ol>
+<p>第 2 条有个坑值得单独说：<strong>当 <code>rate</code> 不能整除 1e9 时（如 3、6、7），推进恰好 <code>1 / rate</code> 秒补出的令牌会略小于 1，请求被拒</strong>【经验值，本机用例】。原因是 <code>refillPerNano = rate / 1e9</code> 在 <code>double</code> 里是近似值，乘以整数纳秒差再累加，结果会略小于理论值 1，卡在 <code>tokens &gt;= 1</code> 判断之外。测试里要么多推进 1 纳秒，要么直接用 <code>rate = 10</code> 这类能整除 1e9 的值。这是测试写法问题，不是限流器逻辑错了——生产上时钟是连续走的，不会卡在这个边界。</p>
+<p>【待核实】以上四点来自素材的测试要点清单，本次没有对令牌桶单独跑数；<code>double</code> 累加误差的临界值随速率和推进步数变化，换速率要重新验证。</p>
+<h3 id="手写时怎么说"><a href="#手写时怎么说" class="headerlink" title="手写时怎么说"></a>手写时怎么说</h3><p>先讲思路：”不开后台线程，每次调用按时间差懒补充、补充封顶、再扣令牌。”再讲为什么用 <code>double</code>、”为什么 <code>synchronized</code> 够用。面试官追问”高并发怎么办”，答”把令牌数和时间戳打成不可变状态做 CAS，失败重试”，别答”换成 <code>AtomicDouble</code>“——没有这个类。追问”能不能起定时线程”，答”能，但多一个线程和调度抖动，懒补充在大多数场景更简单”。</p>
+<h2 id="二、有界阻塞队列：while、双-Condition-与一次错误写法对照"><a href="#二、有界阻塞队列：while、双-Condition-与一次错误写法对照" class="headerlink" title="二、有界阻塞队列：while、双 Condition 与一次错误写法对照"></a>二、有界阻塞队列：<code>while</code>、双 <code>Condition</code> 与一次错误写法对照</h2><h3 id="题目-1"><a href="#题目-1" class="headerlink" title="题目"></a>题目</h3><p>用数组实现一个泛型有界阻塞队列：<code>put</code> 满则阻塞，<code>take</code> 空则阻塞，支持中断，多线程下不丢不重。</p>
+<h3 id="代码-1"><a href="#代码-1" class="headerlink" title="代码"></a>代码</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.util.concurrent.locks.Condition;</span><br><span class="line"><span class="keyword">import</span> java.util.concurrent.locks.ReentrantLock;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">BoundedQueue</span>&lt;T&gt; &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> Object[] items;</span><br><span class="line">    <span class="keyword">private</span> <span class="type">int</span> head, tail, count;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">ReentrantLock</span> <span class="variable">lock</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">ReentrantLock</span>();          <span class="comment">// 可重入锁</span></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">Condition</span> <span class="variable">notFull</span> <span class="operator">=</span> lock.newCondition();           <span class="comment">// &quot;不满&quot;条件</span></span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">Condition</span> <span class="variable">notEmpty</span> <span class="operator">=</span> lock.newCondition();          <span class="comment">// &quot;不空&quot;条件</span></span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">BoundedQueue</span><span class="params">(<span class="type">int</span> capacity)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.items = <span class="keyword">new</span> <span class="title class_">Object</span>[capacity];</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">put</span><span class="params">(T x)</span> <span class="keyword">throws</span> InterruptedException &#123;</span><br><span class="line">        lock.lockInterruptibly();                                     <span class="comment">// 可中断地加锁</span></span><br><span class="line">        <span class="keyword">try</span> &#123;</span><br><span class="line">            <span class="keyword">while</span> (count == items.length) &#123;                           <span class="comment">// 必须用 while，不能用 if</span></span><br><span class="line">                notFull.await();                                      <span class="comment">// await 会在持锁时释放锁，返回时重获</span></span><br><span class="line">            &#125;</span><br><span class="line">            items[tail] = x;</span><br><span class="line">            tail = (tail + <span class="number">1</span>) % items.length;</span><br><span class="line">            count++;</span><br><span class="line">            notEmpty.signal();                                        <span class="comment">// 只唤醒一个等待&quot;不空&quot;的消费者</span></span><br><span class="line">        &#125; <span class="keyword">finally</span> &#123;</span><br><span class="line">            lock.unlock();                                            <span class="comment">// unlock 必须放 finally</span></span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@SuppressWarnings(&quot;unchecked&quot;)</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">T</span> <span class="title function_">take</span><span class="params">()</span> <span class="keyword">throws</span> InterruptedException &#123;</span><br><span class="line">        lock.lockInterruptibly();</span><br><span class="line">        <span class="keyword">try</span> &#123;</span><br><span class="line">            <span class="keyword">while</span> (count == <span class="number">0</span>) &#123;                                      <span class="comment">// 同样用 while</span></span><br><span class="line">                notEmpty.await();</span><br><span class="line">            &#125;</span><br><span class="line">            <span class="type">T</span> <span class="variable">x</span> <span class="operator">=</span> (T) items[head];</span><br><span class="line">            items[head] = <span class="literal">null</span>;          <span class="comment">// 置空槽位，释放引用，避免内存无法回收</span></span><br><span class="line">            head = (head + <span class="number">1</span>) % items.length;</span><br><span class="line">            count--;</span><br><span class="line">            notFull.signal();                                         <span class="comment">// 只唤醒一个等待&quot;不满&quot;的生产者</span></span><br><span class="line">            <span class="keyword">return</span> x;</span><br><span class="line">        &#125; <span class="keyword">finally</span> &#123;</span><br><span class="line">            lock.unlock();</span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="关键点-1"><a href="#关键点-1" class="headerlink" title="关键点"></a>关键点</h3><ul>
+<li>**<code>while</code> 不用 <code>if</code>**：线程被唤醒后条件不一定成立——可能虚假唤醒（spurious wakeup），也可能被别的线程抢先拿走位置或元素，必须重新检查。</li>
+<li><strong>两个 <code>Condition</code> 精确唤醒</strong>：队列满只唤醒等待”不满”的生产者，空只唤醒等待”不空”的消费者。分开后 <code>signal</code> 只叫醒对的一类，避免 <code>signalAll</code> 叫醒一群线程再全部重新竞争。</li>
+<li>**<code>unlock</code> 放 <code>finally</code>**：<code>await</code> 会抛 <code>InterruptedException</code>，异常路径也必须释放锁，否则锁泄漏。</li>
+<li><strong><code>take</code> 里置空槽位</strong>：<code>items[head] = null</code>，否则数组一直持有对象引用，元素取走了也回收不掉。</li>
+<li><strong><code>await</code> 必须持锁调用</strong>：在 <code>lock</code> 之后、<code>unlock</code> 之前调用；<code>await</code> 会原子释放锁，返回时保证重新持有锁。</li>
+<li>**<code>lockInterruptibly</code>**：阻塞在加锁阶段也能响应中断，抛 <code>InterruptedException</code>，且清除中断状态。</li>
+</ul>
+<p>【文档，核查于 2026-12-14】Oracle JDK 21 的 <code>Condition</code> 官方文档明确写了这些语义：<code>await</code> 时”当前线程被假定持有与该 <code>Condition</code> 关联的锁”，否则通常抛 <code>IllegalMonitorStateException</code>；等待会”原子释放关联的锁”；”无论哪种情况，方法返回前当前线程必须重新获得锁，返回时保证持有锁”。文档还写了虚假唤醒（”A <em>spurious wakeup</em> occurs”）并建议”总是在循环中等待、测试等待的状态谓词”，其有界缓冲区示例正是用 <code>while</code> 加两个 <code>Condition</code>。<code>signal</code> 是”唤醒一个等待线程”，<code>signalAll</code> 是”唤醒所有等待线程”。链接：<a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/Condition.html">https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/Condition.html</a></p>
+<p>【文档，核查于 2026-12-14】<code>Lock.lockInterruptibly()</code> 官方文档：签名 <code>void lockInterruptibly() throws InterruptedException</code>，”获取锁，除非当前线程被中断”；若进入时已置中断位、或加锁期间被中断，则抛 <code>InterruptedException</code> 并清除中断状态。链接：<a target="_blank" rel="noopener" href="https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/Lock.html">https://docs.oracle.com/en/java/javase/21/docs/api/java.base/java/util/concurrent/locks/Lock.html</a></p>
+<h3 id="实测验证"><a href="#实测验证" class="headerlink" title="实测验证"></a>实测验证</h3><p>【原始实测】正确性：4 生产者 × 4 消费者、容量 16、<strong>100 万个</strong>各不相同的整数，全部传递完成，<strong>重复 0、取到 null 0、无异常</strong>，用时 <strong>5.7 秒</strong>；同样负载下 <code>ArrayBlockingQueue</code> 是 <strong>6.0 秒</strong>，量级一致。这说明手写实现对，且性能没明显落后于 JDK 现成实现。</p>
+<p>【原始实测】容量与阻塞语义：容量设 2，放满后第 3 次 <code>put</code> 确实被阻塞，线程状态是 <code>WAITING</code>；<code>take</code> 出一个后，那个阻塞的 <code>put</code> 随即完成。</p>
+<p>【原始实测】中断：阻塞在 <code>take</code> 的线程被 <code>interrupt</code>，抛出 <code>InterruptedException</code>；之后队列仍可用（<code>put 7 → take 7</code>），锁没有泄漏。这正是 <code>unlock</code> 放 <code>finally</code> 的意义。</p>
+<h3 id="错误写法对照：把-while-改成-if，或只用一个-Condition"><a href="#错误写法对照：把-while-改成-if，或只用一个-Condition" class="headerlink" title="错误写法对照：把 while 改成 if，或只用一个 Condition"></a>错误写法对照：把 <code>while</code> 改成 <code>if</code>，或只用一个 <code>Condition</code></h3><p>我用错误写法跑了对照（4 × 4，20 万个元素），结果差距触目惊心：</p>
+<table>
+<thead>
+<tr>
+<th>写法</th>
+<th>现象（4 × 4，20 万个元素）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>答案实现</td>
+<td>全部正常传递</td>
+</tr>
+<tr>
+<td><strong>A：<code>while</code> 改成 <code>if</code></strong></td>
+<td>队列状态被破坏：只传递了 <strong>2365 个</strong>；<code>take</code> 返回 null <strong>8.76 亿次</strong>（count 变成负数，读到被清空的槽位）；15 秒内没结束</td>
+</tr>
+<tr>
+<td><strong>B：只有一个 <code>Condition</code> + <code>signal</code></strong></td>
+<td>卡死：只传递了 <strong>11 个</strong>，所有线程都在等（<code>signal</code> 唤醒了同类线程）</td>
+</tr>
+</tbody></table>
+<p>这里要把作者的诚实标注原样交代清楚，不能把推断说成实测：</p>
+<ul>
+<li>错误写法 A 的”卡死”，其实是<strong>数据结构被破坏后的空转</strong>（<code>take</code> 不停拿到 null，8.76 亿次），<strong>不是死锁</strong>；判断依据是”取到 null 的次数”这一实测指标【原始实测】。</li>
+<li>“count 变成负数”是作者对 <code>if</code> 写法下 <code>count--</code> 在空队列上执行的<strong>推断</strong>，程序并没有打印 <code>count</code>【推断】。</li>
+<li>错误写法 B 的”所有线程都在等”，只是由”传递数停在 11 个、超时不结束”<strong>推断</strong>出来的，没有抓线程状态【推断】。</li>
+<li>两种错误写法的容量不同（A 是 2、B 是 1），<strong>不能直接比较它们之间的快慢</strong>【分析】。</li>
+</ul>
+<p>两条错误写法的分流，画出来更好记：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[&quot;等待条件不满足&lt;br/&gt;count==length 或 count==0&quot;] --&gt; B&#123;&quot;用 while 还是 if ?&quot;&#125;
+    B --&gt;|&quot;while 重新检查&quot;| C[&quot;唤醒后条件仍不成立&lt;br/&gt;继续 await&quot;]
+    C --&gt; D[&quot;条件成立才往下走&lt;br/&gt;数据不丢不重&quot;]
+    B --&gt;|&quot;if 只查一次&quot;| E[&quot;虚假唤醒或被抢先&lt;br/&gt;条件已不成立还往下走&quot;]
+    E --&gt; F[&quot;空队列执行 count--&lt;br/&gt;读到被清空的槽位&quot;]
+    F --&gt; G[&quot;只传 2365 个&lt;br/&gt;take 返回 null 8.76 亿次&quot;]
+    G --&gt; H[&quot;空转 15 秒不结束&lt;br/&gt;不是死锁&quot;]
+    D --&gt; I&#123;&quot;几个 Condition ?&quot;&#125;
+    I --&gt;|&quot;两个 notFull / notEmpty&quot;| J[&quot;put 唤醒消费者&lt;br/&gt;take 唤醒生产者&lt;br/&gt;signal 精确分流&quot;]
+    I --&gt;|&quot;单个 Condition + signal&quot;| K[&quot;signal 可能唤醒同类线程&lt;br/&gt;只传 11 个就卡住&quot;]
+    classDef good fill:#e8f5e9,stroke:#2e7d32,color:#1b5e20;
+    classDef bad fill:#ffebee,stroke:#c62828,color:#b71c1c;
+    class D,J good;
+    class G,H,K bad;</code></pre>
+
+<h3 id="手写时怎么说-1"><a href="#手写时怎么说-1" class="headerlink" title="手写时怎么说"></a>手写时怎么说</h3><p>按”结构 → 正确性 → 性能”三段讲：结构上数组加 <code>head/tail/count</code> 环形索引、一把 <code>ReentrantLock</code>、两个 <code>Condition</code>；正确性上讲清 <code>while</code> 防虚假唤醒与抢先、双 <code>Condition</code> 精确唤醒、<code>unlock</code> 进 <code>finally</code>、<code>take</code> 置空槽位；性能上讲”测试过 100 万个元素不丢不重，和 <code>ArrayBlockingQueue</code> 同量级”。面试官追问”为什么不用 <code>if</code>“，直接报实测数字：”我试过，20 万个只传了 2365 个，<code>take</code> 拿到 null 8.76 亿次，那是数据被破坏后空转，不是死锁。”追问”中断怎么处理”，答”<code>lockInterruptibly</code> 加 <code>await</code> 都能响应中断，异常路径靠 <code>finally</code> 释放锁，中断后队列仍可用”。</p>
+<h2 id="三、滑动窗口：精确队列与近似分格"><a href="#三、滑动窗口：精确队列与近似分格" class="headerlink" title="三、滑动窗口：精确队列与近似分格"></a>三、滑动窗口：精确队列与近似分格</h2><h3 id="题目-2"><a href="#题目-2" class="headerlink" title="题目"></a>题目</h3><p>实现滑动窗口限流：任意一个长度为 <code>window</code> 的窗口内，最多放行 <code>limit</code> 次。</p>
+<h3 id="代码（精确版）"><a href="#代码（精确版）" class="headerlink" title="代码（精确版）"></a>代码（精确版）</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">import</span> java.util.ArrayDeque;</span><br><span class="line"><span class="keyword">import</span> java.util.concurrent.TimeUnit;</span><br><span class="line"><span class="keyword">import</span> java.util.function.LongSupplier;</span><br><span class="line"></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">SlidingWindowLimiter</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">int</span> limit;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">long</span> windowNanos;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> LongSupplier clock;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">ArrayDeque</span>&lt;Long&gt; <span class="variable">times</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">ArrayDeque</span>&lt;&gt;();   <span class="comment">// 存最近每次放行的时间戳</span></span><br><span class="line"></span><br><span class="line">    <span class="type">public</span> <span class="title function_">SlidingWindowLimiter</span><span class="params">(<span class="type">int</span> limit, <span class="type">long</span> window, TimeUnit unit, LongSupplier clock)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.limit = limit;</span><br><span class="line">        <span class="built_in">this</span>.windowNanos = unit.toNanos(window);</span><br><span class="line">        <span class="built_in">this</span>.clock = clock;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">synchronized</span> <span class="type">boolean</span> <span class="title function_">tryAcquire</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="type">long</span> <span class="variable">now</span> <span class="operator">=</span> clock.getAsLong();</span><br><span class="line">        <span class="comment">// 先清掉窗口外的旧时间戳，再比较数量</span></span><br><span class="line">        <span class="keyword">while</span> (!times.isEmpty() &amp;&amp; now - times.peekFirst() &gt;= windowNanos) &#123;</span><br><span class="line">            times.pollFirst();</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">if</span> (times.size() &lt; limit) &#123;</span><br><span class="line">            times.addLast(now);</span><br><span class="line">            <span class="keyword">return</span> <span class="literal">true</span>;</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> <span class="literal">false</span>;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="省内存的近似版"><a href="#省内存的近似版" class="headerlink" title="省内存的近似版"></a>省内存的近似版</h3><p>把 1 分钟切成 60 格（每秒一格），只记每格的次数，用环形数组。内存固定为 60 个计数，代价是精度下降到一格：窗口边缘的格要整体过期，可能多放行或少放行一点。素材给的是伪代码思路【分析】：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// slot = (now / slotNanos) % slots;  若该格对应的时间片已过期则清零</span></span><br><span class="line"><span class="comment">// 总数 = 所有未过期格的和；总数 &lt; limit 才放行并给当前格加 1</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="关键点-2"><a href="#关键点-2" class="headerlink" title="关键点"></a>关键点</h3><ul>
+<li><strong>精确版先清后比</strong>：每次先把队首那些 <code>now - 时间戳 &gt;= windowNanos</code> 的旧记录弹掉，再看队列长度是否小于 <code>limit</code>。顺序反了就会误判。</li>
+<li>**内存 O(N)**：N 是窗口内最多放行数，请求密集时队列会较长；换来的是”任意窗口”都严格不超 <code>limit</code>。</li>
+<li><strong>近似版内存固定</strong>：60 格环形数组，计数不随请求数增长；精度降一格，适合能容忍边缘误差的场景。</li>
+<li><strong>突发行为</strong>：滑动窗口严格限制任意窗口内的总量，但<strong>窗口开头仍可瞬间放行 N 次</strong>（突发上限就是 N）；令牌桶允许桶容量以内的突发。</li>
+<li><strong>分布式不适用</strong>：单机版放JVM内存里，多实例各算各的就失去全局限流意义。要在 Redis 里用 Lua 保证原子，用有序集合（ZSET）记时间戳，或固定窗口分片计数；这部分的选型与阈值见 <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A4%E7%89%8C/">《系统设计-限流阈值与令牌》</a>。</li>
+</ul>
+<p>精确版与近似版的差别：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    subgraph S1[&quot;精确版：时间戳队列&quot;]
+        A1[&quot;每次放行记一个时间戳&quot;] --&gt; A2[&quot;先清窗口外记录&quot;]
+        A2 --&gt; A3[&quot;队列长度小于 limit 才放行&quot;]
+        A3 --&gt; A4[&quot;内存 O N 严格限任意窗口&quot;]
+    end
+    subgraph S2[&quot;近似版：60 格环形数组&quot;]
+        B1[&quot;一分钟切 60 格&quot;] --&gt; B2[&quot;每格记次数 过期则清零&quot;]
+        B2 --&gt; B3[&quot;未过期格求和小于 limit 才放行&quot;]
+        B3 --&gt; B4[&quot;内存固定 60 精度降一格&quot;]
+    end</code></pre>
+
+<h3 id="手写时怎么说-2"><a href="#手写时怎么说-2" class="headerlink" title="手写时怎么说"></a>手写时怎么说</h3><p>先写精确版，说清”队列存最近放行时间戳、先清窗口外再比较、内存 O(N)”；再主动提近似版”把一分钟切 60 格，内存固定、精度降一格”，这是加分项。面试官问”和令牌桶区别”，答”滑动窗口严格限任意窗口总量，但窗口开头能瞬间放 N 次；令牌桶允许桶容量内突发”。追问”分布式怎么做”，答”单机版不适用，放 Redis 用 Lua 保证原子，ZSET 记时间戳或固定窗口分片”。</p>
+<p>【待核实】滑动窗口本次没有独立跑数，精确版&#x2F;近似版的行为与对比来自素材的源码级描述，属【分析】；落地前需按目标 <code>limit</code> 与 <code>window</code> 自行验证突发与精度边界。</p>
+<h2 id="四、三者横向对比：突发行为与适用场景"><a href="#四、三者横向对比：突发行为与适用场景" class="headerlink" title="四、三者横向对比：突发行为与适用场景"></a>四、三者横向对比：突发行为与适用场景</h2><table>
+<thead>
+<tr>
+<th>维度</th>
+<th>令牌桶</th>
+<th>有界阻塞队列</th>
+<th>滑动窗口（精确版）</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>解决什么</td>
+<td>限平均速率 + 允许有限突发</td>
+<td>生产者&#x2F;消费者之间的流量削峰与背压</td>
+<td>严格限任意窗口内总量</td>
+</tr>
+<tr>
+<td>突发上限</td>
+<td>桶容量 <code>capacity</code></td>
+<td>队列容量（满则阻塞生产者）</td>
+<td>窗口开头可瞬间放行 N 次（N&#x3D;limit）</td>
+</tr>
+<tr>
+<td>内存</td>
+<td>几个变量，O(1)</td>
+<td>固定数组，容量固定</td>
+<td>O(N)，N 为窗口内放行数</td>
+</tr>
+<tr>
+<td>并发手段</td>
+<td><code>synchronized</code>，可换 CAS</td>
+<td><code>ReentrantLock</code> + 双 <code>Condition</code></td>
+<td><code>synchronized</code></td>
+</tr>
+<tr>
+<td>时间依赖</td>
+<td>注入时钟 + 懒补充</td>
+<td>不依赖时间，靠条件等待</td>
+<td>注入时钟 + 清窗口</td>
+</tr>
+<tr>
+<td>适用</td>
+<td>大多数接口限流</td>
+<td>任务&#x2F;消息的生产消费</td>
+<td>精确配额、计费类限额</td>
+</tr>
+<tr>
+<td>分布式</td>
+<td>需 Redis + Lua</td>
+<td>单机结构，跨进程要用消息中间件</td>
+<td>需 Redis + Lua（ZSET &#x2F; 固定窗口分片）</td>
+</tr>
+</tbody></table>
+<p>选型一句话：要限速率又留点突发余地，用令牌桶；要削峰填谷、让生产者在队列满时阻塞，用有界队列；要严格卡住”任意一段时间内的次数”，用滑动窗口。三者都是单机实现，跨实例都要换成集中式存储。</p>
+<h2 id="常见误区澄清"><a href="#常见误区澄清" class="headerlink" title="常见误区澄清"></a>常见误区澄清</h2><ol>
+<li><strong>“令牌桶要起个定时线程补令牌”</strong> —— 不用。懒补充按时间差在调用时结算，省线程也省调度抖动；补充封顶保证突发不超容量。</li>
+<li><strong>“<code>while</code> 和 <code>if</code> 差不多，唤醒时判断一次就行”</strong> —— 差很多。实测 <code>if</code> 写法 20 万个元素只传 2365 个、<code>take</code> 拿到 null 8.76 亿次；唤醒后条件可能已被抢先或虚假唤醒改变，必须 <code>while</code> 重查。</li>
+<li><strong>“错误写法 A 是死锁了”</strong> —— 不是，是数据被破坏后 <code>take</code> 不停拿到 null 的空转（实测 8.76 亿次）；判死锁要看线程状态，判这里要看”取到 null 的次数”。”count 变负”只是推断，程序没打印 count。</li>
+<li><strong>“一个 <code>Condition</code> 用 <code>signalAll</code> 也能对”</strong> —— 语义上能对，但会叫醒一群线程再全体竞争；双 <code>Condition</code> + <code>signal</code> 才能精确分流。实测单 <code>Condition</code> + <code>signal</code> 只传 11 个就卡住，就是因为唤醒了同类线程。</li>
+<li><strong>“令牌推进恰好 <code>1/rate</code> 秒一定放行一个”</strong> —— <code>rate</code> 不整除 1e9（3、6、7）时补出的令牌略小于 1，会被拒；测试多推 1 纳秒或用 <code>rate=10</code>【经验值，本机用例】。</li>
+<li><strong>“近似版滑动窗口和精确版一样准”</strong> —— 近似版按格整体过期，边缘会多放或少放一点，换来的是内存固定 60；精度换内存，别当成精确版用。</li>
+<li><strong>“这三道单机限流代码能直接上分布式”</strong> —— 不能。多实例各算各的就失去全局意义，要用 Redis + Lua 保证原子；阈值与分布式选型见 <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%99%90%E6%B5%81%E9%98%88%E5%80%BC%E4%B8%8E%E4%BB%A4%E7%89%8C/">《系统设计-限流阈值与令牌》</a>。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li>令牌桶三件事：不开后台线程、按时间差懒补充并封顶、用 <code>double</code> 存令牌；<code>synchronized</code> 够用，高并发再换不可变状态 CAS。时钟注入假时钟好测试，注意 <code>rate</code> 不整除 1e9 时的浮点边界【经验值，本机用例】。</li>
+<li>有界队列四个不能省：<code>while</code> 不用 <code>if</code>、两个 <code>Condition</code> 精确唤醒、<code>unlock</code> 进 <code>finally</code>、<code>take</code> 置空槽位；<code>await</code> 必须持锁调用，<code>lockInterruptibly</code> 响应中断。实测 100 万个元素不丢不重、5.7 秒，与 <code>ArrayBlockingQueue</code> 的 6.0 秒同量级【原始实测】。</li>
+<li>错误写法的代价要记牢：20 万个元素下，<code>if</code> 只传 2365 个、<code>take</code> 拿到 null 8.76 亿次（空转非死锁），单 <code>Condition</code> + <code>signal</code> 只传 11 个就卡住；”count 变负””所有线程在等”都是推断，不是实测【推断】。</li>
+<li>滑动窗口精确版存时间戳、先清后比、内存 O(N)，严格限任意窗口但开头能瞬间放 N 次；近似版切 60 格、内存固定、精度降一格。令牌桶与滑动窗口都是单机版，分布式要换成 Redis + Lua。</li>
+<li>证据边界：<code>Condition</code> 与 <code>Lock</code> 语义核查于 2026-12-14（附官方文档链接）【文档】；有界队列数字为【原始实测】，令牌桶测试要点与浮点误差为【经验值，本机用例】，滑动窗口为【分析】。所有数字是本机小规模用例，不外推生产 SLA。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E5%B9%B6%E5%8F%91/" rel="tag"># 并发</a>
+              <a href="/tags/%E9%99%90%E6%B5%81/" rel="tag"># 限流</a>
+              <a href="/tags/%E4%BB%A4%E7%89%8C%E6%A1%B6/" rel="tag"># 令牌桶</a>
+              <a href="/tags/%E6%89%8B%E5%86%99%E9%A2%98/" rel="tag"># 手写题</a>
+              <a href="/tags/%E6%9C%89%E7%95%8C%E9%98%BB%E5%A1%9E%E9%98%9F%E5%88%97/" rel="tag"># 有界阻塞队列</a>
+              <a href="/tags/%E6%BB%91%E5%8A%A8%E7%AA%97%E5%8F%A3/" rel="tag"># 滑动窗口</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-parallelStream%E6%89%B9%E9%87%8F%E5%8F%91%E5%88%B8/" rel="prev" title="40 人批量发券，事务回滚后为什么还剩 36 行？从 parallelStream 改起">
+                  <i class="fa fa-angle-left"></i> 40 人批量发券，事务回滚后为什么还剩 36 行？从 parallelStream 改起
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/14/%E9%9D%A2%E8%AF%95%E9%A2%98-%E6%89%8B%E5%86%99%E4%B8%80%E8%87%B4%E6%80%A7%E5%93%88%E5%B8%8C%E8%99%9A%E6%8B%9F%E8%8A%82%E7%82%B9/" rel="next" title="200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正">
+                  200 个虚拟节点并不比 50 个均匀：手写一致性哈希的 4 组实测与 5 处修正 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

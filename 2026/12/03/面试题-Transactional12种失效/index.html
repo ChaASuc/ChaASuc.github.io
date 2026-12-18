@@ -1,0 +1,770 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="@Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了“@Transactional 什么时候失效”是面试高频题，网上的答案几乎都是口诀：”自调用不生效、private 不生效、异常被 catch 不回滚……”口诀的问题在于背完还是不会排查——因为它没回答三个问题：怎么判定”失效”、为什么失效、失效了怎么修。我把 13 种情形（12 种失效 + 1 组对照）逐">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了">
+<meta property="og:url" content="https://chaasuc.github.io/2026/12/03/%E9%9D%A2%E8%AF%95%E9%A2%98-Transactional12%E7%A7%8D%E5%A4%B1%E6%95%88/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="@Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了“@Transactional 什么时候失效”是面试高频题，网上的答案几乎都是口诀：”自调用不生效、private 不生效、异常被 catch 不回滚……”口诀的问题在于背完还是不会排查——因为它没回答三个问题：怎么判定”失效”、为什么失效、失效了怎么修。我把 13 种情形（12 种失效 + 1 组对照）逐">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-12-02T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-02T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="Java">
+<meta property="article:tag" content="事务">
+<meta property="article:tag" content="面试">
+<meta property="article:tag" content="Spring">
+<meta property="article:tag" content="AOP">
+<meta property="article:tag" content="代理">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/12/03/%E9%9D%A2%E8%AF%95%E9%A2%98-Transactional12%E7%A7%8D%E5%A4%B1%E6%95%88/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/12/03/%E9%9D%A2%E8%AF%95%E9%A2%98-Transactional12%E7%A7%8D%E5%A4%B1%E6%95%88/","path":"2026/12/03/面试题-Transactional12种失效/","title":"Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#Transactional-12-%E7%A7%8D%E5%A4%B1%E6%95%88%E6%83%85%E5%BD%A2%E9%80%90%E4%B8%80%E5%AE%9E%E6%B5%8B%EF%BC%9ASpring-6-%E4%B9%8B%E5%90%8E%E6%9C%89%E4%B8%A4%E6%9D%A1%E7%AD%94%E6%A1%88%E5%8F%98%E4%BA%86"><span class="nav-number">1.</span> <span class="nav-text">@Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%88%A4%E5%AE%9A%E6%A0%87%E5%87%86%EF%BC%9A%E6%95%B0%E6%8D%AE%E5%BA%93%E6%98%AF%E5%94%AF%E4%B8%80%E8%A3%81%E5%88%A4"><span class="nav-number">1.1.</span> <span class="nav-text">一、判定标准：数据库是唯一裁判</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%8112-%E7%A7%8D%E6%83%85%E5%BD%A2%E9%80%90%E4%B8%80%E5%AE%9E%E6%B5%8B"><span class="nav-number">1.2.</span> <span class="nav-text">二、12 种情形逐一实测</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC%E4%B8%80%E7%B1%BB%EF%BC%9A%E4%BB%A3%E7%90%86%E7%BB%95%E8%BF%87%EF%BC%88-1%E3%80%81-2%E3%80%81-10%EF%BC%89"><span class="nav-number">1.2.1.</span> <span class="nav-text">第一类：代理绕过（#1、#2、#10）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC%E4%BA%8C%E7%B1%BB%EF%BC%9A%E5%BC%82%E5%B8%B8%E8%AF%AD%E4%B9%89%EF%BC%88-4%E3%80%81-5-5b%E3%80%81-6%EF%BC%89"><span class="nav-number">1.2.2.</span> <span class="nav-text">第二类：异常语义（#4、#5&#x2F;5b、#6）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%AC%AC%E4%B8%89%E7%B1%BB%EF%BC%9A%E7%8E%AF%E5%A2%83%E4%B8%8D%E9%85%8D%E5%90%88%EF%BC%88-7%E3%80%81-8%E3%80%81-9%E3%80%81-11%EF%BC%89"><span class="nav-number">1.2.3.</span> <span class="nav-text">第三类：环境不配合（#7、#8、#9、#11）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E9%80%90%E6%9D%A1%E4%BF%AE%E6%B3%95%E9%80%9F%E6%9F%A5"><span class="nav-number">1.2.4.</span> <span class="nav-text">逐条修法速查</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E4%B8%A4%E6%9D%A1%E7%AD%94%E6%A1%88%E5%8F%98%E4%BA%86%EF%BC%9ASpring-6-%E7%9A%84%E7%89%88%E6%9C%AC%E8%BE%B9%E7%95%8C"><span class="nav-number">1.3.</span> <span class="nav-text">三、两条答案变了：Spring 6 的版本边界</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E5%8E%8B%E8%BD%B4%E5%AE%9E%E6%88%98%EF%BC%9A%E4%B8%A4%E4%B8%AA%E5%88%87%E9%9D%A2%E9%83%BD%E2%80%9D%E7%94%9F%E6%95%88%E2%80%9D%EF%BC%8C%E7%BB%84%E5%90%88%E8%B5%B7%E6%9D%A5%E5%88%B8%E5%B0%B1%E4%B8%A2%E4%BA%86"><span class="nav-number">1.4.</span> <span class="nav-text">四、压轴实战：两个切面都”生效”，组合起来券就丢了</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BA%8B%E6%95%85%E7%BB%93%E6%9E%84"><span class="nav-number">1.4.1.</span> <span class="nav-text">事故结构</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E6%B3%A8%E5%85%A5%E6%95%85%E9%9A%9C%E5%AE%9E%E6%B5%8B"><span class="nav-number">1.4.2.</span> <span class="nav-text">注入故障实测</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E4%BF%AE%E5%A4%8D%EF%BC%9A%E8%AE%A9%E2%80%9D%E6%A0%87%E8%AE%B0%E5%B7%B2%E6%B6%88%E8%B4%B9%E2%80%9D%E5%8F%91%E7%94%9F%E5%9C%A8%E4%BA%8B%E5%8A%A1%E6%8F%90%E4%BA%A4%E4%B9%8B%E5%90%8E"><span class="nav-number">1.4.3.</span> <span class="nav-text">修复：让”标记已消费”发生在事务提交之后</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E8%90%BD%E5%9C%B0%EF%BC%9A%E5%86%99%E7%A0%81%E7%BA%AA%E5%BE%8B%E4%B8%8E%E9%98%B2%E7%BA%BF"><span class="nav-number">1.5.</span> <span class="nav-text">五、落地：写码纪律与防线</span></a><ol class="nav-child"><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BA%AA%E5%BE%8B%E4%B8%80%EF%BC%9A%E5%86%99%E6%B3%95%E6%A8%A1%E6%9D%BF%E5%9B%BA%E5%AE%9A%EF%BC%8C%E4%B8%8D%E4%BE%9D%E8%B5%96%E7%89%88%E6%9C%AC%E7%BB%86%E8%8A%82"><span class="nav-number">1.5.1.</span> <span class="nav-text">纪律一：写法模板固定，不依赖版本细节</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BA%AA%E5%BE%8B%E4%BA%8C%EF%BC%9A%E5%A4%9A%E5%86%99%E4%B8%80%E8%A1%8C%E7%9A%84%E4%BA%8B%E5%8A%A1%E8%AF%AD%E4%B9%89%E6%A3%80%E6%9F%A5"><span class="nav-number">1.5.2.</span> <span class="nav-text">纪律二：多写一行的事务语义检查</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BA%AA%E5%BE%8B%E4%B8%89%EF%BC%9A%E5%A4%9A%E5%88%87%E9%9D%A2%E5%9C%BA%E6%99%AF%E6%98%BE%E5%BC%8F%E5%A3%B0%E6%98%8E-order"><span class="nav-number">1.5.3.</span> <span class="nav-text">纪律三：多切面场景显式声明 order</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BA%AA%E5%BE%8B%E5%9B%9B%EF%BC%9A%E7%8E%AF%E5%A2%83%E6%A0%B8%E6%9F%A5%E6%B8%85%E5%8D%95%EF%BC%88%E6%96%B0%E6%9C%8D%E5%8A%A1%E4%B8%8A%E7%BA%BF%E5%89%8D%EF%BC%89"><span class="nav-number">1.5.4.</span> <span class="nav-text">纪律四：环境核查清单（新服务上线前）</span></a></li><li class="nav-item nav-level-3"><a class="nav-link" href="#%E7%BA%AA%E5%BE%8B%E4%BA%94%EF%BC%9A%E9%9B%86%E6%88%90%E6%B5%8B%E8%AF%95%E5%85%9C%E5%BA%95"><span class="nav-number">1.5.5.</span> <span class="nav-text">纪律五：集成测试兜底</span></a></li></ol></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.6.</span> <span class="nav-text">六、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E5%B0%8F%E7%BB%93"><span class="nav-number">1.7.</span> <span class="nav-text">七、小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/12/03/%E9%9D%A2%E8%AF%95%E9%A2%98-Transactional12%E7%A7%8D%E5%A4%B1%E6%95%88/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-12-03 00:00:00" itemprop="dateCreated datePublished" datetime="2026-12-03T00:00:00+08:00">2026-12-03</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E9%9D%A2%E8%AF%95/" itemprop="url" rel="index"><span itemprop="name">面试</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>8 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="Transactional-12-种失效情形逐一实测：Spring-6-之后有两条答案变了"><a href="#Transactional-12-种失效情形逐一实测：Spring-6-之后有两条答案变了" class="headerlink" title="@Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了"></a>@Transactional 12 种失效情形逐一实测：Spring 6 之后有两条答案变了</h1><p>“@Transactional 什么时候失效”是面试高频题，网上的答案几乎都是口诀：”自调用不生效、private 不生效、异常被 catch 不回滚……”口诀的问题在于背完还是不会排查——因为它没回答三个问题：<strong>怎么判定”失效”<strong>、</strong>为什么失效</strong>、<strong>失效了怎么修</strong>。我把 13 种情形（12 种失效 + 1 组对照）逐一在真实 Spring 环境里实测，每种都插一行数据、抛异常、查数据库最终留下几行；其中有两条的答案在 Spring 6 之后变了：protected 方法经类代理<strong>能</strong>回滚了（”只有 public 生效”已过时），final 方法不是静默失效而是直接 NPE。这篇先讲判定方法，再把 12 种按机制归成三类、逐条给修法，然后用一个真实的线上事故——两个切面 order 相同导致用户的券永久丢失——把所有知识点串起来，最后收敛成五条团队纪律。</p>
+<span id="more"></span>
+
+<h2 id="一、判定标准：数据库是唯一裁判"><a href="#一、判定标准：数据库是唯一裁判" class="headerlink" title="一、判定标准：数据库是唯一裁判"></a>一、判定标准：数据库是唯一裁判</h2><p>口诀不可信，异常日志也不可信——<strong>唯一可信的判定是数据库最终留下几行</strong>。实验方法固定：</p>
+<ol>
+<li>事务方法里先 <code>INSERT</code> 一行，再抛异常；</li>
+<li>方法返回后查这张表：<strong>0 行 &#x3D; 事务回滚了（生效）；1 行 &#x3D; 没回滚（失效）</strong>；</li>
+<li>全部情形在同一个 Spring 环境（Spring 6 + Spring Boot 3.x，JDK 17，CGLIB 类代理，MySQL）下跑，结论互相对照。</li>
+</ol>
+<p>为什么不用日志判定：<code>@Transactional</code> 不生效时不会报任何错——注解只是元数据，切面没织入就当普通方法执行，日志完全正常。为什么不用返回值判定：方法正常返回不代表提交成功。只有数据库状态不会撒谎。</p>
+<h2 id="二、12-种情形逐一实测"><a href="#二、12-种情形逐一实测" class="headerlink" title="二、12 种情形逐一实测"></a>二、12 种情形逐一实测</h2><table>
+<thead>
+<tr>
+<th>#</th>
+<th>情形</th>
+<th>抛出的异常</th>
+<th>数据库最终留下</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>0</td>
+<td><strong>对照</strong>：经代理调用的 <code>public</code> 方法，抛 <code>RuntimeException</code></td>
+<td><code>IllegalStateException</code></td>
+<td><strong>0 行</strong></td>
+<td>正常回滚</td>
+</tr>
+<tr>
+<td>1</td>
+<td><strong>同类内部调用</strong>（<code>this.txMethod()</code>）</td>
+<td><code>IllegalStateException</code></td>
+<td><strong>1 行</strong></td>
+<td>失效。注解通过代理生效，<code>this</code> 调用绕过了代理</td>
+</tr>
+<tr>
+<td>2</td>
+<td><strong><code>private</code> 方法</strong>上的 <code>@Transactional</code></td>
+<td><code>IllegalStateException</code></td>
+<td><strong>1 行</strong></td>
+<td>失效。代理无法重写 private 方法</td>
+</tr>
+<tr>
+<td>3</td>
+<td><strong><code>protected</code> 方法</strong>（同包调用方经代理调用）</td>
+<td><code>IllegalStateException</code></td>
+<td><strong>0 行（回滚了）</strong></td>
+<td><strong>生效。Spring 6 起类代理支持 protected 与包可见方法</strong></td>
+</tr>
+<tr>
+<td>4</td>
+<td><strong>方法内部自己 <code>try-catch</code> 吃掉异常</strong></td>
+<td>无</td>
+<td><strong>1 行</strong></td>
+<td>失效。切面看不到异常，正常提交</td>
+</tr>
+<tr>
+<td>5</td>
+<td><strong>受检异常</strong>（<code>throws Exception</code>），没写 <code>rollbackFor</code></td>
+<td><code>Exception</code></td>
+<td><strong>1 行</strong></td>
+<td>失效。默认只对 <code>RuntimeException</code> 和 <code>Error</code> 回滚</td>
+</tr>
+<tr>
+<td>5b</td>
+<td>同上，加 <code>rollbackFor = Exception.class</code></td>
+<td><code>Exception</code></td>
+<td><strong>0 行</strong></td>
+<td>回滚</td>
+</tr>
+<tr>
+<td>6</td>
+<td>**传播行为 <code>SUPPORTS</code>**，外层没有事务</td>
+<td><code>IllegalStateException</code></td>
+<td><strong>1 行</strong></td>
+<td>没有事务就以非事务方式执行，”失效”是传播语义本身</td>
+</tr>
+<tr>
+<td>7</td>
+<td><strong>事务里新开线程</strong>写库</td>
+<td><code>IllegalStateException</code></td>
+<td>主线程回滚，<strong>子线程那行留下</strong></td>
+<td>子线程用的是另一个连接，不在事务里</td>
+</tr>
+<tr>
+<td>8</td>
+<td><strong>存储引擎是 MyISAM</strong></td>
+<td><code>IllegalStateException</code></td>
+<td><strong>1 行</strong></td>
+<td>引擎不支持事务，Spring 无能为力</td>
+</tr>
+<tr>
+<td>9</td>
+<td><strong>事务管理器用错</strong>（多数据源，注解绑定 A 库的事务管理器，操作 B 库）</td>
+<td><code>IllegalStateException</code></td>
+<td><strong>1 行</strong></td>
+<td>事务管理器管不到这个连接，每条语句各自自动提交</td>
+</tr>
+<tr>
+<td>10</td>
+<td><strong><code>final</code> 方法</strong>（CGLIB 无法重写）</td>
+<td><strong><code>NullPointerException</code></strong></td>
+<td>—（启动即可复现）</td>
+<td>方法在<strong>代理对象自己</strong>上执行，代理的字段未初始化，直接 NPE——不是静默失效</td>
+</tr>
+<tr>
+<td>11</td>
+<td><strong><code>readOnly = true</code></strong> 里写库</td>
+<td><code>TransientDataAccessResourceException</code>（连接只读拒绝）</td>
+<td>0 行</td>
+<td>不是失效，是<strong>生效得过头</strong>：只读连接拒绝写</td>
+</tr>
+</tbody></table>
+<p>12 种不是平行的，按失效机制归成三类，每一类的”为什么”不同：</p>
+<h3 id="第一类：代理绕过（-1、-2、-10）"><a href="#第一类：代理绕过（-1、-2、-10）" class="headerlink" title="第一类：代理绕过（#1、#2、#10）"></a>第一类：代理绕过（#1、#2、#10）</h3><p><code>@Transactional</code> 是 AOP 注解，一切生效的前提是<strong>调用经过代理对象</strong>。三类写法从不同方向绕开了代理：</p>
+<ul>
+<li><strong><code>this</code> 自调用</strong>（#1）：<code>this</code> 是原始对象不是代理，方法直接执行。这是生产中最常见的一种——业务方法里抽个私有方法加注解，注解全白写。</li>
+<li><strong><code>private</code> 方法</strong>（#2）：CGLIB 通过子类重写实现拦截，private 方法不能被重写，代理压根织不进去。</li>
+<li><strong><code>final</code> 方法</strong>（#10）：同样不能被重写，但表现最意外——Spring 把调用路由到<strong>代理对象自己</strong>的同名方法上执行，而代理对象的依赖字段没初始化，于是 <code>NullPointerException</code>。排查时容易误判成普通的空指针，注意栈帧里出现 <code>$$SpringCGLIB$$</code> 类名就是它。</li>
+</ul>
+<h3 id="第二类：异常语义（-4、-5-5b、-6）"><a href="#第二类：异常语义（-4、-5-5b、-6）" class="headerlink" title="第二类：异常语义（#4、#5&#x2F;5b、#6）"></a>第二类：异常语义（#4、#5&#x2F;5b、#6）</h3><p>代理织入成功了，但”什么算失败”的语义对不上：</p>
+<ul>
+<li><strong>自己 catch 掉</strong>（#4）：事务切面的回滚判断基于”方法抛出的异常”，异常被吞，切面看到的是正常返回，提交。</li>
+<li><strong>受检异常默认不回滚</strong>（#5）：<code>DefaultTransactionAttribute</code> 默认对 <code>RuntimeException</code> 和 <code>Error</code> 回滚，受检异常被视为”业务可处理的正常分支”。团队约定**统一写 <code>rollbackFor = Exception.class</code>**（#5b 实测生效），或用 <code>noRollbackFor</code> 显式豁免。</li>
+<li><strong><code>SUPPORTS</code> 没有外层事务</strong>（#6）：这不是 bug，是传播行为的定义——有事务就加入、没有就非事务执行。失效感来自”以为注解一定开事务”。</li>
+</ul>
+<h3 id="第三类：环境不配合（-7、-8、-9、-11）"><a href="#第三类：环境不配合（-7、-8、-9、-11）" class="headerlink" title="第三类：环境不配合（#7、#8、#9、#11）"></a>第三类：环境不配合（#7、#8、#9、#11）</h3><p>代理和语义都对，但事务的基础设施接不住：</p>
+<ul>
+<li><strong>子线程</strong>（#7）：事务上下文（连接绑定）在 ThreadLocal 里，子线程是另一份上下文，用的是独立连接。多线程写库要么各自开事务，要么把写操作留在主线程。</li>
+<li><strong>MyISAM</strong>（#8）：引擎层不支持事务，切面提交&#x2F;回滚的是空操作。老表迁移到 InnoDB 前加注解是心理安慰。</li>
+<li><strong>事务管理器用错</strong>（#9）：多数据源下每个数据源一个 <code>PlatformTransactionManager</code>，注解默认拿容器里那个；操作”别家”的连接时，管理器管不到它的提交，每条语句自动提交。多数据源项目要配 <code>transactionManager</code> 显式指定。</li>
+<li><strong><code>readOnly</code> 写库</strong>（#11）：MySQL 驱动对只读连接直接拒绝写操作。这条常被当成”readOnly 只是性能提示”的反例——它真的会拦。</li>
+</ul>
+<h3 id="逐条修法速查"><a href="#逐条修法速查" class="headerlink" title="逐条修法速查"></a>逐条修法速查</h3><p>失效不能只停在”知道为什么”，每条都有对应的修法：</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>情形</th>
+<th>修法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>1</td>
+<td>同类内部调用</td>
+<td><strong>拆 Bean</strong>：把事务方法挪到另一个 Bean 注入调用（首选，天然走代理）；无法拆时 <code>@Lazy @Autowired</code> 注入自己的代理（<code>self.txMethod()</code>）</td>
+</tr>
+<tr>
+<td>2</td>
+<td>private 方法</td>
+<td>改 <code>public</code>；需要隐藏实现就拆到独立 Bean，private 方法里不放事务语义</td>
+</tr>
+<tr>
+<td>3</td>
+<td>protected（Spring 6）</td>
+<td>类代理下已生效；若项目还在用接口代理则改 public——团队统一 public 免去分支判断</td>
+</tr>
+<tr>
+<td>4</td>
+<td>try-catch 吞异常</td>
+<td>catch 后<strong>重新抛出</strong>（<code>throw e</code>），或需要吞掉时显式 <code>TransactionAspectSupport.currentTransactionStatus().setRollbackOnly()</code>；不需要回滚的分支移出事务方法</td>
+</tr>
+<tr>
+<td>5</td>
+<td>受检异常不回滚</td>
+<td>统一 <code>rollbackFor = Exception.class</code>；个别不该回滚的异常用 <code>noRollbackFor</code> 显式声明</td>
+</tr>
+<tr>
+<td>6</td>
+<td>SUPPORTS 无外层事务</td>
+<td>传播行为按语义选：必须开事务用 <code>REQUIRED</code>；<code>SUPPORTS</code>&#x2F;<code>NOT_SUPPORTED</code> 只用于”跟随调用方”的明确设计</td>
+</tr>
+<tr>
+<td>7</td>
+<td>子线程写库</td>
+<td>子线程方法自己加 <code>@Transactional</code>（独立事务），或用 <code>TransactionTemplate</code> 在子线程内编程式开事务；跨线程的一致性靠业务层补偿&#x2F;对账</td>
+</tr>
+<tr>
+<td>8</td>
+<td>MyISAM</td>
+<td><code>ALTER TABLE ... ENGINE=InnoDB</code> 迁移（大表用在线变更方案，见《系统设计-MySQL在线变更》）；迁移前不在这些表上依赖事务</td>
+</tr>
+<tr>
+<td>9</td>
+<td>事务管理器用错</td>
+<td><code>@Transactional(transactionManager = &quot;bizTm&quot;)</code> 显式指定；多数据源配置里逐个核对管理器与数据源的对应关系</td>
+</tr>
+<tr>
+<td>10</td>
+<td>final 方法</td>
+<td>去掉 <code>final</code>（CGLIB 要重写）；无法去掉时把事务挪到外层非 final 方法或拆 Bean；见到 <code>$$SpringCGLIB$$</code> 栈帧的 NPE 先查这里</td>
+</tr>
+<tr>
+<td>11</td>
+<td>readOnly 写库</td>
+<td>把写操作移出 <code>readOnly = true</code> 方法；确需在只读事务里写（如统计落库）就别标 readOnly</td>
+</tr>
+<tr>
+<td>—</td>
+<td>切面顺序（第四节）</td>
+<td>幂等&#x2F;审计类”标记成功”写操作：<code>@Order</code> 提到事务外层、挪进 <code>afterCommit</code>、或写进同一事务（三种修复见第四节）</td>
+</tr>
+</tbody></table>
+<h2 id="三、两条答案变了：Spring-6-的版本边界"><a href="#三、两条答案变了：Spring-6-的版本边界" class="headerlink" title="三、两条答案变了：Spring 6 的版本边界"></a>三、两条答案变了：Spring 6 的版本边界</h2><p><strong>1. protected &#x2F; 包可见方法：Spring 6 起经类代理生效</strong>（#3 实测回滚）。官方文档（Spring Framework 6.0 起）明确：”As of 6.0, protected or package-visible methods can also be made transactional for class-based proxies by default”——对应 GitHub issue #25582 引入、#31057 确认文档更新【文档】。两个边界仍要记住：<strong>接口代理（JDK dynamic proxy）下必须 public 且定义在接口上</strong>；”只有外部调用经过代理才拦截”这一条不变，protected 方法上的 <code>this</code> 自调用照样失效。老资料、SonarLint 规则还在按”必须 public”报警，答案已经过时。</p>
+<p><strong>2. final 方法：不是静默失效，是 NPE</strong>（#10）。老资料的说法是”final 方法事务不生效”，听起来无害；实测它抛 <code>NullPointerException</code>——代理对象的字段是 <code>null</code>，<code>this.db</code> 一引用就炸。排查时看到 NPE 先看栈里有没有 <code>$$SpringCGLIB$$</code>，别往业务空指针方向查。</p>
+<p><strong>实践建议</strong>：写 public + <code>rollbackFor = Exception.class</code> 仍然是对的——不是因为 protected&#x2F;final 一定出问题，而是让代码不依赖”哪种代理、哪个版本”的细节组合，升级 Spring 时少一批排查项。</p>
+<h2 id="四、压轴实战：两个切面都”生效”，组合起来券就丢了"><a href="#四、压轴实战：两个切面都”生效”，组合起来券就丢了" class="headerlink" title="四、压轴实战：两个切面都”生效”，组合起来券就丢了"></a>四、压轴实战：两个切面都”生效”，组合起来券就丢了</h2><p>12 种失效是”点”。真实事故往往出在<strong>每个切面单独看都对，组合顺序出问题</strong>——这是本篇的压轴，来自一个券消费项目的真实缺陷。</p>
+<h3 id="事故结构"><a href="#事故结构" class="headerlink" title="事故结构"></a>事故结构</h3><p>消息消费者的方法上叠了两个注解：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@NoMQDuplicateConsume(keyPrefix = &quot;user-coupon-redeem:&quot;, key = &quot;#messageWrapper.keys&quot;, keyTimeout = 600)</span></span><br><span class="line"><span class="meta">@Transactional(rollbackFor = Exception.class)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">void</span> <span class="title function_">onMessage</span><span class="params">(...)</span> &#123; ... &#125;</span><br></pre></td></tr></table></figure>
+
+<p>幂等切面的逻辑：先用 Lua 抢占幂等 Key（状态 <code>CONSUMING</code>），执行成功后写成 <code>CONSUMED</code>（TTL 600 秒），抛异常则删 Key 允许重投。打印该 Bean 的 <code>Advised.getAdvisors()</code> 看真实顺序：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">1 BeanFactoryTransactionAttributeSourceAdvisor   order=2147483647   (TransactionInterceptor)</span><br><span class="line">2 InstantiationModelAwarePointcutAdvisorImpl     order=2147483647   (幂等切面)</span><br></pre></td></tr></table></figure>
+
+<p><strong>两个切面的 order 都是 2147483647（最低优先级，相同）</strong>，相同优先级下先后取决于注册顺序——实际形成<strong>事务在外层、幂等在内层</strong>。执行时序变成：方法体跑完 → 幂等切面先把 Key 写成”已消费” → <strong>外层事务才开始提交</strong>。</p>
+<h3 id="注入故障实测"><a href="#注入故障实测" class="headerlink" title="注入故障实测"></a>注入故障实测</h3><p>在方法里加实验开关：<code>failBody</code> 在方法体内抛异常（对照组），<code>failCommit</code> 在事务提交前抛异常模拟提交阶段失败：</p>
+<table>
+<thead>
+<tr>
+<th>场景</th>
+<th>首次投递后</th>
+<th>重投之后</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>A：提交阶段失败</strong></td>
+<td>幂等 Key &#x3D; <strong>已消费</strong>；数据库 0 行、库存未扣</td>
+<td><strong>等了 123 秒，数据库始终 0 行</strong>；Redis 库存已扣到 99</td>
+</tr>
+<tr>
+<td><strong>B：方法体内失败（对照）</strong></td>
+<td>幂等 Key <strong>被删除</strong></td>
+<td><strong>6 秒后重投成功</strong>：数据库 1 行，库存 99</td>
+</tr>
+</tbody></table>
+<p>A 场景的丢失链条：方法体全部成功 → 幂等 Key 写成”已消费” → 事务提交失败 → 但 Key 已经是”已消费”，重投时切面读到 <code>CONSUMED</code> 直接返回成功，MQ 视为消费完毕——消息到此结束，<strong>数据库永远没有这笔记录</strong>，而用户侧的响应已经返回成功、Redis 库存和限领计数已经扣掉。这与 Key 的 600 秒 TTL 无关（重投在 TTL 内就被吞了）。B 场景里异常穿过了幂等切面、Key 被删，重投正常——问题只在提交阶段。</p>
+<h3 id="修复：让”标记已消费”发生在事务提交之后"><a href="#修复：让”标记已消费”发生在事务提交之后" class="headerlink" title="修复：让”标记已消费”发生在事务提交之后"></a>修复：让”标记已消费”发生在事务提交之后</h3><p>三条路，按侵入度排序：</p>
+<ol>
+<li><strong>调切面 order</strong>（改动最小）：给幂等切面加 <code>@Order(Ordered.HIGHEST_PRECEDENCE)</code>，让它排到事务切面<strong>外层</strong>——执行顺序变为”幂等抢占 → 事务 → 提交 → 幂等标记”，提交失败的异常会穿过幂等切面，触发删 Key 允许重投。</li>
+<li><strong><code>afterCommit</code> 里标记</strong>：幂等切面把”写 CONSUMED”挪进 <code>TransactionSynchronization.afterCommit()</code>，提交成功才标记；提交失败走 <code>afterCompletion(STATUS_ROLLED_BACK)</code> 删 Key。</li>
+<li><strong>幂等标记进同一个数据库事务</strong>：去重记录与业务写同库同事务（唯一键约束），彻底绕开”两个存储两套提交”的问题——方案展开见《系统设计-幂等去重表模式》。</li>
+</ol>
+<p>三种修复的共同原则一句话：**”已消费”标记的写入，必须与业务提交成败绑定在同一个原子边界内。**</p>
+<blockquote>
+<p><strong>实验局限</strong>：<code>failCommit</code> 是在 <code>beforeCommit</code> 回调里抛异常模拟的，真实提交失败（连接中断、死锁、磁盘错误）发生在 <code>commit()</code> 调用内部，路径相同但不完全一致——真实提交失败的复现本实验没做【实测边界】。</p>
+</blockquote>
+<h2 id="五、落地：写码纪律与防线"><a href="#五、落地：写码纪律与防线" class="headerlink" title="五、落地：写码纪律与防线"></a>五、落地：写码纪律与防线</h2><p>把 12 种失效和切面事故收敛成五条可执行的纪律。</p>
+<h3 id="纪律一：写法模板固定，不依赖版本细节"><a href="#纪律一：写法模板固定，不依赖版本细节" class="headerlink" title="纪律一：写法模板固定，不依赖版本细节"></a>纪律一：写法模板固定，不依赖版本细节</h3><figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 团队统一模板：public + rollbackFor + 显式传播行为</span></span><br><span class="line"><span class="meta">@Transactional(rollbackFor = Exception.class)</span></span><br><span class="line"><span class="keyword">public</span> <span class="type">void</span> <span class="title function_">payOrder</span><span class="params">(PayOrderCmd cmd)</span> &#123;</span><br><span class="line">    <span class="comment">// 业务写库全部在本方法内完成；</span></span><br><span class="line">    <span class="comment">// 需要复用内部逻辑时，抽到别的 Bean 注入调用（天然走代理），</span></span><br><span class="line">    <span class="comment">// 不在本类里抽 private 方法加注解。</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>一律 <code>public</code>：不赌类代理&#x2F;接口代理、Spring 版本的可见性差异。</li>
+<li>一律 <code>rollbackFor = Exception.class</code>：受检异常不回滚的默认语义只对少数场景合适，统一改掉成本最低。</li>
+<li>自调用场景的两种正解：<strong>拆到另一个 Bean</strong>（首选，注入时天然走代理）；或 <code>@Lazy @Autowired</code> 注入自己的代理（实测 <code>self.probe()</code> 能挂起事务而 <code>this.probe()</code> 不能）——项目里已有 <code>CouponExecuteDistributionConsumer</code> 这种写法。</li>
+</ul>
+<h3 id="纪律二：多写一行的事务语义检查"><a href="#纪律二：多写一行的事务语义检查" class="headerlink" title="纪律二：多写一行的事务语义检查"></a>纪律二：多写一行的事务语义检查</h3><p>Code review 时对每个 <code>@Transactional</code> 过三问：方法里有没有<strong>子线程或异步调用</strong>写库？有没有<strong>另一个数据源</strong>的连接？异常路径是不是<strong>全部会抛到方法边界</strong>（没有被本地 catch 吞掉）？三问各对应一类失效（#7 &#x2F; #9 &#x2F; #4）。</p>
+<h3 id="纪律三：多切面场景显式声明-order"><a href="#纪律三：多切面场景显式声明-order" class="headerlink" title="纪律三：多切面场景显式声明 order"></a>纪律三：多切面场景显式声明 order</h3><p>方法上叠两个以上切面（事务、幂等、审计、重试）时，<strong>不许依赖注册顺序</strong>：每个切面显式 <code>@Order</code>，并画一次嵌套关系——哪个在最外层决定了”谁看到最终异常、谁在提交前后执行”。核心约束：<strong>幂等&#x2F;审计这类”标记成功”的写操作，必须在事务提交之后发生</strong>（外层切面 + <code>afterCommit</code>，或进同一事务）。</p>
+<h3 id="纪律四：环境核查清单（新服务上线前）"><a href="#纪律四：环境核查清单（新服务上线前）" class="headerlink" title="纪律四：环境核查清单（新服务上线前）"></a>纪律四：环境核查清单（新服务上线前）</h3><table>
+<thead>
+<tr>
+<th>检查项</th>
+<th>命令&#x2F;方法</th>
+<th>对应失效</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>表引擎是 InnoDB</td>
+<td><code>SHOW TABLE STATUS LIKE &#39;t&#39;</code></td>
+<td>#8</td>
+</tr>
+<tr>
+<td>事务管理器与数据源对齐</td>
+<td>多数据源配置里逐个核对 <code>TransactionManager</code> bean 与 <code>transactionManager</code> 属性</td>
+<td>#9</td>
+</tr>
+<tr>
+<td><code>readOnly</code> 方法里无写操作</td>
+<td>排查 <code>readOnly = true</code> 的方法体</td>
+<td>#11</td>
+</tr>
+<tr>
+<td>事务方法无长外部调用</td>
+<td>慢方法排查时看事务时长指标（<code>innodb_trx</code> 运行时长）</td>
+<td>事务放大（连接被占满）</td>
+</tr>
+</tbody></table>
+<h3 id="纪律五：集成测试兜底"><a href="#纪律五：集成测试兜底" class="headerlink" title="纪律五：集成测试兜底"></a>纪律五：集成测试兜底</h3><p>失效不报错，只有数据对不上。给核心事务方法配<strong>回滚断言</strong>式集成测试：调方法（入参构造异常路径）→ 断言数据库行数。事务配置变更（升级 Spring、换数据源、加切面）后跑一遍，#1&#x2F;#2&#x2F;#5 这类静默失效当场现形——比上线后对账省钱得多。测试用真实数据库，不 mock 事务管理器（mock 了等于没测）。</p>
+<h2 id="六、常见误区澄清"><a href="#六、常见误区澄清" class="headerlink" title="六、常见误区澄清"></a>六、常见误区澄清</h2><ol>
+<li>**”private 和 final 是同一种错法”**：机制都是代理织不进去，但表现完全不同——private 静默失效（1 行留下），final 直接 NPE。排查入口一个是数据对账，一个是异常栈。</li>
+<li>**”方法里 try-catch 是健壮性处理，不算 bug”**：事务方法内的 catch 改变了切面看到的异常，等于主动放弃回滚。要么 catch 后重新抛，要么把不需要回滚的分支拆出事务方法。</li>
+<li>**”<code>readOnly = true</code> 只是性能提示，不会拒绝写”**：实测 MySQL 驱动对只读连接直接抛异常拒绝写。它是强约束，别在有写的路径上标。</li>
+<li><strong>“多数据源加个事务管理器 bean 没有副作用”<strong>：实测给独立数据源加 <code>labTm</code> 后，Spring Boot 的 <code>DataSourceTransactionManagerAutoConfiguration</code>（条件是容器里没有任何 <code>TransactionManager</code>）不再创建默认管理器，<code>TransactionTemplate</code> 找不到 bean，</strong>应用直接启动失败</strong>。必须显式把默认的声明回来并标 <code>@Primary</code>。</li>
+<li>**”Spring 6 起 protected 能生效，所以可以放心用”**：能生效的前提是类代理 + 外部调用经过代理。接口代理下仍要求 public；protected 方法上的 <code>this</code> 自调用照样失效。可见性放开改变的是”代理能不能织入”，不是”调用要不要经过代理”。</li>
+</ol>
+<h2 id="七、小结"><a href="#七、小结" class="headerlink" title="七、小结"></a>七、小结</h2><ol>
+<li><strong>判定标准</strong>：失效不报错，唯一裁判是数据库行数——插行、抛异常、查最终 0&#x2F;1 行；实验方法比结论更重要。</li>
+<li><strong>三类机制</strong>：代理绕过（自调用&#x2F;private&#x2F;final）、异常语义（catch 吞掉&#x2F;受检异常默认不回滚&#x2F;SUPPORTS）、环境不配合（子线程&#x2F;MyISAM&#x2F;事务管理器错配&#x2F;readOnly）。理解三类就能推导新情形。</li>
+<li><strong>两条版本变化</strong>：Spring 6 起 protected&#x2F;包可见方法经类代理能回滚（”只有 public 生效”过时，接口代理除外）；final 方法是 NPE 不是静默失效。</li>
+<li><strong>压轴事故</strong>：事务与幂等切面 order 相同，事务在外幂等在内，提交失败时”已消费”标记已写、数据库 0 行、重投被吞——券永久丢失；修复是把标记挪到 <code>afterCommit</code>、调 order 或写进同一事务。</li>
+<li><strong>逐条有修法</strong>：12 种每种都有对应修复动作（速查表），核心规律——代理绕过类改调用方式（拆 Bean&#x2F;去 final），异常语义类改注解与 catch 纪律（rollbackFor&#x2F;不吞异常），环境类改基础设施（引擎&#x2F;管理器绑定&#x2F;线程边界）。</li>
+<li><strong>落地方案</strong>：统一 <code>public + rollbackFor</code> 模板与拆 Bean 解自调用；review 三问（子线程&#x2F;多数据源&#x2F;异常吞没）；多切面显式 <code>@Order</code>；上线前环境核查清单；回滚断言式集成测试兜底。</li>
+</ol>
+<blockquote>
+<p><strong>素材与验证说明</strong>：本文 13 种情形的行数结论来自同一 Spring 6 + Boot 3.x + JDK 17 + MySQL（InnoDB）环境的对照实测，<code>failCommit</code> 为 <code>beforeCommit</code> 模拟而非真实 <code>commit()</code> 内部失败；Spring 6 protected&#x2F;包可见语义已核对官方文档与 GitHub issue #25582&#x2F;#31057（2026-12-03 联网确认）；接口代理下 protected 的行为、Kotlin 协程事务等未测项不作断言。幂等方案全集见《系统设计-幂等去重表模式》，重投与死信机制见《系统设计-消费失败三层重试》。</p>
+</blockquote>
+<p><strong>相关阅读</strong>：《系统设计-幂等去重表模式》《系统设计-消费失败三层重试》《面试题-Redis分布式锁连环追问》《面试题-线程池队列满才扩容》</p>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/Java/" rel="tag"># Java</a>
+              <a href="/tags/%E4%BA%8B%E5%8A%A1/" rel="tag"># 事务</a>
+              <a href="/tags/%E9%9D%A2%E8%AF%95/" rel="tag"># 面试</a>
+              <a href="/tags/Spring/" rel="tag"># Spring</a>
+              <a href="/tags/AOP/" rel="tag"># AOP</a>
+              <a href="/tags/%E4%BB%A3%E7%90%86/" rel="tag"># 代理</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/12/02/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E9%80%89%E9%A2%98%E7%BC%BA%E5%8F%A3%E7%9B%98%E7%82%B9/" rel="prev" title="197 条选题写了 82 篇之后：缺口盘点与下一步写什么">
+                  <i class="fa fa-angle-left"></i> 197 条选题写了 82 篇之后：缺口盘点与下一步写什么
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/12/04/%E9%9D%A2%E8%AF%95%E9%A2%98-%E5%BA%93%E5%AD%98%E8%B6%85%E5%8D%96check-then-act/" rel="next" title="库存超卖 20 万轮才出几次：check-then-act 的概率陷阱与四种修法">
+                  库存超卖 20 万轮才出几次：check-then-act 的概率陷阱与四种修法 <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>

@@ -1,0 +1,585 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+<meta name="viewport" content="width=device-width">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222" media="(prefers-color-scheme: dark)"><meta name="generator" content="Hexo 7.3.0">
+
+  <link rel="apple-touch-icon" sizes="180x180" href="/images/apple-touch-icon-next.png">
+  <link rel="icon" type="image/png" sizes="32x32" href="/images/favicon-32x32-next.png">
+  <link rel="icon" type="image/png" sizes="16x16" href="/images/favicon-16x16-next.png">
+  <link rel="mask-icon" href="/images/logo.svg" color="#222">
+
+<link rel="stylesheet" href="/css/main.css">
+
+
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/7.0.0/css/all.min.css" integrity="sha256-VHqXKFhhMxcpubYf9xiWdCiojEbY9NexQ4jh8AxbvcM=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/3.1.1/animate.min.css" integrity="sha256-PR7ttpcvz8qrF57fur/yAx1qXMFJeJFiA6pSzWi0OIE=" crossorigin="anonymous">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.css" integrity="sha256-mdaMxrItEW6hMIVJJNPKuX0B7KCSJQVEv3mVY4N2we4=" crossorigin="anonymous">
+
+<script class="next-config" data-name="main" type="application/json">{"hostname":"chaasuc.github.io","root":"/","images":"/images","scheme":"Gemini","darkmode":true,"version":"8.29.0","exturl":false,"sidebar":{"position":"left","width_expanded":320,"width_dual_column":240,"display":"post","padding":18,"offset":12},"hljswrap":true,"codeblock":{"theme":{"light":"default","dark":"stackoverflow-dark"},"prism":{"light":"prism","dark":"prism-dark"},"copy_button":{"enable":true,"style":null},"fold":{"enable":false,"height":500},"language":false},"bookmark":{"enable":false,"color":"#222","save":"auto"},"mediumzoom":false,"pangu":false,"comments":{"style":"tabs","active":null,"storage":true,"lazyload":false,"nav":null},"stickytabs":false,"motion":{"enable":true,"async":false,"duration":200,"transition":{"menu_item":"fadeInDown","post_block":"fadeIn","post_header":"fadeInDown","post_body":"fadeInDown","coll_header":"fadeInLeft","sidebar":"fadeInUp"}},"i18n":{"placeholder":"搜索...","empty":"没有找到任何搜索结果：${query}","hits_time":"找到 ${hits} 个搜索结果（用时 ${time} 毫秒）","hits":"找到 ${hits} 个搜索结果"},"path":"/search.xml","localsearch":{"enable":true,"top_n_per_article":1,"unescape":false,"preload":false}}</script><script src="/js/config.js" defer></script>
+
+    <meta name="description" content="调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑对账、报表、清理这类定时任务最怕悄悄漏跑：任务跑错通常会告警，漏跑却没人发现，监控一片绿，直到财务对不上账才发现中间少了一周。把 Quartz 的 misfire 策略调大并不能解决这事，因为 misfire 只决定”晚到了要不要补一次触发”，并不知道业务上具体漏了哪几天。调度要负责”按时拉起 + 防并发 + 记录”，业务日期得参数化，">
+<meta property="og:type" content="article">
+<meta property="og:title" content="调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑">
+<meta property="og:url" content="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%B0%83%E5%BA%A6%E6%BC%8F%E8%B7%91%E4%B8%8E%E6%B0%B4%E4%BD%8D%E8%A1%A5%E8%B7%91/index.html">
+<meta property="og:site_name" content="Deschen Blog">
+<meta property="og:description" content="调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑对账、报表、清理这类定时任务最怕悄悄漏跑：任务跑错通常会告警，漏跑却没人发现，监控一片绿，直到财务对不上账才发现中间少了一周。把 Quartz 的 misfire 策略调大并不能解决这事，因为 misfire 只决定”晚到了要不要补一次触发”，并不知道业务上具体漏了哪几天。调度要负责”按时拉起 + 防并发 + 记录”，业务日期得参数化，">
+<meta property="og:locale" content="zh_CN">
+<meta property="article:published_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:modified_time" content="2026-11-23T16:00:00.000Z">
+<meta property="article:author" content="Deschen">
+<meta property="article:tag" content="系统设计">
+<meta property="article:tag" content="定时任务">
+<meta property="article:tag" content="Quartz">
+<meta property="article:tag" content="misfire">
+<meta property="article:tag" content="水位表">
+<meta property="article:tag" content="补跑">
+<meta property="article:tag" content="XXL-JOB">
+<meta name="twitter:card" content="summary">
+
+
+<link rel="canonical" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%B0%83%E5%BA%A6%E6%BC%8F%E8%B7%91%E4%B8%8E%E6%B0%B4%E4%BD%8D%E8%A1%A5%E8%B7%91/">
+
+
+<script class="next-config" data-name="page" type="application/json">{"sidebar":"","isHome":false,"isPost":true,"lang":"zh-CN","comments":true,"permalink":"https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%B0%83%E5%BA%A6%E6%BC%8F%E8%B7%91%E4%B8%8E%E6%B0%B4%E4%BD%8D%E8%A1%A5%E8%B7%91/","path":"2026/11/24/系统设计-调度漏跑与水位补跑/","title":"调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑"}</script>
+
+<script class="next-config" data-name="calendar" type="application/json">""</script>
+<title>调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑 | Deschen Blog</title>
+  
+
+
+
+
+
+
+
+
+  
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/fancyapps-ui/6.1.14/fancybox/fancybox.umd.js" integrity="sha256-QnJV4HT5r8i89ovZGRD86iynZqHerEbT2xt69vDM36I=" crossorigin="anonymous" defer></script>
+<script src="/js/utils.js" defer></script><script src="/js/motion.js" defer></script><script src="/js/sidebar.js" defer></script><script src="/js/next-boot.js" defer></script>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/hexo-generator-searchdb/1.5.0/search.js" integrity="sha256-xFC6PJ82SL9b3WkGjFavNiA9gm5z6UBxWPiu4CYjptg=" crossorigin="anonymous" defer></script>
+<script src="/js/third-party/search/local-search.js" defer></script>
+
+
+  <script class="next-config" data-name="mermaid" type="application/json">{"enable":true,"theme":{"light":"default","dark":"dark"},"js":{"url":"https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.10.1/mermaid.min.js","integrity":"sha256-BmQmdWDS8X2OTbrwELWK366LV6escyWhHHe0XCTU/Hk="}}</script>
+  <script src="/js/third-party/tags/mermaid.js" defer></script>
+
+
+  <script src="/js/third-party/fancybox.js" defer></script>
+
+
+
+  
+  <script async src="https://busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script>
+
+
+
+
+
+<link rel="icon" type="image/jpeg" href="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+
+
+
+
+  <noscript>
+    <link rel="stylesheet" href="/css/noscript.css">
+  </noscript>
+<link rel="alternate" href="/atom.xml" title="Deschen Blog" type="application/atom+xml">
+</head>
+
+<body itemscope itemtype="http://schema.org/WebPage" class="use-motion">
+  <div class="headband"></div>
+
+  <main class="main">
+    <div class="column">
+      <header class="header" itemscope itemtype="http://schema.org/WPHeader"><div class="site-brand-container">
+  <div class="site-nav-toggle">
+    <div class="toggle" aria-label="切换导航栏" role="button">
+    </div>
+  </div>
+
+  <div class="site-meta">
+
+    <a href="/" class="brand" rel="start">
+      <i class="logo-line"></i>
+      <p class="site-title">Deschen Blog</p>
+      <i class="logo-line"></i>
+    </a>
+      <p class="site-subtitle" itemprop="description">以Java开发为主的个人博客，记录自己在学习、工作和成长的笔记和心得</p>
+  </div>
+
+  <div class="site-nav-right">
+    <div class="toggle popup-trigger" aria-label="搜索" role="button">
+        <i class="fa fa-search fa-fw fa-lg"></i>
+    </div>
+  </div>
+</div>
+
+
+
+<nav class="site-nav">
+  <ul class="main-menu menu">
+      <li class="menu-item menu-item-search">
+        <a role="button" class="popup-trigger"><i class="fa fa-search fa-fw"></i>搜索
+        </a>
+      </li>
+  </ul>
+</nav>
+
+
+
+  <div class="search-pop-overlay">
+    <div class="popup search-popup">
+      <div class="search-header">
+        <span class="search-icon">
+          <i class="fa fa-search"></i>
+        </span>
+        <div class="search-input-container">
+          <input autocomplete="off" autocapitalize="off" maxlength="80"
+                placeholder="搜索..." spellcheck="false"
+                type="search" class="search-input">
+        </div>
+        <span class="popup-btn-close" role="button">
+          <i class="fa fa-times-circle"></i>
+        </span>
+      </div>
+      <div class="search-result-container">
+        <div class="search-result-icon">
+          <i class="fa fa-spinner fa-pulse fa-5x"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</header>
+        
+  
+  <aside class="sidebar">
+
+    <div class="sidebar-inner sidebar-nav-active sidebar-toc-active">
+      <ul class="sidebar-nav">
+        <li class="sidebar-nav-toc">
+          文章目录
+        </li>
+        <li class="sidebar-nav-overview">
+          站点概览
+        </li>
+      </ul>
+
+      <div class="sidebar-panel-container">
+        <!--noindex-->
+        <div class="post-toc-wrap sidebar-panel">
+            <div class="post-toc animated"><ol class="nav"><li class="nav-item nav-level-1"><a class="nav-link" href="#%E8%B0%83%E5%BA%A6%E5%99%A8%E9%87%8D%E5%90%AF%E6%BC%8F%E8%B7%91%E4%BA%86%E4%BB%BB%E5%8A%A1%EF%BC%9Amisfire-%E6%95%91%E4%B8%8D%E4%BA%86%E4%BD%A0%EF%BC%8C%E5%BE%97%E9%9D%A0%E6%B0%B4%E4%BD%8D%E8%A1%A8%E8%A1%A5%E8%B7%91"><span class="nav-number">1.</span> <span class="nav-text">调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑</span></a><ol class="nav-child"><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%80%E3%80%81%E5%85%88%E6%8A%8A%E9%97%AE%E9%A2%98%E9%97%AE%E6%B8%85%E6%A5%9A"><span class="nav-number">1.1.</span> <span class="nav-text">一、先把问题问清楚</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%8C%E3%80%81%E9%80%89%E5%9E%8B%E5%AF%B9%E6%AF%94%EF%BC%9A%E5%8D%95%E9%9D%A0%E8%B0%83%E5%BA%A6%E5%99%A8%E4%B8%8D%E5%A4%9F%EF%BC%8C%E8%A6%81%E7%BB%84%E5%90%88%E6%B0%B4%E4%BD%8D%E8%A1%A8"><span class="nav-number">1.2.</span> <span class="nav-text">二、选型对比：单靠调度器不够，要组合水位表</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%89%E3%80%81%E6%A0%B8%E5%BF%83%E8%AE%BE%E8%AE%A1%E5%8E%9F%E5%88%99%EF%BC%9A%E6%8A%8A%E4%B8%9A%E5%8A%A1%E6%97%A5%E6%9C%9F%E4%BB%8E%E2%80%9D%E7%8E%B0%E5%9C%A8%E2%80%9D%E9%87%8C%E8%A7%A3%E8%80%A6%E5%87%BA%E6%9D%A5"><span class="nav-number">1.3.</span> <span class="nav-text">三、核心设计原则：把业务日期从”现在”里解耦出来</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%9B%9B%E3%80%81%E6%B0%B4%E4%BD%8D%E8%A1%A8%E8%A1%A5%E8%B7%91%E7%9A%84%E5%AE%8C%E6%95%B4%E9%93%BE%E8%B7%AF"><span class="nav-number">1.4.</span> <span class="nav-text">四、水位表补跑的完整链路</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%BA%94%E3%80%81%E9%98%B2%E9%87%8D%E5%8F%A0%E4%B8%8E%E9%87%8D%E5%A4%8D%EF%BC%9A%E5%88%86%E5%B8%83%E5%BC%8F%E4%B8%8B%E6%B2%A1%E6%9C%89%E7%BB%9D%E5%AF%B9%E4%BA%92%E6%96%A5"><span class="nav-number">1.5.</span> <span class="nav-text">五、防重叠与重复：分布式下没有绝对互斥</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AD%E3%80%81%E7%9B%91%E6%8E%A7%E6%BC%8F%E8%B7%91"><span class="nav-number">1.6.</span> <span class="nav-text">六、监控漏跑</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E4%B8%83%E3%80%81%E8%BE%B9%E7%95%8C%E4%B8%8E%E9%98%B2%E5%A4%8D%E5%8F%91"><span class="nav-number">1.7.</span> <span class="nav-text">七、边界与防复发</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%85%AB%E3%80%81%E5%B8%B8%E8%A7%81%E8%AF%AF%E5%8C%BA%E6%BE%84%E6%B8%85"><span class="nav-number">1.8.</span> <span class="nav-text">八、常见误区澄清</span></a></li><li class="nav-item nav-level-2"><a class="nav-link" href="#%E5%B0%8F%E7%BB%93"><span class="nav-number">1.9.</span> <span class="nav-text">小结</span></a></li></ol></li></ol></div>
+        </div>
+        <!--/noindex-->
+
+        <div class="site-overview-wrap sidebar-panel">
+          <div class="site-author animated" itemprop="author" itemscope itemtype="http://schema.org/Person">
+    <img class="site-author-image" itemprop="image" alt="Deschen"
+      src="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+  <p class="site-author-name" itemprop="name">Deschen</p>
+  <div class="site-description" itemprop="description">机遇只会给有准备的人</div>
+</div>
+<div class="site-state-wrap animated">
+  <nav class="site-state">
+      <div class="site-state-item site-state-posts">
+        <a href="/archives/">
+          <span class="site-state-item-count">146</span>
+          <span class="site-state-item-name">日志</span>
+        </a>
+      </div>
+      <div class="site-state-item site-state-categories">
+          <a href="/categories/">
+        <span class="site-state-item-count">26</span>
+        <span class="site-state-item-name">分类</span></a>
+      </div>
+      <div class="site-state-item site-state-tags">
+          <a href="/tags/">
+        <span class="site-state-item-count">361</span>
+        <span class="site-state-item-name">标签</span></a>
+      </div>
+  </nav>
+</div>
+
+        </div>
+      </div>
+    </div>
+
+    
+  </aside>
+
+
+    </div>
+
+    <div class="main-inner post posts-expand">
+
+
+  
+
+
+<div class="post-block">
+  
+  
+
+  <article itemscope itemtype="http://schema.org/Article" class="post-content" lang="zh-CN">
+    <link itemprop="mainEntityOfPage" href="https://chaasuc.github.io/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%B0%83%E5%BA%A6%E6%BC%8F%E8%B7%91%E4%B8%8E%E6%B0%B4%E4%BD%8D%E8%A1%A5%E8%B7%91/">
+
+    <span hidden itemprop="author" itemscope itemtype="http://schema.org/Person">
+      <meta itemprop="image" content="/uploads/%E5%BE%AE%E4%BF%A1%E5%A4%B4%E5%83%8F.jpg">
+      <meta itemprop="name" content="Deschen">
+    </span>
+
+    <span hidden itemprop="publisher" itemscope itemtype="http://schema.org/Organization">
+      <meta itemprop="name" content="Deschen Blog">
+      <meta itemprop="description" content="机遇只会给有准备的人">
+    </span>
+
+    <span hidden itemprop="post" itemscope itemtype="http://schema.org/CreativeWork">
+      <meta itemprop="name" content="调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑 | Deschen Blog">
+      <meta itemprop="description" content="">
+    </span>
+      <header class="post-header">
+        <h1 class="post-title" itemprop="name headline">
+          调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑
+        </h1>
+
+        <div class="post-meta-container">
+          <div class="post-meta">
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-calendar"></i>
+      </span>
+      <span class="post-meta-item-text">发表于</span>
+
+      <time title="创建时间：2026-11-24 00:00:00" itemprop="dateCreated datePublished" datetime="2026-11-24T00:00:00+08:00">2026-11-24</time>
+    </span>
+    <span class="post-meta-item">
+      <span class="post-meta-item-icon">
+        <i class="far fa-folder"></i>
+      </span>
+      <span class="post-meta-item-text">分类于</span>
+        <span itemprop="about" itemscope itemtype="http://schema.org/Thing">
+          <a href="/categories/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" itemprop="url" rel="index"><span itemprop="name">系统设计</span></a>
+        </span>
+    </span>
+
+  
+    <span class="post-meta-item" title="阅读次数" id="busuanzi_container_page_pv">
+      <span class="post-meta-item-icon">
+        <i class="far fa-eye"></i>
+      </span>
+      <span class="post-meta-item-text">阅读次数：</span>
+      <span id="busuanzi_value_page_pv"></span>
+    </span>
+    <span class="post-meta-item" title="阅读时长">
+      <span class="post-meta-item-icon">
+        <i class="far fa-clock"></i>
+      </span>
+      <span class="post-meta-item-text">阅读时长 &asymp;</span>
+      <span>6 分钟</span>
+    </span>
+</div>
+
+        </div>
+      </header>
+
+    
+    
+    
+    <div class="post-body" itemprop="articleBody"><h1 id="调度器重启漏跑了任务：misfire-救不了你，得靠水位表补跑"><a href="#调度器重启漏跑了任务：misfire-救不了你，得靠水位表补跑" class="headerlink" title="调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑"></a>调度器重启漏跑了任务：misfire 救不了你，得靠水位表补跑</h1><p>对账、报表、清理这类定时任务最怕悄悄漏跑：任务跑错通常会告警，漏跑却没人发现，监控一片绿，直到财务对不上账才发现中间少了一周。把 Quartz 的 misfire 策略调大并不能解决这事，因为 misfire 只决定”晚到了要不要补一次触发”，并不知道业务上具体漏了哪几天。调度要负责”按时拉起 + 防并发 + 记录”，业务日期得参数化，补跑靠一张 <code>job_watermark</code> 水位表逐日驱动；misfire 只负责尽快把你叫醒一次。</p>
+<span id="more"></span>
+
+<h2 id="一、先把问题问清楚"><a href="#一、先把问题问清楚" class="headerlink" title="一、先把问题问清楚"></a>一、先把问题问清楚</h2><p>拿到”调度漏跑了怎么设计”，先分清四件事，否则方案会跑偏：</p>
+<ul>
+<li><strong>任务类型</strong>：周期任务（每天 2 点对账）、一次性任务、还是有依赖的任务（A 跑完才能跑 B）？补跑逻辑完全不同。</li>
+<li><strong>补跑语义</strong>：漏了之后补一次就够，还是<strong>每个错过的周期都要补</strong>？”每小时汇总”漏了 3 小时，是补 1 次还是 3 次？这是水位表设计的核心分歧点。</li>
+<li><strong>重叠策略</strong>：上一次没跑完，下一次到点了怎么办——等待、跳过、还是并行？</li>
+<li><strong>执行形态</strong>：单实例执行，还是 5,000 万行拆成 N 片并行跑？</li>
+</ul>
+<p>场景假设【假设】：一个电商对账任务，每天 2:00 跑前一天的账，<code>bizDate</code> 按业务时区（Asia&#x2F;Shanghai）算。要求漏了能补、补的时候不重不漏、出问题能告警。</p>
+<h2 id="二、选型对比：单靠调度器不够，要组合水位表"><a href="#二、选型对比：单靠调度器不够，要组合水位表" class="headerlink" title="二、选型对比：单靠调度器不够，要组合水位表"></a>二、选型对比：单靠调度器不够，要组合水位表</h2><table>
+<thead>
+<tr>
+<th>方案</th>
+<th>特点</th>
+<th>适用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>Spring <code>@Scheduled</code></td>
+<td>每个实例都跑，无分布式协调</td>
+<td>单实例或天然幂等的轻量任务；多实例要自己加锁</td>
+</tr>
+<tr>
+<td><strong>Quartz 集群模式（JDBC JobStore）</strong></td>
+<td>靠数据库行锁保证一次触发只有一个实例执行；有 misfire 策略</td>
+<td>通用的内嵌式调度</td>
+</tr>
+<tr>
+<td>XXL-JOB &#x2F; ElasticJob &#x2F; PowerJob</td>
+<td>独立调度中心 + 执行器，可视化、分片、重试、告警</td>
+<td>任务多、需要统一管理</td>
+</tr>
+<tr>
+<td>Kubernetes <code>CronJob</code></td>
+<td>平台级，每次触发起一个 Pod</td>
+<td>容器化批任务</td>
+</tr>
+<tr>
+<td>Airflow 等工作流</td>
+<td>DAG 依赖、回填（backfill）、重跑</td>
+<td>复杂数据管道</td>
+</tr>
+</tbody></table>
+<p>几个容易被忽略的事实（已联网核查，Quartz 官方文档）：Quartz 集群<strong>只支持 JDBC-JobStore</strong>，靠”谁先抢到触发器上的锁谁执行”实现负载均衡；集群节点必须用 NTP 做时间同步，官方原话是”时钟必须在 1 秒以内”，否则不要部署集群——因为 Quartz 用 JVM 本地时钟算触发时间。Kubernetes <code>CronJob</code> 的行为更”坑”：当前官方文档（截至 2026-11）明确写的是——错过超过 100 次调度会记 <code>TooManyMissedTimes</code> 警告事件，但<strong>仍会启动最近一次错过的 Job，更早的漏跑永不补跑</strong>（已核查）；旧版文档曾写”超过 100 次就不再启动”，<strong>具体版本差异以你所用 K8s 版本的官方文档为准，标为待核实</strong>。但结论一致：别依赖它的补跑能力；<code>spec.timeZone</code> 从 v1.27 起正式可用（已核查）。</p>
+<p><strong>结论</strong>：调度只负责”按时拉起 + 防并发 + 记录”，任务逻辑自己保证”可重入 + 幂等 + 参数化业务日期”，补跑由水位表驱动，misfire 不参与。</p>
+<h2 id="三、核心设计原则：把业务日期从”现在”里解耦出来"><a href="#三、核心设计原则：把业务日期从”现在”里解耦出来" class="headerlink" title="三、核心设计原则：把业务日期从”现在”里解耦出来"></a>三、核心设计原则：把业务日期从”现在”里解耦出来</h2><p>有四条设计原则：</p>
+<ol>
+<li><strong>任务参数化业务日期</strong>：不要写”处理昨天的数据（<code>now() - 1d</code>）”，而是接受参数 <code>bizDate=2026-11-23</code>。这样补跑才有明确的输入。</li>
+<li><strong>幂等 + 可重入</strong>：重复跑同一个 <code>bizDate</code> 结果一致（先删后写 &#x2F; 按键覆盖 &#x2F; 带批次号）。这是所有分布式调度共同的兜底。</li>
+<li><strong>补跑用水位表</strong>：<code>job_watermark(job, last_success_biz_date)</code>，每次运行处理 <code>last_success + 1</code> 到 <code>今天 − 1</code> 的<strong>每一天</strong>，逐日、限速、按顺序执行。</li>
+<li><strong>防重叠</strong>：上一次未结束、下一次到点不触发（Quartz 用 <code>@DisallowConcurrentExecution</code>）。</li>
+</ol>
+<p>为什么 misfire 救不了你？用一个时间线讲清楚：</p>
+<pre><code class="highlight mermaid">flowchart LR
+    subgraph 场景A[场景A: D日停机,D+1 00:30 恢复]
+        A1[misfire FireAndProceed&lt;br/&gt;00:30 立即触发一次] --&gt; A2[任务取 now-1 = D&lt;br/&gt;D日数据未到齐]
+        A2 --&gt; A3[D+1 02:00 正常触发&lt;br/&gt;又处理一次 D]
+        A3 --&gt; A4[D-1 永远被跳过]
+    end
+    subgraph 场景B[场景B: 水位表补跑]
+        B1[00:30 misfire 拉起一次] --&gt; B2[水位循环从 last_success+1 逐日补]
+        B2 --&gt; B3[every bizDate 幂等+限速+条件推进]
+        B3 --&gt; B4[缺哪天补哪天,不重不漏]
+    end</code></pre>
+
+<p>拆开说：假设调度器在 D 日停机、D+1 日 00:30 恢复。<code>FireAndProceed</code>（错过后立即触发一次）会在 00:30 触发，此时任务若取 <code>now − 1 = D</code>，D 日刚结束、数据未必到齐（任务排在 2 点正是为了等数据）；D+1 日 02:00 正常触发时会<strong>再处理一次 D</strong>，而 D−1 永远被跳过；停机超过一天时，中间的日期全部丢失。更糟的是，Quartz 在 fire-once-now 时会把触发时间改成当前时刻，任务里拿不到原定的业务日期；<code>withMisfireHandlingInstructionIgnoreMisfires()</code> 会把错过的次数立即连续触发，既不限速也不保证业务先后。</p>
+<p><strong>misfire 的三种策略本质</strong>（已核查 Quartz 官方&#x2F;Quartz.NET 文档）：<code>FireAndProceed</code> &#x3D; 立即补一次再按原计划；<code>DoNothing</code> &#x3D; 跳过错过的、等下一个周期；<code>IgnoreMisfires</code> &#x3D; 尽快把错过的全部补完。三种都<strong>不携带业务日期语义</strong>，所以补哪几天必须由你的水位循环决定。</p>
+<h2 id="四、水位表补跑的完整链路"><a href="#四、水位表补跑的完整链路" class="headerlink" title="四、水位表补跑的完整链路"></a>四、水位表补跑的完整链路</h2><p>把上面的原则拼起来，就是这条每次触发都会走一遍的链路：</p>
+<pre><code class="highlight mermaid">flowchart TD
+    A[调度器按 cron 到点拉起任务] --&gt; B[带上 shouldFireTime 作为业务日期锚点]
+    B --&gt; C[读取水位表 job_watermark&lt;br/&gt;拿到 last_success_biz_date]
+    C --&gt; D&#123;bizDate = last_success+1&lt;br/&gt;到 cutoff=当天-1&#125;
+    D --&gt;|还有某天没跑| E[reconService.run bizDate&lt;br/&gt;幂等:同 bizDate 结果一致]
+    E --&gt; F&#123;条件更新水位&lt;br/&gt;WHERE last_success = bizDate-1&#125;
+    F --&gt;|成功| G[推进水位到 bizDate]
+    G --&gt; H[限速/错峰 pauseBetweenDays]
+    H --&gt; D
+    F --&gt;|失败:别的实例已推进| I[直接返回,不重复]
+    D --&gt;|全部追平| J[本次运行结束]
+    J --&gt; K[misfire 策略只负责尽快拉起一次]</code></pre>
+
+<p>几个关键实现点（代码思路来自素材，<strong>未在本机运行</strong>，属示意）：</p>
+<figure class="highlight properties"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># Quartz 集群配置片段（未运行，示意）</span></span><br><span class="line"><span class="attr">org.quartz.scheduler.instanceId</span> = <span class="string">AUTO</span></span><br><span class="line"><span class="comment"># 注意：properties 里只有行首 # 才是注释，行尾 # 会变成值的一部分，</span></span><br><span class="line"><span class="comment"># 写 isClustered = true #注释 会被解析成 false，所以注释单独成行</span></span><br><span class="line"><span class="attr">org.quartz.jobStore.class</span> = <span class="string">org.quartz.impl.jdbcjobstore.JobStoreTX</span></span><br><span class="line"><span class="attr">org.quartz.jobStore.isClustered</span> = <span class="string">true        # 多实例共享表，靠行锁保证一次触发只有一个实例执行</span></span><br><span class="line"><span class="attr">org.quartz.jobStore.misfireThreshold</span> = <span class="string">60000  # 晚于应触发时间超过 60 秒才算 misfire（默认值）</span></span><br><span class="line"><span class="attr">org.quartz.jobStore.clusterCheckinInterval</span> = <span class="string">20000  # 集群成员心跳</span></span><br></pre></td></tr></table></figure>
+
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@DisallowConcurrentExecution</span>                            <span class="comment">// 同一个 JobDetail 不并发执行</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">ReconJob</span> <span class="keyword">implements</span> <span class="title class_">Job</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">ZoneId</span> <span class="variable">BIZ_ZONE</span> <span class="operator">=</span> ZoneId.of(<span class="string">&quot;Asia/Shanghai&quot;</span>); <span class="comment">// bizDate 按业务时区算</span></span><br><span class="line">    <span class="keyword">public</span> <span class="type">void</span> <span class="title function_">execute</span><span class="params">(JobExecutionContext ctx)</span> &#123;</span><br><span class="line">        <span class="comment">// 截止日期用&quot;应触发时间&quot;算一次，循环中不变（补跑跨过午夜时不会提前处理刚结束的一天）</span></span><br><span class="line">        <span class="type">LocalDate</span> <span class="variable">cutoff</span> <span class="operator">=</span> ctx.getScheduledFireTime().toInstant()</span><br><span class="line">                              .atZone(BIZ_ZONE).toLocalDate().minusDays(<span class="number">1</span>);</span><br><span class="line">        <span class="type">LocalDate</span> <span class="variable">lastOk</span> <span class="operator">=</span> watermark.getOrDefault(<span class="string">&quot;recon&quot;</span>, START_DATE.minusDays(<span class="number">1</span>));</span><br><span class="line">        <span class="keyword">for</span> (<span class="type">LocalDate</span> <span class="variable">d</span> <span class="operator">=</span> lastOk.plusDays(<span class="number">1</span>); !d.isAfter(cutoff); d = d.plusDays(<span class="number">1</span>)) &#123;</span><br><span class="line">            reconService.run(d);                        <span class="comment">// 幂等：同 bizDate 重复结果一致；失败停在这一天</span></span><br><span class="line">            <span class="keyword">if</span> (!watermark.advance(<span class="string">&quot;recon&quot;</span>, d.minusDays(<span class="number">1</span>), d)) <span class="keyword">return</span>; <span class="comment">// 条件更新 WHERE last_success=d-1</span></span><br><span class="line">            rateLimiter.pauseBetweenDays();             <span class="comment">// 补多天时限速、错峰</span></span><br><span class="line">        &#125;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br><span class="line"><span class="comment">// 2-23 点每小时触发：2 点正常跑；某天失败下一个整点就重试；追平后循环不执行直接返回</span></span><br><span class="line"><span class="type">CronTrigger</span> <span class="variable">t</span> <span class="operator">=</span> TriggerBuilder.newTrigger()</span><br><span class="line">    .withSchedule(CronScheduleBuilder.cronSchedule(<span class="string">&quot;0 0 2-23 * * ?&quot;</span>)</span><br><span class="line">        .withMisfireHandlingInstructionFireAndProceed()).build(); <span class="comment">// misfire 只负责尽快拉起一次</span></span><br></pre></td></tr></table></figure>
+
+<p><code>cutoff</code> 用 <code>getScheduledFireTime()</code>（应触发时间）而不是 <code>now()</code>：补跑可能跨过午夜，用 <code>now()</code> 的话，循环跑到凌晨时会把”刚结束但数据没到齐的那天”也算进去。用应触发时间当锚点，截止日期在整个循环里恒定。</p>
+<p>Quartz 还有两个前提（已核查官方文档）：① 集群节点必须 NTP 时间同步；② 宕机时正在执行的作业，只有 <code>JobDetail</code> 设了 <code>requestRecovery(true)</code> 才会被其他节点<strong>立即重跑</strong>；未标记 <code>requestRecovery</code> 的作业不会丢失，而是<strong>在下一次相关触发器触发时重新执行</strong>（可能延迟一个周期）——这也正是第五节所说”任务必须幂等”的理由，因为重跑与 <code>GC</code> 误判叠加时可能产生重复。</p>
+<h2 id="五、防重叠与重复：分布式下没有绝对互斥"><a href="#五、防重叠与重复：分布式下没有绝对互斥" class="headerlink" title="五、防重叠与重复：分布式下没有绝对互斥"></a>五、防重叠与重复：分布式下没有绝对互斥</h2><p>即使有了 <code>@DisallowConcurrentExecution</code>，重复仍可能来自两种情况（素材结论）：节点长时间 GC 后被误判死亡、它的作业被 <code>requestRecovery</code> 重跑；以及集群节点时钟偏差。所以<strong>任务必须幂等</strong>，不能指望调度层绝对互斥。</p>
+<p>XXL-JOB 的对应概念要特别注意一个坑（已核查）：它的<strong>阻塞处理策略</strong>（单机串行 &#x2F; 丢弃后续调度 &#x2F; 覆盖之前调度）<strong>只在单个执行器内有效</strong>。如果路由策略是轮询&#x2F;随机，下一次触发可能落到另一台执行器，照样重叠。解决方案是用固定路由（<code>FIRST</code> &#x2F; <code>FAILOVER</code>）或加任务级分布式锁。调度过期策略 XXL-JOB 提供”忽略 &#x2F; 立即执行一次”（<code>DO_NOTHING</code> &#x2F; <code>FIRE_ONCE_NOW</code>，具体枚举名以所用版本为准，待核实）。</p>
+<h2 id="六、监控漏跑"><a href="#六、监控漏跑" class="headerlink" title="六、监控漏跑"></a>六、监控漏跑</h2><p>任务失败会告警，但<strong>任务压根没被拉起</strong>往往无人发现。这里要监控两个信号：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">time() - task_last_success_timestamp_seconds&#123;task=&quot;recon&quot;&#125; &gt; 1.5 * 86400  # 每天一次的任务，超过1.5天没成功→告警</span><br><span class="line">absent(task_last_success_timestamp_seconds&#123;task=&quot;recon&quot;&#125;)                  # 指标从没上报过（或重启后消失）时上面那条不触发，补这条</span><br><span class="line">task_schedule_lag_seconds&#123;task=&quot;recon&quot;&#125; &gt; 300                              # 实际触发比应触发晚5分钟以上</span><br></pre></td></tr></table></figure>
+
+<p>两个细节：执行器自己暴露的 gauge 重启后会归零或消失，所以”上次成功时间”要以 Pushgateway 或数据库（水位表本身）为准；标签名不要叫 <code>job</code>（与 Prometheus 抓取目标自带的 <code>job</code> 冲突，会变成 <code>exported_job</code>），这里用 <code>task</code>。</p>
+<h2 id="七、边界与防复发"><a href="#七、边界与防复发" class="headerlink" title="七、边界与防复发"></a>七、边界与防复发</h2><ul>
+<li><strong>任务卡死不结束</strong>：设超时并强制终止&#x2F;标失败，否则”防重叠”会让后续所有周期永远不触发。</li>
+<li><strong>补跑风暴</strong>：停机很久后恢复，水位循环会一口气补很多天——必须限速、错峰，必要时手动控制。</li>
+<li><strong>补跑时数据已变</strong>：任务按 <code>bizDate</code> 读”当时的数据快照”（按创建时间过滤，而非当前状态），或接受”补跑反映现在状态”的业务约定并写进任务说明。</li>
+<li><strong>夏令时&#x2F;时区</strong>：调度时间用 UTC 存储和计算，展示时转换；有夏令时的地区，2 点这类时间要么跳过要么重复，用 UTC cron 规避，<code>bizDate</code> 仍按业务时区算。</li>
+<li><strong>任务依赖</strong>：简单依赖用”完成事件触发下游”（上游成功后发消息），不要靠时间错开——上游变慢就会读到不完整数据；复杂依赖用工作流引擎。</li>
+</ul>
+<h2 id="八、常见误区澄清"><a href="#八、常见误区澄清" class="headerlink" title="八、常见误区澄清"></a>八、常见误区澄清</h2><ol>
+<li><strong>“调大 misfire 策略就能补漏跑”</strong> —— 错。misfire 只决定晚到要不要触发一次，且会把触发时间改成当前时刻，拿不到原业务日期；补哪些天必须由水位表决定。</li>
+<li><strong>“用了 Quartz 集群就不会重复&#x2F;不会漏”</strong> —— 错。GC 误判 + <code>requestRecovery</code>、时钟偏差、非幂等任务都会出事；集群只保证”一次触发一个实例执行”，不保证”每个业务日期只处理一次”。</li>
+<li><strong>“XXL-JOB 配了丢弃后续调度就不会重叠”</strong> —— 错。它只在单执行器内有效，轮询&#x2F;随机路由下下一次可能落到别的机器照样重叠。</li>
+<li><strong>“监控任务失败率就够了”</strong> —— 错。漏跑是”没触发”，失败率监控看不见；要监控调度延迟和距离上次成功的时长。</li>
+</ol>
+<h2 id="小结"><a href="#小结" class="headerlink" title="小结"></a>小结</h2><ol>
+<li><strong>调度与业务解耦</strong>：调度负责按时拉起、防并发、记录；业务日期参数化，任务幂等可重入。</li>
+<li><strong>补跑靠水位表不靠 misfire</strong>：<code>job_watermark(last_success_biz_date)</code> 逐日推进，条件更新防并发，misfire 只负责尽快拉起一次。</li>
+<li><strong>锚点用应触发时间</strong>：<code>getScheduledFireTime()</code> 作 <code>cutoff</code>，避免补跑跨午夜时提前处理未到齐的数据。</li>
+<li><strong>分布式无绝对互斥</strong>：GC + 恢复机制、时钟偏差都会造成重复，幂等是最后兜底；<code>requestRecovery(true)</code> 才会在宕机时重跑在途作业。</li>
+<li>**监控”没跑”而非只监控”跑失败”**：调度延迟、距上次成功时长、<code>absent()</code> 三条规则缺一不可，时间戳以 Pushgateway&#x2F;数据库为准。</li>
+</ol>
+
+    </div>
+
+    
+    
+    
+
+    <footer class="post-footer">
+          <div class="reward-container">
+  <div>请我一杯咖啡吧！</div>
+  <button>
+    赞赏
+  </button>
+  <div class="post-reward">
+      <div>
+        <img src="/uploads/wechatpay.jpg" alt="Deschen 微信">
+        <span>微信</span>
+      </div>
+      <div>
+        <img src="/uploads/alipay.jpg" alt="Deschen 支付宝">
+        <span>支付宝</span>
+      </div>
+
+  </div>
+</div>
+
+          <div class="post-tags">
+              <a href="/tags/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1/" rel="tag"># 系统设计</a>
+              <a href="/tags/%E5%AE%9A%E6%97%B6%E4%BB%BB%E5%8A%A1/" rel="tag"># 定时任务</a>
+              <a href="/tags/Quartz/" rel="tag"># Quartz</a>
+              <a href="/tags/misfire/" rel="tag"># misfire</a>
+              <a href="/tags/%E6%B0%B4%E4%BD%8D%E8%A1%A8/" rel="tag"># 水位表</a>
+              <a href="/tags/%E8%A1%A5%E8%B7%91/" rel="tag"># 补跑</a>
+              <a href="/tags/XXL-JOB/" rel="tag"># XXL-JOB</a>
+          </div>
+
+        
+
+          <div class="post-nav">
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E8%AE%A2%E5%8D%95%E4%BA%8B%E4%BB%B6Kafka%E9%80%89%E5%9E%8B/" rel="prev" title="订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账">
+                  <i class="fa fa-angle-left"></i> 订单事件发 5 个下游、2 万 TPS、回溯 7 天：Kafka 选型实测账
+                </a>
+            </div>
+            <div class="post-nav-item">
+                <a href="/2026/11/24/%E7%B3%BB%E7%BB%9F%E8%AE%BE%E8%AE%A1-%E6%B5%B7%E9%87%8F%E6%98%8E%E7%BB%86%E5%AD%98%E5%82%A8%E9%80%89%E5%9E%8B/" rel="next" title="日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL">
+                  日增 20 亿、保留 180 天 3600 亿行：明细主库为什么选 ClickHouse 不选 MySQL <i class="fa fa-angle-right"></i>
+                </a>
+            </div>
+          </div>
+    </footer>
+  </article>
+</div>
+
+
+
+
+
+
+</div>
+  </main>
+
+  <footer class="footer">
+    <div class="footer-inner">
+
+  <div class="copyright">
+    &copy; 2019 – 
+    <span itemprop="copyrightYear">2026</span>
+    <span class="with-love">
+      <i class="fa fa-heart"></i>
+    </span>
+    <span class="author" itemprop="copyrightHolder">Deschen</span>
+  </div>
+<div class="wordcount">
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-chart-line"></i>
+    </span>
+    <span title="站点总字数">953k</span>
+  </span>
+  <span class="post-meta-item">
+    <span class="post-meta-item-icon">
+      <i class="fa fa-coffee"></i>
+    </span>
+    <span title="站点阅读时长">14:26</span>
+  </span>
+</div>
+<div class="busuanzi-count">
+    <span class="post-meta-item" id="busuanzi_container_site_uv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-user"></i>
+      </span>
+      <span class="site-uv" title="总访客量">
+        <span id="busuanzi_value_site_uv"></span>
+      </span>
+    </span>
+    <span class="post-meta-item" id="busuanzi_container_site_pv">
+      <span class="post-meta-item-icon">
+        <i class="fa fa-eye"></i>
+      </span>
+      <span class="site-pv" title="总访问量">
+        <span id="busuanzi_value_site_pv"></span>
+      </span>
+    </span>
+</div>
+  <div class="powered-by">由 <a href="https://hexo.io/" rel="noopener" target="_blank">Hexo</a> & <a href="https://theme-next.js.org/" rel="noopener" target="_blank">NexT.Gemini</a> 强力驱动
+  </div><div class="custom-footer-links">
+  <a href="https://github.com/ChaASuc" target="_blank" rel="noopener">GitHub</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/atom.xml" target="_blank">RSS</a>
+  <span aria-hidden="true"> · </span>
+  <a href="/about/" >关于</a>
+</div>
+<div class="custom-footer-beian">
+  <!-- 备案信息：把下面占位替换为真实 ICP 备案号，例如 桂ICP备2021000000号-1 -->
+  <!-- <a href="https://beian.miit.gov.cn" target="_blank" rel="noopener">桂ICP备XXXXXXXX号</a> -->
+</div>
+
+
+    </div>
+  </footer>
+
+  
+  <div class="toggle sidebar-toggle" role="button">
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+    <span class="toggle-line"></span>
+  </div>
+  <div class="sidebar-dimmer"></div>
+  <div class="back-to-top" role="button" aria-label="返回顶部">
+    <i class="fa fa-arrow-up fa-lg"></i>
+    <span>0%</span>
+  </div>
+  <div class="reading-progress-bar"></div>
+
+<noscript>
+  <div class="noscript-warning">Theme NexT works best with JavaScript enabled</div>
+</noscript>
+
+
+
+
+<script>
+  window.LIKE_CONFIG = {
+    appId: 'kLXtQMuxJVoheKykjMyEuj77-9Nh9j0Va',
+    appKey: '5wR39MUwQHTYj03j6lJgkqIY',
+    className: 'LikeCounter',
+    apiHost: 'https://avoscloud.com'
+  };
+</script>
+<script src="/js/like-button.js" defer></script>
+
+
+
+
+
+
+<link rel="stylesheet" href="https://unpkg.com/@waline/client@v3/dist/waline.css" />
+<div id="waline"></div>
+<script type="module">
+  import { init } from 'https://unpkg.com/@waline/client@v3/dist/waline.js';
+  init({
+    el: '#waline',
+    serverURL: 'YOUR_WALINE_SERVER_URL', 
+    lang: 'zh-CN',
+    dark: 'auto',
+    requiredMeta: ['nick'],
+    emoji: [
+      'https://unpkg.com/@waline/emojis@1.2.0/weibo',
+      'https://unpkg.com/@waline/emojis@1.2.0/tieba'
+    ]
+  });
+</script>
+
+
+<script src="/live2dw/lib/L2Dwidget.min.js?094cbace49a39548bed64abff5988b05"></script><script>L2Dwidget.init({"pluginRootPath":"live2dw/","pluginJsPath":"lib/","pluginModelPath":"assets/","tagMode":false,"model":{"jsonPath":"/live2dw/assets/hijiki.model.json"},"display":{"position":"right","width":150,"height":300},"mobile":{"show":false},"log":false});</script></body>
+</html>
